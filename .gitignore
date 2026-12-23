@@ -1,0 +1,14 @@
+__pycache__/
+*.pyc
+*.pyo
+.DS_Store
+Thumbs.db
+*token*.txt
+server.cfg
+admins.txt
+*.wav
+*.mp3
+*.spr
+*.zip
+*.7z
+*.tar.gz

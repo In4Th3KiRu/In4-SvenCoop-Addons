@@ -1,0 +1,116 @@
+# In4-SvenCoop-Addons
+
+面向 **Sven Co-op 5.26** 专用服务端的 AngelScript 插件与运维辅助脚本合集（暗黑词条怪潮 · 武器专精觉醒 · 无限等级转生 · 全境封锁 2 风格客户端 HUD 桥接）。
+
+> 本仓库为**脱敏公开发布版**，仅在实服验证通过后从私有开发仓单向同步；所有内网地址、管理员 SteamID、路径与令牌均已替换为占位符。
+
+- **仓库地址**：https://github.com/In4Th3KiRu/In4-SvenCoop-Addons
+- **玩家技能说明书**：[docs/skills.md](docs/skills.md)（角色技能、18 组武器专精、28 把武器五觉与 84 个大招详表）
+- **专精 4.0 联调说明**：[docs/mastery-4.md](docs/mastery-4.md)
+
+---
+
+## 一、开源致谢与引用项目
+
+本服务端插件与客户端桥接使用了以下优秀开源项目（部分为客户端可选搭配）：
+
+| 项目 | 许可 | 在本仓库中的用途 | 原项目链接 |
+|---|---|---|---|
+| **ProjectSvenDivision** | MIT | `plugins/SdivBridge.as` 与 `plugins/SdivEmit.as` 基于其 **Open Bridge v1** 协议与 `SvenDivisionBridge.as` SDK 适配（针对原版 Sven Co-op 5.26 移除了 Metamod `asqcvar/QueryCvar2` 依赖，改为 `.sdiv_hello` + `!sdiv on/off` 按 SteamID 持久化）；客户端搭配 `SvenDivision.dll` 可获得《全境封锁 2》磨砂全息 HUD。 | https://github.com/melon5595/ProjectSvenDivision |
+| **MetaHookSv** | 开源社区 | 客户端插件运行框架（推荐启用 `Renderer.dll`），用于加载 `ProjectSvenDivision` 实现实时毛玻璃模糊与队友描边。 | https://github.com/hzqst/MetaHookSv |
+| **RmlUi** | MIT | `ProjectSvenDivision` 客户端 UI 渲染引擎（HTML/CSS 风格界面）。 | https://github.com/mikke89/RmlUi |
+| **FreeType** | FreeType License | `ProjectSvenDivision` 客户端字体光栅化引擎。 | https://freetype.org/ |
+| **Rajdhani** | SIL OFL 1.1 | `ProjectSvenDivision` 客户端界面无衬线战术字体。 | https://github.com/itfoundry/rajdhani |
+
+> **说明**：`ProjectSvenDivision`、`MetaHookSv` 及其客户端依赖均**不包含**在本仓库内，也不由服务端 FastDL 下发；玩家可自行从上述官方 GitHub 仓库下载安装。未安装客户端插件的玩家连接本服时依然能正常游玩，并自动保留原版文字 HUD。
+
+---
+
+## 二、插件清单（`plugins/`，共 20 个 `.as` 文件）
+
+### 核心玩法联动组
+| 文件 | 核心功能与指令 |
+|---|---|
+| `WeaponMastery.as` | `!wm` / `!aw` / `!ult`：18 组武器专精、28 把武器五阶觉醒、84 个大招（默认**双击 `R`** 释放，避免影响单击 `R` 换弹；`!ult` 含简洁效果说明），内置极速换弹（停用旧版独立 `FastReload`）。新存档 `wm3_*`（兼容回退 `wm1_*`）。 |
+| `LightFarm.as` | `!farm`：暗黑词条刷怪（6 档品质含神话与世界 BOSS、50 词条、血月/宝藏怪/悬赏/混沌怪潮），写入 `$i_lf_rank` 统一品质键。 |
+| `PlayerXP.as` | `!xp`：无限等级、每 300 级转生（+15% 永久经验）、血甲上限强化至 300、11 大转生技能、称号与光环；交互后菜单保持打开，仅按 `0` 关闭。新存档 `pxp5_*`（兼容回退 `pxp1_*`）。 |
+| `BuyMenu.as` | `!buy`：双槽持久化商店（初始 `$200,000`），联动赏金猎人（精英悬赏最高世界 BOSS `+$30,000` + 商店 8 折）与觉醒护甲上限；右下角 `HudNumDisplay` 金币显示。 |
+| `ServerFunEvents.as` | `!event`：精英 / Boss 输出榜（按 SteamID 归属防顶号继承）与 MVP 赏金 + 5~7 分钟全图随机导演事件；经典模式输出榜走右侧 HUD 通道 2。 |
+
+### 客户端桥接组（可选）
+| 文件 | 核心功能与指令 |
+|---|---|
+| `SdivBridge.as` | **ProjectSvenDivision Open Bridge v1** 中心握手插件，原版 Sven Co-op 5.26 零 Metamod 依赖；`!sdiv on/off/status` 按 SteamID 记住偏好，同时兼容客户端 `.sdiv_hello 0/1`。 |
+| `SdivEmit.as` | 无状态 `#include` 发包库（无 Hook、无命令），被 `PlayerXP`、`WeaponMastery`、`ServerFunEvents` 共用，未启用玩家零额外网络包。 |
+
+### 玩法与体验增强组
+| 文件 | 核心功能与指令 |
+|---|---|
+| `RollTheDice.as` | `!rtd`：免费幸运骰子（45s 冷却、20 种效果、支持附近队友可闻音效）。 |
+| `KillSoundFX.as` | `!sfx`：个人命中（`CHAN_ITEM`）/ 爆头 / 击杀 / 连杀音效（不占 HUD 文字通道 1~4）。 |
+| `PersonalNightVision.as` | `!nv` / 双击 `F`：个人夜视仪（写入 `$i_lf_nv` 与 `LightFarm` 联动）。 |
+| `MonsterHealthBar.as` | `!hpbar`：怪物头顶 6 等分常显血条（需配套 `sprites/div_hpbar2.spr`）。 |
+| `BotStatsBridge.as` | 定时导出 `bot_live.txt` 与玩家战绩 `bst1_*.txt`，供只读查询 API 读取。 |
+| `HeadshotBoost.as` | `!hs`：怪物爆头倍率强化（默认 10x，实时可调）。 |
+| `FastMove.as` | 出生自带长跳、移速 324（+20%）与默认自动连跳（`!bhop`）。 |
+| `Goto.as` | `!goto`：列表菜单传送至队友身旁。 |
+| `SaveLoad.as` | `!s` / `!p`：保存与传送个人位置点。 |
+| `SwapPlayer.as` | 对准近处卡路队友按 `E` 互换位置。 |
+| `NoAutoSurvival.as` | 禁止地图自动开启生存模式，仅玩家主动 `.vote` 开启。 |
+| `AutoAnnounce.as` | 定时聊天框提示常用指令。 |
+| `GeoIP.as` | 配合 `server/geoip_watcher.py` 进服播报归属地。 |
+
+> **注**：`KillSoundFX.as`、`RollTheDice.as`、`MonsterHealthBar.as`、`BuyMenu.as` 所用到的自定义音频（`sound/`）和精灵（`sprites/`）因版权与体积原因未打包进 Git 仓库，请自行准备对应资源或按需修改路径。
+
+---
+
+## 三、服务端辅助脚本（`server/`，已脱敏）
+
+| 文件 | 作用 |
+|---|---|
+| `server/fastdl_server.py` | 内网 HTTP FastDL 资源服（白名单仅放行资源目录，禁止绑定 `0.0.0.0`） |
+| `server/bot_api_server.py` | 只读 JSON 查询 API（支持 `Bearer Token` 鉴权、存档双槽回退与 `bot_live.txt` 60s 过期检测） |
+| `server/geoip_watcher.py` | 日志监听与进服归属地播报 |
+| `server/server_watchdog.py` | `systemd` 看门狗（进程崩溃自动拉起、支持 `.watchdog_pause` 维护暂停标记、默认保留 `-nomaster`） |
+
+使用前请将脚本顶部的 `BIND_HOST`（默认已改为 `127.0.0.1`）、`SVEN_DIR`（`/path/to/svends`）以及启动参数（如 `+map`）修改为你自己的服务器配置。
+
+---
+
+## 四、安装要点（`default_plugins.txt`）
+
+将 `plugins/*.as` 放入 `svencoop/scripts/plugins/`（**保持纯 LF 换行符**，Linux 服务端必需），并在 `svencoop/default_plugins.txt` 中注册（**不要**把 `SdivEmit.as` 注册为独立插件，也**不要**同时启用旧版独立 `FastReload`）。
+
+**必须遵守的加载顺序**：
+
+```text
+SdivBridge (可选) → ... → HeadshotBoost → WeaponMastery → LightFarm → PlayerXP
+```
+
+HUD 文字通道分配（GoldSrc 仅 4 个通道 1~4）：
+- 通道 `1`：`PlayerXP.as`（左上等级 + 经验条 + 近期 6 条击杀明细，`y=0.14`）
+- 通道 `2`：`ServerFunEvents.as`（右侧精英 / Boss 输出榜，`x=0.68, y=0.14`）
+- 通道 `3`：`WeaponMastery.as`（右侧武器专精与觉醒面板，`x=0.68, y=0.38`）
+- 通道 `4`：`WeaponMastery.as`（中下连杀倒计时条，`y=0.70`）
+- 数字通道 `0`：`BuyMenu.as`（右下角金币 `HudNumDisplay`）
+
+### 搭配 ProjectSvenDivision 客户端使用
+1. 客户端安装 [MetaHookSv](https://github.com/hzqst/MetaHookSv/releases) 与 [ProjectSvenDivision](https://github.com/melon5595/ProjectSvenDivision/releases)，在 `plugins.lst` 中按 `Renderer.dll` → `SvenDivision.dll` → `CaptionMod.dll` 顺序加载。
+2. 首次进服在聊天框输入 **`!sdiv on`**（服务端按 SteamID 记住偏好，以后换图/重连自动激活）。
+3. **已知客户端小提示**：在 `ProjectSvenDivision v0.9.19` 中若出现 `!buy` / `!ult` 按 `1~9` 弹出武器轮盘，请在客户端控制台输入一次 `sdiv_wpn_selector 0`（自动保存）即可恢复全部文字菜单数字键。
+
+---
+
+## 五、离线测试
+
+```bash
+python -B -m unittest discover -s tests -v
+```
+
+覆盖 `wm3_`/`wm1_`、`pxp5_`/`pxp1_` 双槽回退规则、经验曲线与 `bot_live.txt` 过期检测。
+
+---
+
+## 六、开源协议
+
+本项目自有代码采用 [MIT License](LICENSE) 开源。
