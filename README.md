@@ -5,6 +5,7 @@
 > 本仓库为**脱敏公开发布版**，仅在实服验证通过后从私有开发仓单向同步；所有内网地址、管理员 SteamID、路径与令牌均已替换为占位符。
 
 - **仓库地址**：https://github.com/In4Th3KiRu/In4-SvenCoop-Addons
+- **贡献者 / 维护者**：**In4Th3KiRu**、**AHUSKYQWQ**
 - **玩家技能说明书**：[docs/skills.md](docs/skills.md)（角色技能、18 组武器专精、28 把武器五觉与 84 个大招详表）
 - **专精 4.0 联调说明**：[docs/mastery-4.md](docs/mastery-4.md)
 
