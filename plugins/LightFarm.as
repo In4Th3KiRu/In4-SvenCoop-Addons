@@ -1,7 +1,8 @@
+#include "FarmRecovery"
 // Sven Co-op 5.x / Linux — /path/to/svends/svencoop/scripts/plugins/LightFarm.as
 // Add inside the existing "plugins" block in svencoop/default_plugins.txt:
 // "plugin" { "name" "LightFarm" "script" "LightFarm" "adminlevel" "ADMIN_NO" }
-// LightFarm 4.1 | !farm traits 查看精英词条 | 连杀奖励由 WeaponMastery 统一处理 | !farm | 管理员 !farm low / normal / frenzy / off
+// LightFarm 4.2 beta | !farm traits 查看精英词条 | 连杀奖励由 WeaponMastery 统一处理 | !farm | 管理员 !farm low / normal / frenzy / off
 // 每6只常规补怪出现1只精英，分裂不参与抽取。请在 HeadshotBoost / WeaponMastery 后加载。
 // 仅补出白名单敌怪，不复制地图实体键值，不使用地图的刷怪器或触发器。
 // 以 ubuntu 上传本文件并登记插件，按原手册重启，再用 as_listplugins 检查。
@@ -213,8 +214,117 @@ array<SplitJob@> splits;
 int children = 0;
 int warpBudget = 0;
 
+// BEGIN farm difficulty
+// All rates apply to one victim. Index 0..6 follows the Farm quality table.
+const array<float> farmQuality={1,1.10f,1.20f,1.35f,1.50f,1.75f,2};
+const array<float> farmCeiling={2.5f,3,3.5f,4,5,6,7};
+const array<float> farmShare={0.15f,0.18f,0.20f,0.25f,0.30f,0.35f,0.40f};
+const array<int> farmPierce={0,0,5,8,12,15,20};
+array<bool> tuning={true,true,true,true,true,false,true};
+int farmPercent=100;
+bool tuned=true;
+class Threat
+{
+    float start=-10,last=-10,base=0,result=0,stamp=-10;
+    int rank=0,stage=0,tick=-100;
+    float limitUsed=0;
+    array<float> spent(11,0);
+}
+array<Threat@> threat(33);
+
+float FarmPower(CBasePlayer@ p)
+{
+    float armor=100;
+    CustomKeyvalues@ kv=p.GetCustomKeyvalues();
+    if(kv !is null && kv.HasKeyvalue("$f_pxp_max_ap"))
+    {
+        float cap=kv.GetKeyvalue("$f_pxp_max_ap").GetFloat();
+        if(cap>0) armor=cap;
+    }
+    return p.pev.max_health+armor;
+}
+float FarmGrowth(float power)
+{
+    if(power<=250) return 0;
+    if(power<=450) return (power-250)*0.0015f;
+    if(power<650) return 0.30f+(power-450)*0.002f;
+    return 0.90f;
+}
+// Keep current and preceding ten 100 ms slices. No burst at an integer second.
+float AllowBonus(Threat@ t,float now,float budget,float extra)
+{
+    int tick=int(now*10);
+    if(tick-t.tick>=11 || tick<t.tick)
+    {
+        for(int i=0;i<11;++i) t.spent[i]=0;
+        t.limitUsed=0;
+    }
+    else for(int i=t.tick+1;i<=tick;++i)
+    {
+        t.limitUsed-=t.spent[i%11];
+        t.spent[i%11]=0;
+    }
+    t.tick=tick;
+    if(t.limitUsed<0) t.limitUsed=0;
+    float left=budget-t.limitUsed;
+    if(left<=0) return 0;
+    float add=extra<left?extra:left;
+    t.spent[tick%11]+=add;
+    t.limitUsed+=add;
+    return add;
+}
+float FarmDamage(Threat@ t,float now,float hp,float power,int q,float raw,float modified)
+{
+    if(!tuned || raw<=0 || modified<=0 || hp<=0 || q<0 || q>6) return modified;
+    float growth=FarmGrowth(power);
+    float n=modified;
+    if(growth>0)
+    {
+        if(tuning[0]) n*=1+growth;
+        if(tuning[1]) n*=1+(farmQuality[q]-1)*growth/0.9f;
+        n*=float(farmPercent)/100;
+    }
+    if(tuning[2] && n>raw)
+    {
+        float cap=raw*farmCeiling[q];
+        if(hp*farmShare[q]<cap) cap=hp*farmShare[q];
+        if(n>cap) n=cap<raw?raw:cap;
+    }
+    if(tuning[3] && n>raw && growth>0)
+    {
+        float share=power<=350?0.20f:(power<=450?0.25f:(power<=550?0.30f:(power<=650?0.35f:0.40f)));
+        n=raw+AllowBonus(t,now,hp*share,n-raw);
+    }
+    return n;
+}
+void FarmPressure(CBasePlayer@ p,Threat@ t,float now)
+{
+    if(now-t.last>=3 || now<t.last) t.start=now;
+    t.last=now;
+    float span=now-t.start;
+    int n=span>=10?3:(span>=6?2:(span>=3?1:0));
+    if(n>0 || t.stage>0)
+        p.GetCustomKeyvalues().SetKeyvalue("$i_lf_pressure",n>0?(int(now*10)+30)*10+n:0);
+    t.stage=n;
+}
+// Convert only confirmed AP loss. Never deal a second hit or kill outside the engine.
+void FarmPiercing(CBasePlayer@ p,float beforeAP,float maxLoss,int percent)
+{
+    float moved=beforeAP-p.pev.armorvalue;
+    if(moved>maxLoss) moved=maxLoss;
+    moved*=percent*0.01f;
+    if(moved>p.pev.health-1) moved=p.pev.health-1;
+    if(moved<=0) return;
+    p.pev.health-=moved;
+    p.pev.armorvalue+=moved;
+}
+// END farm difficulty
+
 class Effect
 {
+    float beforeAP=0, hitTime=0;
+    int pierce=0;
+    bool pressure=false;
     EHandle player;
     EHandle poisoner;
     int ticks = 0;
@@ -765,7 +875,13 @@ void ResolveHit(CBasePlayer@ p, Effect@ st)
     const float after = p.pev.health < 0 ? 0.0f : p.pev.health;
     float loss = st.before - after;
     if (loss > st.maximum) loss = st.maximum;
-    if (loss <= 0) return;
+    if(loss>0 && CanHurt(p) && tuned && st.hitTime<=g_Engine.time && g_Engine.time-st.hitTime<1)
+    {
+        Threat@ t=threat[p.entindex()];
+        if(st.pressure && tuning[4] && t !is null) FarmPressure(p,t,st.hitTime);
+        if(st.pierce>0 && tuning[5]) FarmPiercing(p,st.beforeAP,st.maximum,st.pierce);
+    }
+    if (loss <= 0 || st.traits==0) return;
     if ((st.traits & Bit(LEECH)) != 0) HealMob(st.attacker.GetEntity(), loss);
     if (!CanHurt(p)) return;
     const float now = g_Engine.time;
@@ -814,7 +930,7 @@ void PlayerEffects(float now)
             --st.ticks;
             st.nextPoison = now + 1.0f;
         }
-        if (st.thaw <= 0 && st.ticks == 0 && !st.waiting) @effects[i] = null;
+        if (st.thaw <= 0 && st.ticks == 0 && !st.waiting && now-st.hitTime>=3) @effects[i] = null;
     }
 }
 
@@ -856,6 +972,9 @@ HookReturnCode PlayerHit(DamageInfo@ info)
     if (p is null) return HOOK_CONTINUE;
     const int id = p.entindex();
     if (id <= 0 || id >= int(effects.length())) return HOOK_CONTINUE;
+    CustomKeyvalues@ bridge=p.GetCustomKeyvalues();
+    if(bridge !is null && bridge.HasKeyvalue("$i_lf_rookie") && bridge.GetKeyvalue("$i_lf_rookie").GetInteger()!=0)
+        bridge.SetKeyvalue("$i_lf_rookie",0);
     ResolveHit(p, effects[id]);
     if (applying || info.flDamage <= 0 || !CanHurt(p)) return HOOK_CONTINUE;
     CBaseEntity@ source = info.pAttacker;
@@ -865,22 +984,51 @@ HookReturnCode PlayerHit(DamageInfo@ info)
     if (source is null || source.IsPlayer() || source.IsPlayerAlly() || source.IRelationship(p, true) <= 0)
         return HOOK_CONTINUE;
     Extra@ x = Tracked(source);
-    if (x is null || (!x.elite && x.auraUntil==0))
+    bool elite=x !is null && (x.elite || x.auraUntil!=0);
+    float raw=info.flDamage;
+    int q=0;
+    bool special=false, traits=false;
+    if(!elite)
     {
-        if (Ordinary(source, x) && Aura(source.pev.origin, false)) info.flDamage *= 2.0f;
-        return HOOK_CONTINUE;
+        if(!Ordinary(source,x)) return HOOK_CONTINUE;
+        if(Aura(source.pev.origin,false)) info.flDamage*=2.0f;
     }
-    if (x.deadAt >= 0 || !source.IsAlive()) return HOOK_CONTINUE;
-    info.flDamage *= Outgoing(x, source);
-    AttackMods(x,source,p,info);
-    if (!Has(x, LEECH) && !Has(x, FROST) && !Has(x, TOXIC) && !Has(x,22) && !Has(x,30) && !Has(x,46)) return HOOK_CONTINUE;
+    else
+    {
+        if(x.deadAt>=0 || !source.IsAlive()) return HOOK_CONTINUE;
+        q=x.rank>=1 && x.rank<=6?x.rank:0;
+        info.flDamage*=Outgoing(x,source);
+        AttackMods(x,source,p,info);
+        special=Has(x,39) || (Has(x,18) && p.pev.health<p.pev.max_health*0.2f);
+        traits=Has(x,LEECH) || Has(x,FROST) || Has(x,TOXIC) || Has(x,22) || Has(x,30) || Has(x,46);
+    }
+    bool pressure=false;
+    int pierce=0;
+    if(tuned && !special && info.flDamage>0)
+    {
+        float power=FarmPower(p);
+        if(threat[id] is null) @threat[id]=Threat();
+        Threat@ t=threat[id];
+        t.base=raw; t.rank=q; t.stamp=g_Engine.time;
+        info.flDamage=FarmDamage(t,t.stamp,p.pev.max_health,power,q,raw,info.flDamage);
+        t.result=info.flDamage;
+        if(power<=250 && tuning[6] && bridge !is null && info.pAttacker !is null)
+            bridge.SetKeyvalue("$i_lf_rookie",info.pAttacker.entindex());
+        pressure=power>250 && tuning[4];
+        if(power>250 && tuning[5] && p.pev.armorvalue>0) pierce=farmPierce[q];
+    }
+    if(!traits && !pressure && pierce==0) return HOOK_CONTINUE;
     if (effects[id] is null) @effects[id] = Effect();
     Effect@ st = effects[id];
     st.player = EHandle(p);
     st.attacker = EHandle(source);
     st.before = p.pev.health;
     st.maximum = info.flDamage;
-    st.traits = x.traits;
+    st.beforeAP=p.pev.armorvalue;
+    st.hitTime=g_Engine.time;
+    st.pressure=pressure; st.pierce=pierce;
+    st.traits=0;
+    if(traits) st.traits=x.traits;
     st.waiting = true;
     return HOOK_CONTINUE;
 }
@@ -897,6 +1045,7 @@ HookReturnCode FreshLife(CBasePlayer@ p)
     {
         int slot=p.entindex();
         if(slot<1 || slot>32) return HOOK_CONTINUE;
+        ClearThreat(slot,p);
         iceHits[slot]=0; hunts[slot]=0;
         InvalidateMenu(slot);
         p.GetCustomKeyvalues().SetKeyvalue("$i_lf_hunt",0);
@@ -1184,6 +1333,7 @@ HookReturnCode OnMapChange(const string& in nextMap)
 
 void ResetStats(int i)
 {
+    @threat[i]=null;
     kills[i] = 0;
 }
 
@@ -1224,6 +1374,7 @@ HookReturnCode OnJoin(CBasePlayer@ p)
     DropPending(p.entindex());
     ClearEffect(p.entindex());
     ResetStats(p.entindex());
+    ClearThreat(p.entindex(),p);
     InvalidateMenu(p.entindex());
     return HOOK_CONTINUE;
 }
@@ -1351,8 +1502,9 @@ void Reward(CBasePlayer@ p, bool elite)
     const int id = p.entindex();
     ++kills[id];
     if (!opt[1] || !p.IsAlive() || !elite) return;
-    const float hp = 15.0f;
-    const float ap = 10.0f;
+    float rate=FarmRecovery(p);
+    const float hp = 15.0f*rate;
+    const float ap = 10.0f*rate;
     const float beforeHP = p.pev.health, beforeAP = p.pev.armorvalue;
     if (beforeHP < p.pev.max_health)
         p.pev.health = beforeHP + hp > p.pev.max_health ? p.pev.max_health : beforeHP + hp;
@@ -1752,8 +1904,24 @@ void RunFarmMenu(int id,int token)
     else ApplyChoice(p,job.page,job.row);
 }
 
+void ClearThreat(int i,CBasePlayer@ p)
+{
+    @threat[i]=null;
+    if(effects[i] !is null){effects[i].pressure=false; effects[i].pierce=0;}
+    if(p is null) return;
+    CustomKeyvalues@ kv=p.GetCustomKeyvalues();
+    if(kv is null) return;
+    kv.SetKeyvalue("$i_lf_pressure",0);
+    kv.SetKeyvalue("$i_lf_rookie",0);
+}
+void ClearDifficulty()
+{
+    for(int i=1;i<=g_Engine.maxClients && i<=32;++i)
+        ClearThreat(i,g_PlayerFuncs.FindPlayerByIndex(i));
+}
 void ClearFarm()
 {
+    ClearDifficulty();
     sites.resize(0); cursor=0; Clean(true); ResetEvents();
     nextTry=0; nextHit=0; nextClean=0; pauseUntil=0; slowFrames=0;
 }
@@ -1820,7 +1988,7 @@ void Panel(CBasePlayer@ p,int page)
     if(page==0)
     {
         m.AddItem(Flag(mode!=0 && ready)+"总开关 (关停清场)");
-        m.AddItem("刷怪模式 · "+ModeName());
+        m.AddItem("刷怪模式 / 难度 >");
         m.AddItem("玩法开关 >");
         m.AddItem("新怪词条 >");
         m.AddItem("负载与状态 >");
@@ -1835,6 +2003,7 @@ void Panel(CBasePlayer@ p,int page)
         m.AddItem(Flag(mode==3)+"狂潮");
         m.AddItem("查看存活精英");
         m.AddItem("查看品质与词条");
+        m.AddItem(Flag(tuned)+"怪物难度 >");
         m.AddItem("返回管理");
     }
     else if(page>=2 && page<=4)
@@ -1870,6 +2039,52 @@ void Panel(CBasePlayer@ p,int page)
         m.AddItem("神话 37-45");
         m.AddItem(Flag(opt[14])+"娱乐 46-50");
         m.AddItem("返回管理");
+    }
+    else if(page==18)
+    {
+        title="难度 1/2 "+(tuned && mode!=0?"生效":"暂停");
+        array<string> labels={"动态伤害","品质成长","倍率与单击上限","集火保护","战斗压力","精英破甲"};
+        for(int i=0;i<6;++i) m.AddItem(Flag(tuning[i])+labels[i]);
+        m.AddItem("下一页 >");
+    }
+    else if(page==19)
+    {
+        title="难度 2/2 "+(tuned && mode!=0?"生效":"暂停");
+        m.AddItem(Flag(tuning[6])+"新手保护");
+        m.AddItem("全局系数 "+farmPercent+"%");
+        m.AddItem("查看玩家难度 >");
+        m.AddItem("最近伤害 >");
+        m.AddItem("恢复推荐设置并开启");
+        m.AddItem(tuned?"还原旧版伤害":"重新启用调整");
+        m.AddItem("返回管理");
+    }
+    else if(page>=20 && page<=33)
+    {
+        bool recentHits=page>=27;
+        int part=(page-20)%7;
+        title=(recentHits?"最近30秒 原值>调整":"血甲 / 动态倍率")+" "+(part+1)+"/7";
+        for(int i=part*5+1;i<=part*5+5 && i<=32;++i)
+        {
+            CBasePlayer@ q=i<=g_Engine.maxClients?g_PlayerFuncs.FindPlayerByIndex(i):null;
+            string line="#"+i+" ";
+            if(q is null || !q.IsConnected()) line+="-";
+            else if(recentHits)
+            {
+                Threat@ t=threat[i];
+                if(t is null || g_Engine.time-t.stamp>30 || t.stamp<0) line+="暂无";
+                else line+=QUALITY[t.rank]+" "+int(t.base)+">"+int(t.result)+" "+int(g_Engine.time-t.stamp)+"秒前";
+            }
+            else
+            {
+                float power=FarmPower(q);
+                int rate=tuned && mode!=0 && tuning[0]?int(100.5f+100*FarmGrowth(power)):100;
+                line+=""+int(power)+" / "+rate+"% 回复"+int(100*FarmRecovery(q)+0.5f)+"%";
+            }
+            m.AddItem(line);
+        }
+        if(part==6){m.AddItem("-");m.AddItem("-");m.AddItem("-");}
+        m.AddItem(part==6?"第一页 >":"下一页 >");
+        m.AddItem("返回难度");
     }
     else if(page==15)
     {
@@ -1908,7 +2123,7 @@ void SelectFarm(CTextMenu@ m,CBasePlayer@ p,int pg,const CTextMenuItem@ item)
     if(!menuReady || menus[id] !is m || menuJobs[id] !is null) return;
     int page=pages[id], row=-1;
     for(uint i=0;i<m.GetItemCount();++i) if(m.GetItem(i) is item) row=int(i);
-    if(row<0 || row>6 || page<0 || page>17) return;
+    if(row<0 || row>6 || page<0 || page>33) return;
     FarmRequest@ job=FarmRequest();
     job.owner=EHandle(p);
     job.page=page; job.row=row; job.stamp=stamps[id];
@@ -1931,7 +2146,8 @@ void ApplyChoice(CBasePlayer@ p,int page,int row)
         if(row<3){SwitchMode(row+1);++revision;}
         if(row==3) ListElites(p);
         if(row==4) Describe(p);
-        if(row==5) page=0;
+        if(row==5) page=18;
+        if(row==6) page=0;
     }
     else if(page>=2 && page<=14)
     {
@@ -1959,6 +2175,32 @@ void ApplyChoice(CBasePlayer@ p,int page,int row)
     {
         array<int> nav={5,7,9,11,12,14,0};
         page=nav[row];
+    }
+    else if(page==18 || page==19)
+    {
+        if(page==18 && row==6) page=19;
+        else if(page==19 && row==6) page=0;
+        else if(page==19 && row==2) page=20;
+        else if(page==19 && row==3) page=27;
+        else
+        {
+            if(page==18) tuning[row]=!tuning[row];
+            else if(row==0) tuning[6]=!tuning[6];
+            else if(row==1) farmPercent=farmPercent>=120?80:farmPercent+10;
+            else if(row==4)
+            {
+                for(int i=0;i<7;++i) tuning[i]=i!=5;
+                farmPercent=100; tuned=true;
+            }
+            else if(row==5) tuned=!tuned;
+            ClearDifficulty();
+            ++revision;
+        }
+    }
+    else if(page>=20 && page<=33)
+    {
+        if(row==6) page=19;
+        else if(row==5) page=(page==26 || page==33)?page-6:page+1;
     }
     else if(page==15)
     {
@@ -1991,7 +2233,7 @@ HookReturnCode OnChat(SayParameters@ args)
 }
 void RunFarmCommand(CBasePlayer@ p,string key,string value)
 {
-    if(key=="version"){Tell(p,"LightFarm 4.1");return;}
+    if(key=="version"){Tell(p,"LightFarm 4.2 beta");return;}
     if(key=="fun")
     {
         if(value=="on" || value=="off"){opt[14]=value=="on";++revision;}
@@ -1999,6 +2241,7 @@ void RunFarmCommand(CBasePlayer@ p,string key,string value)
     }
     else if(key=="elites") ListElites(p);
     else if(key=="traits") Describe(p);
+    else if(key=="difficulty") Panel(p,18);
     else if(key=="stats"){Status(p);Panel(p,15);}
     else if(key=="clear"){ClearFarm();++revision;Tell(p,"Farm 已清场。");}
     else if(key=="off" || key=="on" || key=="normal" || key=="low" || key=="frenzy")

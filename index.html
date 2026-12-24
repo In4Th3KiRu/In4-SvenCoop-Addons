@@ -1615,13 +1615,13 @@ sdiv_wpn_selector 0 # 解决武器轮盘抢走 !buy / !ult 数字键的问题（
         </div>
 
         <h3>三、单把武器路线 · 五次觉醒与收藏奖励（<code>!aw</code>）</h3>
-        <p>武器组满 100 级后，继续用<strong>想觉醒的那把武器</strong>获取觉醒点。按目标品质分别给：普通 <code>1</code> / 精英 <code>3</code> / 稀有 <code>5</code> / 史诗 <code>10</code> / 传说 <code>25</code> / 神话或首领 <code>100</code> 点。</p>
+        <p>武器组升到 100 级时，每把同组武器至少获得一觉（500 点），保留更高进度。后续各自积累觉醒点。自动装备只选择已解锁的大招。按目标品质分别给：普通 <code>1</code> / 精英 <code>3</code> / 稀有 <code>5</code> / 史诗 <code>10</code> / 传说 <code>25</code> / 神话或首领 <code>100</code> 点。</p>
         <div class="table-wrap">
   <table class="table-mid table-nowrap-first">
     <thead><tr><th>阶段</th><th>累计觉醒点</th><th>距上阶段</th><th>开放内容</th></tr></thead>
     <tbody>
-      <tr><td><strong>满级未觉醒</strong></td><td>0</td><td>—</td><td>第一招</td></tr>
-      <tr><td><strong>一觉</strong></td><td>500</td><td>500</td><td>第一个武器强化</td></tr>
+      <tr><td><strong>旧档或手动清觉醒</strong></td><td>0</td><td>—</td><td>第一招</td></tr>
+      <tr><td><strong>一觉</strong></td><td>500</td><td>满级赠送</td><td>第一招和第一个武器强化</td></tr>
       <tr><td><strong>二觉</strong></td><td>1,500</td><td>1,000</td><td>第二个强化</td></tr>
       <tr><td><strong>三觉</strong></td><td>3,000</td><td>1,500</td><td>第三个强化和第二招</td></tr>
       <tr><td><strong>四觉</strong></td><td>5,000</td><td>2,000</td><td>第四个强化</td></tr>
@@ -1657,6 +1657,10 @@ sdiv_wpn_selector 0 # 解决武器轮盘抢走 !buy / !ult 数字键的问题（
 
       <!-- 5.5 28 武器专精与 84 大招完整图鉴（由 docs/skills.md 同步整合） -->
       <section id="weapons">
+        <h2>怪物动态难度与回复</h2>
+        <p>怪物常规攻击按受击者的最大血甲合计独立计算。血甲合计 250 及以下没有额外增伤，未拥有玩家不屈时有新手保护（预计致命时留 1 生命，抵挡常规怪物攻击 2 秒，冷却 90 秒）。</p>
+        <p>动态伤害平滑升至 190%，品质额外倍率最高 200%。单击和约一秒内的集火均限制增伤。精英破甲默认关闭。非新手持续受击 3、6、10 秒后战斗回复依次降至 90%、80%、70%，脱离受击 3 秒恢复，医疗枪与队友治疗不受影响。</p>
+        <p>MP5 连射使用射击动作，松开左键正常待机。默认单按 R 换弹，双击 R 释放大招。</p>
         <h2><span class="pill pill-amber">专精书</span> 18 组武器 · 28 把觉醒 · 84 大招全图鉴</h2>
         <p>点击武器名称可直达对应卡片，点击代号按钮（如 <code>m16</code>）可一键复制供 <code>!ult 编号 代号</code> 换招使用；也可直接输入关键词实时筛选。</p>
 
@@ -1697,7 +1701,7 @@ sdiv_wpn_selector 0 # 解决武器轮盘抢走 !buy / !ult 数字键的问题（
                 <span class="weapon-name">撬棍</span>
                 <button type="button" class="weapon-code-btn" data-copy="crowbar" title="点击复制换招代号">crowbar</button>
                 <span class="meta-chip group-chip">近战</span>
-                
+
               </div>
               <a class="weapon-back" href="#weapon-index">↑ 索引</a>
             </div>
@@ -1722,7 +1726,7 @@ sdiv_wpn_selector 0 # 解决武器轮盘抢走 !buy / !ult 数字键的问题（
                 <span class="weapon-name">管钳</span>
                 <button type="button" class="weapon-code-btn" data-copy="pipewrench" title="点击复制换招代号">pipewrench</button>
                 <span class="meta-chip group-chip">近战</span>
-                
+
               </div>
               <a class="weapon-back" href="#weapon-index">↑ 索引</a>
             </div>
@@ -1972,7 +1976,7 @@ sdiv_wpn_selector 0 # 解决武器轮盘抢走 !buy / !ult 数字键的问题（
                 <span class="weapon-name">迷你机枪</span>
                 <button type="button" class="weapon-code-btn" data-copy="minigun" title="点击复制换招代号">minigun</button>
                 <span class="meta-chip group-chip">机枪</span>
-                
+
               </div>
               <a class="weapon-back" href="#weapon-index">↑ 索引</a>
             </div>
@@ -2072,7 +2076,7 @@ sdiv_wpn_selector 0 # 解决武器轮盘抢走 !buy / !ult 数字键的问题（
                 <span class="weapon-name">传送枪</span>
                 <button type="button" class="weapon-code-btn" data-copy="displacer" title="点击复制换招代号">displacer</button>
                 <span class="meta-chip group-chip">火箭/传送</span>
-                
+
               </div>
               <a class="weapon-back" href="#weapon-index">↑ 索引</a>
             </div>
@@ -2097,7 +2101,7 @@ sdiv_wpn_selector 0 # 解决武器轮盘抢走 !buy / !ult 数字键的问题（
                 <span class="weapon-name">高斯枪</span>
                 <button type="button" class="weapon-code-btn" data-copy="gauss" title="点击复制换招代号">gauss</button>
                 <span class="meta-chip group-chip">能量武器</span>
-                
+
               </div>
               <a class="weapon-back" href="#weapon-index">↑ 索引</a>
             </div>
@@ -2122,7 +2126,7 @@ sdiv_wpn_selector 0 # 解决武器轮盘抢走 !buy / !ult 数字键的问题（
                 <span class="weapon-name">胶子炮</span>
                 <button type="button" class="weapon-code-btn" data-copy="egon" title="点击复制换招代号">egon</button>
                 <span class="meta-chip group-chip">能量武器</span>
-                
+
               </div>
               <a class="weapon-back" href="#weapon-index">↑ 索引</a>
             </div>
@@ -2147,7 +2151,7 @@ sdiv_wpn_selector 0 # 解决武器轮盘抢走 !buy / !ult 数字键的问题（
                 <span class="weapon-name">电击枪</span>
                 <button type="button" class="weapon-code-btn" data-copy="shockrifle" title="点击复制换招代号">shockrifle</button>
                 <span class="meta-chip group-chip">能量武器</span>
-                
+
               </div>
               <a class="weapon-back" href="#weapon-index">↑ 索引</a>
             </div>
@@ -2172,7 +2176,7 @@ sdiv_wpn_selector 0 # 解决武器轮盘抢走 !buy / !ult 数字键的问题（
                 <span class="weapon-name">蜂巢枪</span>
                 <button type="button" class="weapon-code-btn" data-copy="hornetgun" title="点击复制换招代号">hornetgun</button>
                 <span class="meta-chip group-chip">能量武器</span>
-                
+
               </div>
               <a class="weapon-back" href="#weapon-index">↑ 索引</a>
             </div>
@@ -2197,7 +2201,7 @@ sdiv_wpn_selector 0 # 解决武器轮盘抢走 !buy / !ult 数字键的问题（
                 <span class="weapon-name">虫子</span>
                 <button type="button" class="weapon-code-btn" data-copy="snark" title="点击复制换招代号">snark</button>
                 <span class="meta-chip group-chip">虫群</span>
-                
+
               </div>
               <a class="weapon-back" href="#weapon-index">↑ 索引</a>
             </div>
@@ -2222,7 +2226,7 @@ sdiv_wpn_selector 0 # 解决武器轮盘抢走 !buy / !ult 数字键的问题（
                 <span class="weapon-name">抓钩</span>
                 <button type="button" class="weapon-code-btn" data-copy="grapple" title="点击复制换招代号">grapple</button>
                 <span class="meta-chip group-chip">抓钩</span>
-                
+
               </div>
               <a class="weapon-back" href="#weapon-index">↑ 索引</a>
             </div>
@@ -2272,7 +2276,7 @@ sdiv_wpn_selector 0 # 解决武器轮盘抢走 !buy / !ult 数字键的问题（
                 <span class="weapon-name">手雷</span>
                 <button type="button" class="weapon-code-btn" data-copy="handgrenade" title="点击复制换招代号">handgrenade</button>
                 <span class="meta-chip group-chip">手雷</span>
-                
+
               </div>
               <a class="weapon-back" href="#weapon-index">↑ 索引</a>
             </div>
@@ -2297,7 +2301,7 @@ sdiv_wpn_selector 0 # 解决武器轮盘抢走 !buy / !ult 数字键的问题（
                 <span class="weapon-name">遥控炸药</span>
                 <button type="button" class="weapon-code-btn" data-copy="satchel" title="点击复制换招代号">satchel</button>
                 <span class="meta-chip group-chip">炸药</span>
-                
+
               </div>
               <a class="weapon-back" href="#weapon-index">↑ 索引</a>
             </div>
@@ -2322,7 +2326,7 @@ sdiv_wpn_selector 0 # 解决武器轮盘抢走 !buy / !ult 数字键的问题（
                 <span class="weapon-name">绊雷</span>
                 <button type="button" class="weapon-code-btn" data-copy="tripmine" title="点击复制换招代号">tripmine</button>
                 <span class="meta-chip group-chip">绊雷</span>
-                
+
               </div>
               <a class="weapon-back" href="#weapon-index">↑ 索引</a>
             </div>
@@ -2347,7 +2351,7 @@ sdiv_wpn_selector 0 # 解决武器轮盘抢走 !buy / !ult 数字键的问题（
                 <span class="weapon-name">医疗包</span>
                 <button type="button" class="weapon-code-btn" data-copy="medkit" title="点击复制换招代号">medkit</button>
                 <span class="meta-chip group-chip">医疗</span>
-                
+
               </div>
               <a class="weapon-back" href="#weapon-index">↑ 索引</a>
             </div>
@@ -2372,7 +2376,7 @@ sdiv_wpn_selector 0 # 解决武器轮盘抢走 !buy / !ult 数字键的问题（
                 <span class="weapon-name">火焰喷射器</span>
                 <button type="button" class="weapon-code-btn" data-copy="flamethrower" title="点击复制换招代号">flamethrower</button>
                 <span class="meta-chip group-chip">火焰</span>
-                
+
               </div>
               <a class="weapon-back" href="#weapon-index">↑ 索引</a>
             </div>

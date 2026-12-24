@@ -28,14 +28,15 @@
 
 ---
 
-## 二、插件清单（`plugins/`，共 20 个 `.as` 文件）
+## 二、插件清单（`plugins/`，共 22 个 `.as` 文件）
 
 ### 核心玩法联动组
 | 文件 | 核心功能与指令 |
 |---|---|
 | `CombatFeedback.as` | WeaponMastery 包含文件，不能单独注册。`!fx` 特效设置，`!record` 个人纪录。通过 [ProjectSvenDivision](https://github.com/melon5595/ProjectSvenDivision) 的可选增强显示协议发送合并伤害，原版用个人 HUD。 |
 | `WeaponMastery.as` | `!wm` / `!aw` / `!ult`：18 组武器专精、28 把武器五阶觉醒、84 个大招（默认**双击 `R`** 释放，避免影响单击 `R` 换弹；`!ult` 含简洁效果说明），内置极速换弹（停用旧版独立 `FastReload`）。新存档 `wm3_*`（兼容回退 `wm1_*`）。 |
-| `LightFarm.as` | `!farm`：暗黑词条刷怪（6 档品质含神话与世界 BOSS、50 词条、血月/宝藏怪/悬赏/混沌怪潮），写入 `$i_lf_rank` 统一品质键。 |
+| `FarmRecovery.as` | LightFarm、WeaponMastery、PlayerXP 和 RollTheDice 共用的战斗回复系数，放同目录，不单独注册。 |
+| `LightFarm.as` | 4.2 beta，管理员 `!farm difficulty` 设置个人动态伤害、集火保护、新手保护与战斗压力。精英破甲默认关闭。`!farm`：暗黑词条刷怪（6 档品质含神话与世界 BOSS、50 词条、血月/宝藏怪/悬赏/混沌怪潮），写入 `$i_lf_rank` 统一品质键。 |
 | `PlayerXP.as` | `!xp`：无限等级、每 300 级转生（+15% 永久经验）、血甲上限强化至 300、11 大转生技能、称号与光环；交互后菜单保持打开，仅按 `0` 关闭。新存档 `pxp5_*`（兼容回退 `pxp1_*`）。 |
 | `BuyMenu.as` | `!buy`：双槽持久化商店（初始 `$200,000`），内置免费 `!rtd` 幸运骰子入口，联动赏金猎人（精英悬赏最高世界 BOSS `+$30,000` + 商店 8 折）与觉醒护甲上限；右下角 `HudNumDisplay` 金币显示。 |
 | `ServerFunEvents.as` | `!event`：精英 / Boss 输出榜（按 SteamID 归属防顶号继承）与 MVP 赏金 + 5~7 分钟全图随机导演事件；经典模式输出榜走右侧 HUD 通道 2。 |

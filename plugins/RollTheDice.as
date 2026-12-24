@@ -1,3 +1,4 @@
+#include "FarmRecovery"
 // RollTheDice 1.0 | Sven Co-op 5.x | 免费幸运骰子 (!rtd) · 20种效果 · 45秒冷却 · 21种自定义附近可闻音效
 // 文件路径: /path/to/svends/svencoop/scripts/plugins/RollTheDice.as
 // default_plugins.txt: "plugin" { "name" "RollTheDice" "script" "RollTheDice" "adminlevel" "ADMIN_NO" }
@@ -405,6 +406,7 @@ HookReturnCode OnMonsterDamage(DamageInfo@ hit)
     // 7) 狂暴嗜血：伤害的 25% 吸为生命与护甲（单次封顶 60 防一枪秒杀瞬间溢出）
     float leach = hit.flDamage * 0.25f;
     if (leach > 60.0f) leach = 60.0f;
+    leach *= FarmRecovery(p);
     float maxH = (p.pev.max_health > 0.0f) ? p.pev.max_health : 100.0f;
     float maxA = GetPlayerMaxAP(p);
     if (p.pev.health < maxH)

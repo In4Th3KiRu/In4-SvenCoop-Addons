@@ -1,3 +1,4 @@
+#include "FarmRecovery"
 #include "SdivEmit"
 
 // PlayerXP 4.2 | Sven Co-op 5.x | 无限等级 + 300级转生 + 血甲上限强化(最高300) + 11大转生技能 + 转生称号光环
@@ -140,6 +141,7 @@ class XPProfile
     float scorePool = 0.0f; // 本图 Tab 计分板连杀得分漏斗池（每图重置，安全防 32767 溢出）
 
     // 转生技能运行时状态
+    float rookieReady=0, rookieUntil=0;
     float defyReadyAt = 0.0f;
     float defyInvulnUntil = 0.0f;
     float lightningReadyAt = 0.0f;
@@ -902,6 +904,7 @@ HookReturnCode OnPlayerResetChain(CBasePlayer@ p)
     if (id >= 1 && id < int(g_profiles.length()) && g_profiles[id] !is null)
     {
         DropTint(id,true);
+        g_profiles[id].rookieUntil=0;
         g_profiles[id].previewUntil=0;
         g_profiles[id].chain = 0;
         g_profiles[id].doubleJumped = false;
@@ -982,6 +985,19 @@ HookReturnCode OnPlayerPreThink(CBasePlayer@ p, uint& out flags)
 }
 
 // 2) 玩家不屈（免死锁血+击退） & 3) 异常抗性+无摔伤
+// Conservative lethal estimate. Do not force a healthy armored rookie to 1 HP.
+bool RookieSave(CBasePlayer@ p,XPProfile@ d,float now,DamageInfo@ info)
+{
+    if(now<d.rookieUntil){info.flDamage=0;return false;}
+    if(now<d.rookieReady || p.pev.max_health<=0) return false;
+    float loss=info.flDamage-2.0f*p.pev.armorvalue;
+    if(loss<info.flDamage*0.20f) loss=info.flDamage*0.20f;
+    if(loss<p.pev.health) return false;
+    info.flDamage=0; p.pev.health=1;
+    d.rookieUntil=now+2; d.rookieReady=now+90;
+    return true;
+}
+
 HookReturnCode OnPlayerTakeDamage(DamageInfo@ info)
 {
     CBasePlayer@ p = cast<CBasePlayer@>(info.pVictim);
@@ -1015,6 +1031,15 @@ HookReturnCode OnPlayerTakeDamage(DamageInfo@ info)
             info.flDamage *= 0.65f;
     }
 
+    // Farm marks only direct hostile hits. Owning Defy replaces rookie protection even on cooldown.
+    int marked=XPValue(p,"$i_lf_rookie");
+    if(marked>0)
+    {
+        p.GetCustomKeyvalues().SetKeyvalue("$i_lf_rookie",0);
+        if(info.pAttacker !is null && info.pAttacker.entindex()==marked && !HasSkill(d,SK_DEFY)
+            && RookieSave(p,d,now,info))
+            Tell(p,"新手保护触发，2 秒内免疫常规怪物攻击，冷却 90 秒。");
+    }
     // 玩家不屈：拦截致命伤害，锁 1 血 + 2.5s 无敌 + 击退周围怪 + 瞬间回 50% 生命 (CD 45s)
     if (HasSkill(d, SK_DEFY) && now >= d.defyReadyAt)
     {
@@ -1833,8 +1858,9 @@ HookReturnCode OnMonsterKilled(CBaseMonster@ m, CBaseEntity@ attacker, int gib)
     if (d.apTier > 0 && p.IsAlive())
     {
         float maxA = GetMaxAP(d);
+        float reward=3.0f*FarmRecovery(p);
         if (p.pev.armorvalue < maxA)
-            p.pev.armorvalue = (p.pev.armorvalue + 3.0f > maxA) ? maxA : (p.pev.armorvalue + 3.0f);
+            p.pev.armorvalue = (p.pev.armorvalue + reward > maxA) ? maxA : (p.pev.armorvalue + reward);
     }
 
     // Tab 计分板连杀额外得分：沿用同一套「指数+对数」连杀倍率与漏斗匀速释放机制

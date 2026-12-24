@@ -1,3 +1,4 @@
+#include "FarmRecovery"
 #include "SdivEmit"
 #include "CombatFeedback"
 
@@ -901,7 +902,14 @@ HookReturnCode OnKill(CBaseMonster@ m, CBaseEntity@ attacker, int gib)
             data.progress[k]-=Need(data.lv[k]);
             ++data.lv[k];
         }
-        if(data.lv[k]==MAX_LEVEL) data.progress[k]=0;
+        if(data.lv[k]==MAX_LEVEL)
+        {
+            data.progress[k]=0;
+            GroupMilestone(data,k,MAX_LEVEL);
+            Recount(data);
+            Publish(p,data);
+            Tell(p,NAMES[k]+"满级，组内武器至少一觉，高阶进度保留。");
+        }
         if(data.lv[k]!=prior)
         {
             RecheckAmmo(p, data);
@@ -1273,10 +1281,24 @@ void Help(CBasePlayer@ p)
     Tell(p, "!wm stats 本图战绩 | !wm hud 开关面板 | !wm feed 开关击杀提示");
     if (g_PlayerFuncs.AdminLevel(p) >= ADMIN_YES)
     {
+        Tell(p, "!wm set 0 同步清除目标组觉醒点，设 1~99 级保留觉醒。");
         Tell(p, "!wm who 查编号 | !wm max 自己满级 | !wm set 25 自己全部25级");
         Tell(p, "!wm set 等级 [me/#编号/all] [专精编号] | !wm max [me/#编号/all] [专精编号]");
         Tell(p, "调级将重置所选专精的级内进度；all 仅影响当前在线玩家。");
     }
+}
+
+// Group level is shared. Further awakening and explicit !aw overrides are per weapon.
+void GroupMilestone(Profile@ data,int skill,int level)
+{
+    if(level!=0 && level!=MAX_LEVEL) return;
+    for(int j=0;j<GUNS;++j)
+    {
+        if(groupOf[j]!=skill) continue;
+        if(level==0) data.ax[j]=0;
+        else if(data.ax[j]<gates[1]) data.ax[j]=gates[1];
+    }
+    data.dirty=true;
 }
 
 void SetLevels(Profile@ data, int skill, int level)
@@ -1284,6 +1306,7 @@ void SetLevels(Profile@ data, int skill, int level)
     for (int i = 0; i < SKILLS; ++i)
     {
         if (skill != -1 && skill != i) continue;
+        if(level==0 || data.lv[i]!=level) GroupMilestone(data,i,level);
         data.lv[i] = level;
         data.progress[i] = 0;
         if (i == 8) data.rockets = 0;
@@ -1351,11 +1374,12 @@ void Admin(CBasePlayer@ admin, const CCommand@ cmd)
         if (data is null) { ++pending; continue; }
         CancelAbility(q, data);
         SetLevels(data, skill, level);
+        Publish(q,data);
         RecheckAmmo(q, data);
         ++changed;
         const bool stored = Save(data);
         if (!stored) ++failed;
-        Tell(q, "管理员已将" + label + "设为 Lv." + level + (stored ? "，已保存。" : "，写盘失败，稍后重试。"));
+        Tell(q, "管理员已将" + label + "设为 Lv." + level + (level==0?"，对应觉醒已清零":"") + (stored ? "，已保存。" : "，写盘失败，稍后重试。"));
     }
     Tell(admin, "已调整 " + changed + " 人 | 待认证 " + pending + " | 写盘失败 " + failed);
     g_Game.AlertMessage(at_console, "[WeaponMastery] admin #" + admin.entindex()
@@ -1897,17 +1921,18 @@ int TimeLeft(float deadline)
 
 int MeleeHeal(int lv) { return 5 + (45 * lv) / 100; }
 
-void Heal(CBasePlayer@ p, int hp, int ap)
+void Heal(CBasePlayer@ p, int hp, int ap, bool combat=true)
 {
+    float rate=combat?FarmRecovery(p):1.0f;
     if (hp > 0 && p.pev.health < p.pev.max_health)
     {
-        const float amount = p.pev.health + hp;
+        const float amount = p.pev.health + hp*rate;
         p.pev.health = amount > p.pev.max_health ? p.pev.max_health : amount;
     }
     float maxA=ArmorCap(p);
     if (ap > 0 && p.pev.armorvalue < maxA)
     {
-        const float amount = p.pev.armorvalue + ap;
+        const float amount = p.pev.armorvalue + ap*rate;
         p.pev.armorvalue = amount > maxA ? maxA : amount;
     }
 }
@@ -4140,7 +4165,8 @@ void HuntBonus(CBasePlayer@ p,Profile@ d,Strike@ s)
         }
         if(n==4) for(uint a=0;a<d.ammo.length();++a)
             if(d.ammo[a].present) WriteStock(p,d.ammo[a],d.ammo[a].limit);
-        if(n>=5) Heal(p,100000,100000);
+        if(n>=5) Heal(p,int(High(0,p.pev.max_health-p.pev.health)+0.99f),
+                         int(High(0,ArmorCap(p)-p.pev.armorvalue)+0.99f));
     }
     if(j==0 && rank>=3) Heal(p,25,25);
     if(j==0 && d.tier!=1 && rank>=4 && Running(d,0)==1 && d.extender<15)
@@ -4297,6 +4323,7 @@ void SmartSmg(CBasePlayer@ p,CBasePlayerWeapon@ w,GunState@ st,Profile@ d,float 
     if(LiveU(d,d.uid) && d.tier>0) gap/=d.tier==2 || d.uid==6?3.0f:2.5f;
     st.shotAt=now+gap;
     w.m_flNextPrimaryAttack=base+gap;
+    if(d.uid==5) w.m_flTimeWeaponIdle=base+gap+0.25f;
     --w.m_iClip;
     Vector f,r,u;
     Vector aim=g_vecZero;
@@ -4310,7 +4337,8 @@ void SmartSmg(CBasePlayer@ p,CBasePlayerWeapon@ w,GunState@ st,Profile@ d,float 
     if(p.IsAlive() && now>=st.soundAt)
     {
         st.soundAt=now+(d.uid==5?0.095f:0.07f);
-        ShotFX(p,w,3,d.uid==5?"weapons/hks1.wav":"weapons/uzi/shoot1.wav");
+        // v_9mmar: 3 reload, 6 fire across SC, HL, OpFor and Blue Shift.
+        ShotFX(p,w,d.uid==5?6:3,d.uid==5?"weapons/hks1.wav":"weapons/uzi/shoot1.wav");
     }
 }
 
@@ -4697,7 +4725,14 @@ void AidXP(CBasePlayer@ p,Profile@ d,int value)
         ++d.lv[16];
         Tell(p,"医疗专精 Lv."+d.lv[16]);
     }
-    if(d.lv[16]>=100) d.progress[16]=0;
+    if(d.lv[16]>=100)
+    {
+        d.progress[16]=0;
+        GroupMilestone(d,16,MAX_LEVEL);
+        Recount(d);
+        Publish(p,d);
+        Tell(p,"医疗满级，至少一觉。");
+    }
     d.dirty=true;
     d.refresh=0;
 }
@@ -4733,7 +4768,7 @@ void Aid(CBasePlayer@ p,Profile@ d,bool rescue)
         float hp=q.pev.health,ap=q.pev.armorvalue;
         int amt=rescue?10000:(10+d.lv[16]*3/10);
         if(!rescue && used) amt/=2;
-        Heal(q,amt,rescue || rank>=3?amt:amt*d.lv[16]/100);
+        Heal(q,amt,rescue || rank>=3?amt:amt*d.lv[16]/100,false);
         float effective=q.pev.health-hp+q.pev.armorvalue-ap;
         if(effective>0)
         {
@@ -4824,7 +4859,7 @@ void AwTick()
         if(now>=d.pulseU) TickU(p,d,now);
         if(d.tier!=0 || d.tickAt>now) continue;
         d.tickAt=now+1;
-        if(d.ability==17) Heal(p,30,20);
+        if(d.ability==17) Heal(p,30,20,false);
         if(d.ability==15) Zone(p,d,18,p.Center(),700,145,0,1,15,7);
         if(d.ability==22)
         {
@@ -4832,7 +4867,7 @@ void AwTick()
             {
                 CBasePlayer@ ally=g_PlayerFuncs.FindPlayerByIndex(i);
                 if(ally !is null && ally.IsConnected() && ally.IsAlive() && (p.Center()-ally.Center()).Length()<1000)
-                    Heal(ally,30,30);
+                    Heal(ally,30,30,false);
             }
         }
     }
@@ -5121,7 +5156,7 @@ void UltMenu(EHandle owner,int seq,int choice,int j)
             string mark=i>LimitU(d,j)?(i==0?"[满级]":i==1?"[三觉]":"[五觉]"):(PickU(d,j)==i?"[已装备]":"[可用]");
             m.AddItem(mark+uNames[k]+" "+uTime[k]+"/"+uWait[k]+"s | "+uBrief[k]);
         }
-        m.AddItem((d.autoU?"[开] ":"[关] ")+"全武器自动装备最高档");
+        m.AddItem((d.autoU?"[开] ":"[关] ")+"全武器自动装备已解锁最高档");
     }
     if(m.Register()) m.Open(25,0,p);
 }
@@ -5318,7 +5353,7 @@ void TickU(CBasePlayer@ p,Profile@ d,float now)
             if(j==11){ally.fortU=buffEnd;continue;}
             ally.boostU=buffEnd;
             float beforeAid=q.pev.health+q.pev.armorvalue;
-            Heal(q,(t==1?25:50)*healScale,(t==1?25:50)*healScale);
+            Heal(q,(t==1?25:50)*healScale,(t==1?25:50)*healScale,false);
             int gain=int(q.pev.health+q.pev.armorvalue-beforeAid);
             if(gain>0)
             {
@@ -5361,7 +5396,7 @@ void TickU(CBasePlayer@ p,Profile@ d,float now)
     }
     if(j==17) Zone(p,d,j,src,1200,t==2?Low(2000,(now-d.startU)*100):180,0,1,t==0?5:t==1?12:20,t==0?17:t==1?16:18);
     if(j==18) Zone(p,d,j,src,1000,t==2?500:300,0,1,t==2?25:5,t==2?17:16);
-    if(j==19){Zone(p,d,j,src,1300,180,0,1,t==1?3:15,16);Heal(p,15,10);}
+    if(j==19){Zone(p,d,j,src,1300,180,0,1,t==1?3:15,16);Heal(p,15,10,false);}
     if(j==21) Zone(p,d,j,src,600,t==2?800:250,0,1,t==2?8:1,t==2?16:20);
     if(j==22 && t==2) Zone(p,d,j,src,1000,150,0,1,15,19);
     if(j==23 && t==2) Zone(p,d,j,src,1400,950,0,1,4,16);

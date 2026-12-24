@@ -22,9 +22,11 @@ SOFTWARE.
 
 ---
 
+FarmRecovery.as is included under the same license and adds no third-party dependency.
+
 Third-Party Notice:
 - `plugins/CombatFeedback.as` uses the optional ProjectSvenDivision bridge
   via SdivEmit. No client binaries or SDK libraries are bundled.
 - `plugins/SdivBridge.as` and `plugins/SdivEmit.as` adapt the Open Server Bridge
-  Protocol v1 and SDK specification from ProjectSvenDivision (MIT License):
+  Protocol v2 and SDK specification from ProjectSvenDivision (MIT License):
   https://github.com/melon5595/ProjectSvenDivision
