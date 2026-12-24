@@ -490,7 +490,18 @@ void RTDTick()
     for (int i = 1; i <= g_Engine.maxClients; ++i)
     {
         CBasePlayer@ p = g_PlayerFuncs.FindPlayerByIndex(i);
-        if (p is null || !p.IsConnected() || !p.IsAlive()) continue;
+        if (p is null || !p.IsConnected()) continue;
+
+        // 响应 !buy 菜单里的免费幸运骰子请求（共享 45s 冷却与全部检查）
+        CustomKeyvalues@ kv = p.GetCustomKeyvalues();
+        if (kv !is null && kv.HasKeyvalue("$i_sfe_rtd_req") && kv.GetKeyvalue("$i_sfe_rtd_req").GetInteger() != 0)
+        {
+            kv.SetKeyvalue("$i_sfe_rtd_req", 0);
+            RTDState@ reqSt = GetState(p);
+            if (reqSt !is null) TryRollDice(p, reqSt);
+        }
+
+        if (!p.IsAlive()) continue;
         RTDState@ st = g_rtd[i];
         if (st is null || st.effect == RTD_NONE) continue;
 
@@ -805,6 +816,40 @@ void ExecuteEffect(CBasePlayer@ p, RTDState@ st, int ev)
     }
 }
 
+void TryRollDice(CBasePlayer@ p, RTDState@ st)
+{
+    if (p is null || st is null || !p.IsConnected()) return;
+    if (!g_rtdEnabled)
+    {
+        Tell(p, "管理员当前已暂停幸运骰子功能。");
+        return;
+    }
+    if (!p.IsAlive())
+    {
+        Tell(p, "死亡状态下不能摇骰子，请复活后再输入 !rtd！");
+        return;
+    }
+    if (st.effect != RTD_NONE)
+    {
+        int left = int(st.endAt - g_Engine.time) + 1;
+        if (left < 1) left = 1;
+        Tell(p, "你当前已有骰子效果生效中（剩余 " + left + " 秒），结束后再摇！");
+        return;
+    }
+
+    const float now = g_Engine.time;
+    if (now < st.nextRollAt)
+    {
+        int wait = int(st.nextRollAt - now) + 1;
+        Tell(p, "幸运骰子冷却中，还需等待 " + wait + " 秒。");
+        return;
+    }
+
+    st.nextRollAt = now + g_cooldown;
+    int rolled = PickWeightedEffect();
+    ExecuteEffect(p, st, rolled);
+}
+
 // ==================== !rtd 聊天指令 ====================
 
 HookReturnCode OnChat(SayParameters@ args)
@@ -874,34 +919,6 @@ HookReturnCode OnChat(SayParameters@ args)
         }
     }
 
-    if (!g_rtdEnabled)
-    {
-        Tell(p, "管理员当前已暂停幸运骰子功能。");
-        return HOOK_HANDLED;
-    }
-    if (!p.IsAlive())
-    {
-        Tell(p, "死亡状态下不能摇骰子，请复活后再输入 !rtd！");
-        return HOOK_HANDLED;
-    }
-    if (st.effect != RTD_NONE)
-    {
-        int left = int(st.endAt - g_Engine.time) + 1;
-        if (left < 1) left = 1;
-        Tell(p, "你当前已有骰子效果生效中（剩余 " + left + " 秒），结束后再摇！");
-        return HOOK_HANDLED;
-    }
-
-    const float now = g_Engine.time;
-    if (now < st.nextRollAt)
-    {
-        int wait = int(st.nextRollAt - now) + 1;
-        Tell(p, "幸运骰子冷却中，还需等待 " + wait + " 秒。");
-        return HOOK_HANDLED;
-    }
-
-    st.nextRollAt = now + g_cooldown;
-    int rolled = PickWeightedEffect();
-    ExecuteEffect(p, st, rolled);
+    TryRollDice(p, st);
     return HOOK_HANDLED;
 }

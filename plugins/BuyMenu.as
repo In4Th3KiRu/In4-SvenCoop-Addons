@@ -173,14 +173,15 @@ void BuildMenus()
 {
     // 彩色可读性优化: \y亮黄标题/价格  \w纯白物品名  \r亮红高光套餐  \d暗灰提示
     @g_menuRoot = CTextMenu(@RootMenuCallback);
-    g_menuRoot.SetTitle("\\y=== 黑山军火商店 (!buy) ===\\w\n\\d选择分类或输入 !buy 武器名 快捷购买:\\w\n");
-    g_menuRoot.AddItem("\\w主战枪械 \\d(手枪/冲锋枪/喷子/M16/狙/弩)\\w", null);
-    g_menuRoot.AddItem("\\w重火力与特殊 \\d(机枪/RPG/高斯/胶子/传送/蛇鲨)\\w", null);
-    g_menuRoot.AddItem("\\w补给与装备 \\d(满弹/满血/满甲/榴弹/长跳)\\w", null);
-    g_menuRoot.AddItem("\\r[高火力神装] 热门核心大礼包 \\y($3000)\\w", null);
-    g_menuRoot.AddItem("\\r[全图鉴满配] 购买全部武器装备 \\y($10000)\\w", null);
+    g_menuRoot.SetTitle("\\y=== 黑山军火商店 (!buy) ===\\w\n\\d选择分类或输入 !buy 武器名:\\w\n");
+    g_menuRoot.AddItem("\\w主战枪械 \\d(手枪/冲锋/喷/M16/狙/弩)\\w", null);
+    g_menuRoot.AddItem("\\w重火力特殊 \\d(机枪/RPG/能量/蛇鲨)\\w", null);
+    g_menuRoot.AddItem("\\w补给与装备 \\d(弹/血/甲/雷/长跳)\\w", null);
+    g_menuRoot.AddItem("\\r[高火力神装] 核心套装 \\y($3000)\\w", null);
+    g_menuRoot.AddItem("\\r[全图鉴满配] 全部武器 \\y($10000)\\w", null);
     g_menuRoot.AddItem("\\y一键重买上次装备 (!rebuy)\\w", null);
-    g_menuRoot.AddItem("\\d查询我的金币余额 (!money)\\w", null);
+    g_menuRoot.AddItem("\\d查询金币余额 (!money)\\w", null);
+    g_menuRoot.AddItem("\\y[免费] 幸运骰子 (!rtd)\\w", null);
     g_menuRoot.Register();
 
     @g_menuGuns = CTextMenu(@SubMenuCallback);
@@ -750,6 +751,15 @@ void DelayedBuy(EHandle hPlr, string itemId)
     if (p !is null) ExecuteBuy(p, itemId);
 }
 
+void DelayedRtd(EHandle hPlr)
+{
+    if (!hPlr.IsValid()) return;
+    CBasePlayer@ p = cast<CBasePlayer@>(hPlr.GetEntity());
+    if (p is null || !p.IsConnected()) return;
+    CustomKeyvalues@ kv = p.GetCustomKeyvalues();
+    if (kv !is null) kv.SetKeyvalue("$i_sfe_rtd_req", 1); // 通知 RollTheDice 执行免费摇骰子
+}
+
 void RootMenuCallback(CTextMenu@ pMenu, CBasePlayer@ pPlayer, int iSlot, const CTextMenuItem@ pItem)
 {
     if (pPlayer is null || pItem is null) return;
@@ -776,6 +786,10 @@ void RootMenuCallback(CTextMenu@ pMenu, CBasePlayer@ pPlayer, int iSlot, const C
             string bTag = w.hasBounty ? " | 赏金猎人已启用(3倍杀怪金+商店8折)" : "";
             Tell(pPlayer, "当前账户余额: $" + w.money + "（基础杀怪 +$" + KILL_REWARD + "，永久存档" + bTag + "）");
         }
+    }
+    else if (iSlot == 8)
+    {
+        g_Scheduler.SetTimeout("DelayedRtd", 0.05f, hp);
     }
 }
 
