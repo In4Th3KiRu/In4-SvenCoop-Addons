@@ -33,6 +33,39 @@ class SaveBridge(unittest.TestCase):
         self.save("wm3", "b", ["WM3", 3] + [100, 1]*18 + [0]*28 + [1, 1, 1])
         self.assertEqual([v["level"] for v in api.parse_wm_levels(self.key)], [40]*11)
 
+    def test_record_banks(self):
+        row = ["F1", 2, 3, 524287, 5, 62, 12, 4567, 8901, 12345] + [0]*28
+        self.save("wfx1", "a", row)
+        expected = dict(best_chain=62, best_multi=12, best_hit=4567,
+                        best_dps=8901, fastest_mythic_ms=12345)
+        for idx, value in [(1, 2), (2, 4), (3, 524288), (4, 6), (37, -1),
+                           (37, "01"), (37, 1000000000)]:
+            other = row.copy()
+            other[1], other[5] = 3, 90
+            other[idx] = value
+            self.save("wfx1", "b", other)
+            self.assertEqual(api.parse_records(self.key), expected)
+        self.save("wfx1", "b", ["F1", 4, 1])
+        self.assertEqual(api.parse_records(self.key), expected)
+        self.save("wfx1", "b", ["F1", 4] + [0]*36)
+        self.assertEqual(api.parse_records(self.key)["best_chain"], 0)
+        self.assertIsNone(api.parse_records(self.key)["fastest_mythic_ms"])
+
+    def test_player_records(self):
+        for key, name in [(self.key, "星空"), ("0_1_456", "星空二号")]:
+            (self.root / f"bst1_{key}.txt").write_text(
+                f"BST1|1|60|20|0|1|300|0|0|{name}", encoding="utf8")
+        self.save("wfx1", "b", ["F1", 1, 0, 0, 0, 15, 4, 321, 654, 0] + [0]*28)
+        with patch.object(api, "get_log_index", return_value={"names": {}, "first": {}, "last": {}}):
+            card = api.build_player("星空")
+            self.assertEqual(card["records"]["best_chain"], 15)
+            self.assertEqual(card["xp"]["best_chain"], 15)
+            self.assertEqual(card["combat"]["kills"], 20)
+            other = api.build_player("星空二号")
+            self.assertIsNone(other["records"])
+            self.assertEqual(other["xp"]["best_chain"], 0)
+            self.assertFalse(api.build_player("无人")["found"])
+
     def test_xp(self):
         self.save("pxp1", "a", ["PXP4", 99, 1, 9, 0, 1, 2, 3, 128, 128, 1, 1, 1])
         row = ["PXP5", 2, 1, 37, 0, 0, 0, 3, 128, 128, 8, 8, 6, 1]

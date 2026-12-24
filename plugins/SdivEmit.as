@@ -5,6 +5,26 @@
 namespace SdivEmit
 {
 
+// The classic HUD and the existing STREAK payload must use the same thresholds.
+int FxTier(int count)
+{
+    if(count>=1000) return 13;
+    if(count>=500) return 12;
+    if(count>=300) return 11;
+    if(count>=200) return 10;
+    if(count>=150) return 9;
+    if(count>=100) return 8;
+    if(count>=75) return 7;
+    if(count>=50) return 6;
+    if(count>=30) return 5;
+    if(count>=20) return 4;
+    if(count>=10) return 3;
+    if(count>=5) return 2;
+    return count>=3?1:0;
+}
+const array<string> fxTitles={"","初露锋芒","杀戮开始","势不可挡","大杀特杀","杀人如麻","主宰战场","人形兵器","超神","战争机器","死神降临","黑山灾难","行走的天灾","黑山之神"};
+string FxTitle(int count) { return fxTitles[FxTier(count)]; }
+
 const string WIRE_PREFIX = "\x01SDIV|";
 const uint   MAX_PAYLOAD = 168; // 6-byte prefix + 168 + '\0' + dest < 192B GoldSrc UserMsg limit
 

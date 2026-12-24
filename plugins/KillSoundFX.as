@@ -139,7 +139,10 @@ HookReturnCode OnJoin(CBasePlayer@ p)
     {
         const int id = p.entindex();
         if (id >= 1 && id < int(g_states.length()))
+        {
             @g_states[id] = SFXState();
+            p.GetCustomKeyvalues().SetKeyvalue("$i_sfx_mute",0);
+        }
     }
     return HOOK_CONTINUE;
 }
@@ -296,6 +299,7 @@ HookReturnCode OnChat(SayParameters@ args)
     if (cmd.ArgC() == 1)
     {
         st.enableAll = !st.enableAll;
+        p.GetCustomKeyvalues().SetKeyvalue("$i_sfx_mute",st.enableAll?0:1);
         Tell(p, "个人击杀/命中/连杀音效已" + (st.enableAll ? "开启" : "关闭") + "。（支持 !sfx hit / kill / streak 单独开关）");
         return HOOK_HANDLED;
     }

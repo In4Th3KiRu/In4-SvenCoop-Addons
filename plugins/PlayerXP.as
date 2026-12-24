@@ -688,6 +688,12 @@ int Wheel(int x)
 }
 Vector TintColor(int code)
 {
+    if(code==9) return Vector(255,198,45);
+    if(code==10) return Vector(188,77,255);
+    if(code==11) return Vector(40,255,255);
+    if(code==12) return Vector(255,58,54);
+    if(code==13) return Vector(255,110,30);
+    if(code==14) return Vector(230,235,255);
     if(code==1) return Vector(255,200,60);
     if(code==2) return Vector(70,200,255);
     if(code==3) return Vector(60,240,140);
@@ -750,7 +756,12 @@ int GearTint(CBasePlayer@ p,XPProfile@ d)
     CustomKeyvalues@ mark=w.GetCustomKeyvalues();
     if(mark is null || !mark.HasKeyvalue("$i_wma_owner") || mark.GetKeyvalue("$i_wma_owner").GetInteger()!=p.entindex()) return 0;
     int n=XPValue(p,"$i_wma_rank");
-    if(n==5) return 6;
+    if(n==5)
+    {
+        int skin=XPValue(p,"$i_wma_skin");
+        if(d.gearStyle==1 && skin>=1 && skin<=6) return skin+8;
+        return 6;
+    }
     if(d.gearStyle==2) return 0;
     if(n==4) return 8;
     if(n==3) return 7;
@@ -821,7 +832,7 @@ void ApplyAura(CBasePlayer@ p,XPProfile@ d)
         selfLayer[id]=EHandle(layer);
         d.seenGear=-1;
     }
-    if(gear==d.seenGear && gear<6) return;
+    if(gear==d.seenGear && (gear<6 || gear>=9)) return;
     layer.pev.renderfx=gear==0?kRenderFxNone:kRenderFxGlowShell;
     layer.pev.renderamt=gear==0?255:4;
     layer.pev.rendercolor=gear==0?g_vecZero:TintColor(gear);
@@ -1443,7 +1454,10 @@ HookReturnCode OnMonsterDamage(DamageInfo@ hit)
         if (dp !is null)
         {
             const float now = g_Engine.time;
-            if (now >= dp.sdivNextDmgAt)
+            // WM 5 batches post-health samples. Fall back to legacy pops only
+            // if no live WM 5 producer exists. Keep the independent target bar.
+            bool feedback=XPValue(p,"$i_wma_until")>int(now*10) && XPValue(p,"$i_wma_feedback")!=0;
+            if (!feedback && now >= dp.sdivNextDmgAt)
             {
                 dp.sdivNextDmgAt = now + 0.06f;
                 int dFlags = SdivEmit::DMG_NORMAL;
@@ -1802,7 +1816,18 @@ HookReturnCode OnMonsterKilled(CBaseMonster@ m, CBaseEntity@ attacker, int gib)
     if (gained < 1) gained = 1;
 
     ++d.totalKills;
+    int oldPool=d.pool, fxDirect=NeedXP(d.level)/2;
     AddXPWithFunnel(p, d, gained);
+    if(p.IsAlive() && XPValue(p,"$i_wma_feedback")!=0 && XPValue(p,"$i_wma_until")>int(g_Engine.time*10))
+    {
+        // Include the amount actually admitted to the funnel. No new reward.
+        int paid=gained;
+        int direct=fxDirect;
+        if(direct<200) direct=200;
+        if(d.pool==POOL_MAX && gained>direct) paid=direct+(d.pool-oldPool);
+        int old=XPValue(p,"$i_pxp_fx");
+        if(old>=0 && old<=POOL_MAX) p.GetCustomKeyvalues().SetKeyvalue("$i_pxp_fx",(old+paid)%1000000000);
+    }
 
     // 若玩家强化了护甲上限(>100)，击杀敌怪自动微回 +3 护甲直达当前护甲上限(最高300)
     if (d.apTier > 0 && p.IsAlive())
@@ -1905,8 +1930,10 @@ void DrawPlayerHUD(CBasePlayer@ p, XPProfile@ d)
                 float remain = CHAIN_TIME - (now - d.lastKillTime);
                 if (remain < 0.0f) remain = 0.0f;
                 int tier = (chain >= 50) ? 4 : ((chain >= 25) ? 3 : ((chain >= 10) ? 2 : ((chain >= 3) ? 1 : 0)));
-                string tName = (tier >= 4) ? "神话" : ((tier == 3) ? "势不可挡" : ((tier == 2) ? "狂热" : ((tier == 1) ? "连杀" : "")));
-                SdivEmit::SendStreak(p, chain, tier, tName, remain, CHAIN_TIME, 0, StreakMultiplier(chain), chain >= 10);
+                string tName = SdivEmit::FxTitle(chain);
+                if(XPValue(p,"$i_wma_until")>int(now*10) && XPValue(p,"$i_wma_feedback")!=0 && XPValue(p,"$i_wma_streak")==0)
+                    tName="";
+                SdivEmit::SendStreak(p, chain, tier, tName, remain, CHAIN_TIME, 0, StreakMultiplier(chain), chain >= 10 && !tName.IsEmpty());
             }
         }
         d.nextHudRefresh = g_Engine.time + 0.25f;

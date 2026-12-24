@@ -273,11 +273,23 @@ void Broadcast(const string& in s)
         if(p !is null && p.IsConnected()) Tell(p,s);
     }
 }
+// Read-only presentation bridge. The timer starts on becoming mythic,
+// not on the first hit and not on a later relabel.
+void PublishFarmFX(Extra@ x,CBaseEntity@ e)
+{
+    if(x.site is null) return;
+    CustomKeyvalues@ kv=e.GetCustomKeyvalues();
+    if(kv is null) return;
+    if(x.rank==5 && (!kv.HasKeyvalue("$i_lf_rank") || kv.GetKeyvalue("$i_lf_rank").GetInteger()!=5))
+        kv.SetKeyvalue("$i_lf_fxspawn",int(g_Engine.time*1000));
+    if(x.rank>=3) kv.SetKeyvalue("$s_lf_fxname",EliteName(x.rank,x.traits,x.site.kind));
+}
 void Relabel(Extra@ x,CBaseEntity@ e)
 {
     if(e is null || x.site is null) return;
     e.pev.renderfx=19; e.pev.renderamt=6;
     e.pev.rendercolor=x.treasure ? Vector(255,240,30) : QualityColor(x.rank);
+    PublishFarmFX(x,e);
     e.GetCustomKeyvalues().SetKeyvalue("$i_lf_rank",x.rank); // real quality 1~6 for PlayerXP/BuyMenu/ServerFunEvents/WeaponMastery
     g_EntityFuncs.DispatchKeyValue(e.edict(),"displayname",x.tag+EliteName(x.rank,x.traits,x.site.kind));
 }
@@ -383,12 +395,21 @@ void DeathEvent(Extra@ x,CBaseEntity@ e)
         AddRank(y,y.mob.GetEntity(),x.rank==6?5:x.rank);
     }
 }
+// Increment only on confirmed blocks. The observer compares the marker
+// before/after the same damage call, including repeated pellets in one frame.
+void MarkDefense(CBaseEntity@ m,int reason)
+{
+    CustomKeyvalues@ kv=m.GetCustomKeyvalues();
+    if(kv is null) return;
+    int old=kv.HasKeyvalue("$i_lf_block")?kv.GetKeyvalue("$i_lf_block").GetInteger():0;
+    kv.SetKeyvalue("$i_lf_block",((old/10+1)%1000000)*10+reason);
+}
 void Defense(Extra@ x,CBaseEntity@ m,DamageInfo@ info,bool luke)
 {
     const float now=g_Engine.time;
     if(x.rebirth>0){info.flDamage=0; return;}
     if(luke) return;
-    if(Has(x,15) && now-x.born>=5 && int(now-x.born)%5<2){info.flDamage=0;return;}
+    if(Has(x,15) && now-x.born>=5 && int(now-x.born)%5<2){MarkDefense(m,1);info.flDamage=0;return;}
     CBasePlayer@ p=cast<CBasePlayer@>(info.pAttacker);
     if(p is null) return;
     CBaseEntity@ gun=p.m_hActiveItem.GetEntity();
@@ -404,12 +425,13 @@ void Defense(Extra@ x,CBaseEntity@ m,DamageInfo@ info,bool luke)
         info.flDamage*=1.0f-0.1f*float(x.resist);
         if(x.resist<9) ++x.resist;
     }
+    if((Has(x,24) && bullet && !blast) || (Has(x,25) && blast)) MarkDefense(m,3);
     if(Has(x,24)) info.flDamage*=blast?2.0f:(bullet?0.1f:1.0f);
     if(Has(x,25)) info.flDamage*=blast?0.05f:((info.bitsDamageType&DMG_CLUB)!=0?3.0f:1.0f);
     if(Has(x,26) && (info.bitsDamageType&DMG_CLUB)==0) info.flDamage*=0.1f;
     CBaseMonster@ mon=cast<CBaseMonster@>(m);
     if(Has(x,27)) info.flDamage*=bullet && mon !is null && mon.m_LastHitGroup==1?6.0f:0.05f;
-    if(Has(x,29) && energy){HealMob(m,info.flDamage);info.flDamage=0;}
+    if(Has(x,29) && energy){MarkDefense(m,2);HealMob(m,info.flDamage);info.flDamage=0;}
     if(Has(x,28) && info.flDamage>m.pev.max_health*0.1f) info.flDamage=m.pev.max_health*0.1f;
 }
 void LastLife(Extra@ x,CBaseEntity@ m,DamageInfo@ info)
@@ -1294,6 +1316,7 @@ HookReturnCode OnHit(DamageInfo@ info)
             && info.flDamage >= m.pev.health;
         if (!luke && x.lockUntil > g_Engine.time)
         {
+            MarkDefense(m,4);
             info.flDamage = 0;
             return HOOK_CONTINUE;
         }
@@ -1524,6 +1547,7 @@ bool SpawnAt(Site@ s, Site@ parent = null)
         e.pev.max_health = e.pev.health;
         e.pev.renderfx = 19; // GoldSrc glow shell
         e.pev.rendercolor = gold?Vector(255,240,30):QualityColor(rank);
+        PublishFarmFX(x,e);
         e.GetCustomKeyvalues().SetKeyvalue("$i_lf_rank",rank); // real quality 1~6, readers prefer this over glow color
         if (Has(x,HASTE)) MaintainHaste(x, e, g_Engine.time);
         e.pev.renderamt = 6;

@@ -5,7 +5,7 @@
 > 本仓库为**脱敏公开发布版**，仅在实服验证通过后从私有开发仓单向同步；所有源码与脚本中的内网地址、管理员 SteamID、路径与令牌均已替换为占位符（玩家在线手册 `index.html` 按服主意愿仅保留 Tailscale 加密内网联机地址）。
 
 - **仓库地址**：https://github.com/In4Th3KiRu/In4-SvenCoop-Addons
-- **在线玩家进服与玩法指南（GitHub Pages）**：https://in4th3kiru.github.io/In4-SvenCoop-Addons/（对应仓库根目录 [index.html](index.html)，已内置 Tailscale、MetaHookSv、ProjectSvenDivision 安装教程、玩家常用指令及完整 **18 组专精 / 28 把武器五觉 / 84 个大招** 可搜索图鉴）
+- **在线玩家进服与玩法指南（GitHub Pages）**：https://in4th3kiru.github.io/In4-SvenCoop-Addons/（对应仓库根目录 [index.html](index.html)，已内置 Tailscale、MetaHookSv、ProjectSvenDivision 安装教程、玩家常用指令、完整 **18 组专精 / 28 把武器五觉 / 84 个大招** 与 **371 张可投票地图池** 可搜索图鉴）
 - **贡献者 / 维护者**：**In4Th3KiRu**、**AHUSKYQWQ**
 - **玩家技能说明书**：[docs/skills.md](docs/skills.md)（角色技能、18 组武器专精、28 把武器五觉与 84 个大招详表）
 - **专精 4.0 联调说明**：[docs/mastery-4.md](docs/mastery-4.md)
@@ -33,6 +33,7 @@
 ### 核心玩法联动组
 | 文件 | 核心功能与指令 |
 |---|---|
+| `CombatFeedback.as` | WeaponMastery 包含文件，不能单独注册。`!fx` 特效设置，`!record` 个人纪录。通过 [ProjectSvenDivision](https://github.com/melon5595/ProjectSvenDivision) 的可选增强显示协议发送合并伤害，原版用个人 HUD。 |
 | `WeaponMastery.as` | `!wm` / `!aw` / `!ult`：18 组武器专精、28 把武器五阶觉醒、84 个大招（默认**双击 `R`** 释放，避免影响单击 `R` 换弹；`!ult` 含简洁效果说明），内置极速换弹（停用旧版独立 `FastReload`）。新存档 `wm3_*`（兼容回退 `wm1_*`）。 |
 | `LightFarm.as` | `!farm`：暗黑词条刷怪（6 档品质含神话与世界 BOSS、50 词条、血月/宝藏怪/悬赏/混沌怪潮），写入 `$i_lf_rank` 统一品质键。 |
 | `PlayerXP.as` | `!xp`：无限等级、每 300 级转生（+15% 永久经验）、血甲上限强化至 300、11 大转生技能、称号与光环；交互后菜单保持打开，仅按 `0` 关闭。新存档 `pxp5_*`（兼容回退 `pxp1_*`）。 |

@@ -1,5 +1,7 @@
 # WeaponMastery 4.0 beta 与 PlayerXP 4.2
 
+> 历史联调基线。5.2 beta 还需同批更新 CombatFeedback.as、SdivEmit.as、LightFarm.as 和 KillSoundFX.as，两个包含文件不单独注册。新指令与特效见[玩家说明](skills.md)。
+
 玩家请看[技能说明书](skills.md)，可按武器查询被动、觉醒节点和三种大招。
 
 本次仅交付源码。发布前应从当前提交重新打包 plugins 下的 WeaponMastery.as、PlayerXP.as、BuyMenu.as 和 server/bot_api_server.py。检查线上差异、备份脚本和 store 后按运维流程试服，保留 default_plugins.txt 加载顺序，禁用独立 FastReload。回退时恢复同批脚本，保留新旧存档。不得使用旧安装包覆盖本次联动。

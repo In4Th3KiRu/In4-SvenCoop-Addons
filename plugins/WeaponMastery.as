@@ -1,6 +1,7 @@
 #include "SdivEmit"
+#include "CombatFeedback"
 
-// WeaponMastery 4.0 beta | FastReload integrated, DISABLE the previous FastReload plugin | Sven Co-op 5.x | standalone server plugin
+// WeaponMastery 5.2 beta | include CombatFeedback.as | FastReload integrated, DISABLE the previous FastReload plugin | Sven Co-op 5.x | standalone server plugin
 // /path/to/svends/svencoop/scripts/plugins/WeaponMastery.as
 // Add inside the existing "plugins" block in default_plugins.txt:
 // "plugin" { "name" "WeaponMastery" "script" "WeaponMastery" "adminlevel" "ADMIN_NO" }
@@ -115,6 +116,7 @@ const array<string> uBrief={
 };
 class Profile
 {
+    FxState@ visual=FxState();
     string key;
     array<int> lv(SKILLS, 0);
     array<int> progress(SKILLS, 0);
@@ -235,6 +237,10 @@ class Profile
 
 class Strike
 {
+    float before=0;
+    int life=0,seq=0,block=0;
+    bool head=false, direct=false, full=false, settled=false;
+    Vector at;
     EHandle victim;
     EHandle attacker;
     EHandle gun;
@@ -390,6 +396,7 @@ void LoadBank(Profile@ data, int bank, bool legacy=false)
 
 bool Save(Profile@ data)
 {
+    if(data !is null) FxSave(data);
     if(data !is null && data.dirtyU) WriteUlt(data);
     if (data is null || !data.dirty) return true;
     if (data.key.IsEmpty()) return false;
@@ -442,6 +449,7 @@ Profile@ PlayerData(CBasePlayer@ p)
         LoadBank(data, 1, true);
     }
     ReadUlt(data,0);ReadUlt(data,1);
+    FxLoad(data,0); FxLoad(data,1);
     @profiles[id] = data;
     Recount(data);
     return data;
@@ -492,6 +500,7 @@ HookReturnCode OnChange(const string& in nextMap)
 void MapInit()
 {
     EndMap();
+    fxSecond=-1; fxLag=0; fxRecover=0; fxUsed=0; fxBytes=0; fxDropped=0;
     hits.resize(g_Engine.maxEntities);
     if (!g_CustomEntityFuncs.IsCustomEntity("wm_snark"))
         g_CustomEntityFuncs.RegisterCustomEntity("WMSnark","wm_snark");
@@ -553,6 +562,9 @@ void Publish(CBasePlayer@ p,Profile@ d)
         if(mark !is null) mark.SetKeyvalue("$i_wma_owner",p.entindex());
     }
     kv.SetKeyvalue("$i_wma_rank",Rank(d,j));
+    kv.SetKeyvalue("$i_wma_skin",FxSkin(d,j));
+    kv.SetKeyvalue("$i_wma_feedback",d.fx && !fxQuiet?1:2);
+    kv.SetKeyvalue("$i_wma_streak",FxOn(d,FX_STREAK) && !fxQuiet?1:0);
     kv.SetKeyvalue("$i_wma_entity",w is null?0:w.entindex());
     kv.SetKeyvalue("$i_wma_total",d.collection);
     kv.SetKeyvalue("$i_wma_until",int(g_Engine.time*10)+6);
@@ -569,7 +581,7 @@ void Award(CBasePlayer@ p,Profile@ d,int j,int points)
     Recount(d);
     string msg=tags[j]+" 达成 "+level+" 觉 · "+StageName(j,level);
     Tell(p,msg);
-    g_SoundSystem.EmitSoundDyn(p.edict(),CHAN_ITEM,"buttons/bell1.wav",0.45f,ATTN_NORM,0,PITCH_NORM);
+    FxSound(p,d,PITCH_NORM);
     if(level==5) g_PlayerFuncs.ClientPrintAll(HUD_PRINTTALK,string(p.pev.netname)+" "+msg+"\n");
 }
 // Non-weapon skill damage: the caster stamps g_Engine.time before its TakeDamage call and
@@ -664,6 +676,7 @@ HookReturnCode OnDamage(DamageInfo@ hit)
     const int idx = m.entindex();
     if (idx < 1 || idx >= int(hits.length())) return HOOK_CONTINUE;
     // Invalidate the previous hit even if this one has no matching skill.
+    FxSettle(hits[idx]);
     @hits[idx] = null;
     CBasePlayer@ p = cast<CBasePlayer@>(hit.pAttacker);
     if (p is null || !p.IsConnected() || m.IsPlayerAlly() || m.IRelationship(p, true) <= 0)
@@ -686,6 +699,7 @@ HookReturnCode OnDamage(DamageInfo@ hit)
     s.rarity=FarmRank(m);
     s.time = g_Engine.time;
     @hits[idx] = s;
+    FxObserve(activeData,s,m,hit.bitsDamageType);
     s.pool = KillPool(activeData,hit.pInflictor,gun,skill,tagged,fromPortal);
     // XP bridge v1. Snapshot before any early return for secondary damage.
     CustomKeyvalues@ wmHit=m.GetCustomKeyvalues();
@@ -852,6 +866,11 @@ HookReturnCode OnKill(CBaseMonster@ m, CBaseEntity@ attacker, int gib)
     if (p is null || !p.IsConnected()) return HOOK_CONTINUE;
     Profile@ data = PlayerData(p);
     if (data is null) return HOOK_CONTINUE;
+    FxSettle(s,true);
+    int hpBefore=int(p.pev.health), apBefore=int(p.pev.armorvalue);
+    int axBefore=s.uid>=0?data.ax[s.uid]:0;
+    float floorCD=data.form==s.uid?High(g_Engine.time,data.activeUntil):g_Engine.time;
+    float cdBefore=High(0,data.readyAt[ClockU(s.uid)]-floorCD);
     const int k = s.skill;
     // OnKill consumes a unique Strike before this point, including late M16 grenades.
     const int power = s.uid<0?0:powers[s.uid];
@@ -926,6 +945,9 @@ HookReturnCode OnKill(CBaseMonster@ m, CBaseEntity@ attacker, int gib)
     data.feedUntil = g_Engine.time + 1.5f;
     if (data.best < data.chain) data.best = data.chain;
     data.refresh = 0;
+    float endCD=data.form==s.uid?High(g_Engine.time,data.activeUntil):g_Engine.time;
+    FxKill(p,data,m,s,int(p.pev.health)-hpBefore,int(p.pev.armorvalue)-apBefore,
+        s.uid<0?0:data.ax[s.uid]-axBefore,cdBefore-High(0,data.readyAt[ClockU(s.uid)]-endCD));
     if (data.feed)
     {
         ++data.batch;
@@ -1018,19 +1040,7 @@ void DrawPanel(CBasePlayer@ p, Profile@ data, int k)
         if (lv < MAX_LEVEL) xp = "" + data.progress[k] + "/" + Need(lv) + " 击杀";
         line = NAMES[k] + " Lv." + lv + "  " + xp
             + "\n基础伤害 " + BasePercent(k, lv) + "%  " + Perk(k, lv);
-        if(k==3) line+="  榴弹 左"+data.rifleKills+" 右"+data.explosiveKills+" /"+(Rank(data,8)>=2?2:3);
-        if (k == 8) line += "  已攒" + data.rockets;
-        GunState@ st = slots[p.entindex()];
-        if (st !is null && k == 1)
-        {
-            if (Glock(st.name))
-            {
-                line += "\n双枪会给你答案  +" + GlockStacks(data,g_Engine.time) * 3 + "%  吸血20%";
-                if (data.glockKills > 0) line += "  续杀 " + TimeLeft(data.lastGlock + CHAIN_TIME) + "秒";
-            }
-            else line += st.name == "weapon_eagle" ? "  手炮" : "  幸运的卢克";
-        }
-        if (st !is null && k == 5) line += " " + (100 + st.burst * 5) + "%原速";
+        if(k==8) line+="  已攒"+data.rockets;
     }
     CBasePlayerWeapon@ equipped = cast<CBasePlayerWeapon@>(p.m_hActiveItem.GetEntity());
     if (equipped !is null && k>=0)
@@ -1050,11 +1060,19 @@ void DrawPanel(CBasePlayer@ p, Profile@ data, int k)
     if(k==10)
     {
         int own=0;
-        for(uint z=0;z<pets.length();++z) if(pets[z].owner.GetEntity() is p) ++own;
+        data.visual.petRank=0;
+        for(uint z=0;z<pets.length();++z) if(pets[z].owner.GetEntity() is p)
+        { ++own; if(pets[z].rank>data.visual.petRank && pets[z].rank<=5) data.visual.petRank=pets[z].rank; }
         line+="\n召唤 "+own+"/10  全服 "+pets.length()+"/30";
     }
     if (!status.IsEmpty()) line += "\n" + status;
     int j=EquippedId(p);
+    string hint=FxHint(p,data,j);
+    if(data.fx && !fxQuiet && data.visual.digitEnd>g_Engine.time && FxOn(data,FX_DIGITS) && !SdivEmit::IsActive(p))
+        hint+=(hint.IsEmpty()?"":"  ")+data.visual.numbers;
+    if(!hint.IsEmpty()) line+="\n"+hint;
+    if(data.fx && data.feed && !fxQuiet && !SdivEmit::IsActive(p) && LiveChain(data)==0 && data.visual.bannerEnd>g_Engine.time)
+        line+="\n"+SdivEmit::TruncateUtf8(data.visual.banner,75);
     if(data.showAw && j>=0 && data.lv[groupOf[j]]==100)
     {
         int rank=Rank(data,j);
@@ -1063,10 +1081,11 @@ void DrawPanel(CBasePlayer@ p, Profile@ data, int k)
         int phase=int(g_Engine.time*240)%1080;
         if(rank==1){h.r1=65;h.g1=245;h.b1=120;}
         if(rank==2){h.r1=80;h.g1=170;h.b1=255;}
-        if(rank==3){h.r1=210;h.g1=uint8(Rainbow(phase)/2);h.b1=255;}
-        if(rank==4){h.r1=255;h.g1=225;h.b1=uint8(Rainbow(phase));}
-        if(rank==5){h.r1=uint8(Rainbow(phase));h.g1=uint8(Rainbow((phase+720)%1080));h.b1=uint8(Rainbow((phase+360)%1080));}
+        if(rank==3 && data.fx && !FxOn(data,FX_STILL)){h.r1=210;h.g1=uint8(Rainbow(phase)/2);h.b1=255;}
+        if(rank==4 && data.fx && !FxOn(data,FX_STILL)){h.r1=255;h.g1=225;h.b1=uint8(Rainbow(phase));}
+        if(rank==5 && data.fx && !FxOn(data,FX_STILL)){h.r1=uint8(Rainbow(phase));h.g1=uint8(Rainbow((phase+720)%1080));h.b1=uint8(Rainbow((phase+360)%1080));}
     }
+    if(line.Length()>440) line=SdivEmit::TruncateUtf8(line,440);
     if (SdivEmit::IsActive(p))
     {
         if (!data.sdivWasActive)
@@ -1103,7 +1122,7 @@ void DrawFeed(CBasePlayer@ p, Profile@ data)
     h.g1 = 245;
     h.b1 = 225;
     if (data.chain >= 3) { h.r1 = 255; h.g1 = 205; h.b1 = 65; }
-    if (data.chain >= 10)
+    if (data.chain >= 10 && data.fx && !fxQuiet && !FxOn(data,FX_STILL))
     {
         const int phase = (int((g_Engine.time - data.rgbStart) * 240.0f) + 90 * (data.chain / 10)) % 1080;
         h.r1 = uint8(Rainbow(phase));
@@ -1126,8 +1145,10 @@ void DrawFeed(CBasePlayer@ p, Profile@ data)
     string bar = "";
     for (int i = 0; i < 10; ++i) bar += i < left ? "|" : ".";
     string msg = "" + data.chain + " 连杀  [" + bar + "] " + left + " 秒";
-    if (data.chain >= 10) msg += left <= 3 ? "  即将中断" : "  势不可挡";
-    else if (data.chain >= 5) msg += "  火力全开";
+    FxState@ x=data.visual;
+    if(left<=3) msg+="  即将中断";
+    else if(FxOn(data,FX_STREAK)) msg+="  "+SdivEmit::FxTitle(data.chain);
+    if(!fxQuiet && FxOn(data,FX_SCORE)) msg+="  "+FxGrade(x.fight);
     if (data.batch > 0)
     {
         string details = "击杀 " + MobName(data.lastMob);
@@ -1142,13 +1163,17 @@ void DrawFeed(CBasePlayer@ p, Profile@ data)
         if (data.rounds > 0) details += " 子弹 +" + data.rounds;
         if (data.healing > 0) details += " 生命 +" + data.healing;
         if (data.armor > 0) details += " 护甲 +" + data.armor;
+        if(x.bonusCD>0 && FxOn(data,FX_PASSIVE)) details+=" 冷却-"+(x.bonusCD/10)+"."+(x.bonusCD%10)+"秒";
+        x.bonusCD=0;
+        if(details.Length()>114) details="击杀 x"+data.batch+" 回弹+"+data.rounds+" 血+"+data.healing+" 甲+"+data.armor;
         data.lastLine = details;
         if (SdivEmit::IsActive(p))
             SdivEmit::SendAction(p, "bonus", details);
         ClearBatch(data);
     }
     if (SdivEmit::IsActive(p)) return;
-    if (g_Engine.time < data.feedUntil) msg += "\n" + data.lastLine;
+    if(data.fx && !fxQuiet && g_Engine.time<x.bannerEnd) msg+="\n"+SdivEmit::TruncateUtf8(x.banner,105);
+    else if(g_Engine.time<data.feedUntil) msg+="\n"+data.lastLine;
     g_PlayerFuncs.HudMessage(p, h, msg);
 }
 
@@ -1161,10 +1186,11 @@ void HudTick()
         Profile@ data = PlayerData(p);
         if (data is null) continue;
         const int remaining = TimeLeft(data.lastKill + CHAIN_TIME);
+        FxFrame(p,data,g_Engine.time);
         if (data.feed && data.chain > 0 && (data.batch > 0 || remaining == 0
             || remaining != data.shownSeconds || g_Engine.time >= data.nextFeed))
             DrawFeed(p, data);
-        if (remaining == 0) data.chain = 0;
+        if (remaining == 0) {data.chain=0; if(data.visual.fight.count>0) FxEndFight(p,data,true);}
         if (data.glockKills > 0 && g_Engine.time - data.lastGlock >= CHAIN_TIME)
         {
             if(Rank(data,2)>=4 && data.glockKills>1)
@@ -1339,6 +1365,12 @@ void Admin(CBasePlayer@ admin, const CCommand@ cmd)
 HookReturnCode OnChat(SayParameters@ args)
 {
     const CCommand@ cmd = args.GetArguments();
+    if(cmd.ArgC()>0 && (cmd[0]=="!fx" || cmd[0]=="!record"))
+    {
+        args.ShouldHide=true;
+        FxCommand(args.GetPlayer(),cmd);
+        return HOOK_HANDLED;
+    }
     if(cmd.ArgC()>0 && (cmd[0]=="!ult" || (cmd[0]=="!wm" && cmd.ArgC()>1 && cmd[1]=="fx")))
     {
         args.ShouldHide=true;
@@ -1356,7 +1388,7 @@ HookReturnCode OnChat(SayParameters@ args)
     CBasePlayer@ p = args.GetPlayer();
     if (cmd.ArgC() == 2 && cmd[1] == "version")
     {
-        Tell(p,"WeaponMastery 4.0 beta | 火箭错峰 | 按武器扩容 | 每秒回复10%");
+        Tell(p,"WeaponMastery 5.2 beta | !fx !record | 火箭错峰 | 按武器扩容 | 每秒回复10%");
         return HOOK_HANDLED;
     }
     if (cmd.ArgC() > 1 && (cmd[1] == "who" || cmd[1] == "max" || cmd[1] == "set"))
@@ -1640,6 +1672,8 @@ bool Launch(CBasePlayer@ p, CBasePlayerWeapon@ w,bool freeShot=false)
     if(freeShot && shooter !is null) forward=LockAim(p,shooter);
     CGrenade@ grenade = g_EntityFuncs.ShootContact(p.pev, muzzle, forward * 900.0f);
     if (grenade is null) return false;
+    if(LiveU(shooter,8) && FxOn(shooter,FX_RUN) && shooter.visual.mode!=0 && (shooter.modeFX&1)==0)
+        FxBeam(p,shooter,muzzle,muzzle+forward*55,fxPalette[6],3,6);
     const int g = grenade.entindex();
     if (g > 0 && g < int(launched.length()))
     {
@@ -2268,11 +2302,7 @@ int Pellets(int lv) { return 6 + (6 * lv) / 100; }
 
 void SmallBlast(CBasePlayer@ p, Profile@ d, const Vector& in point, float radius, float damage)
 {
-    NetworkMessage fx(MSG_PVS, NetworkMessages::SVC_TEMPENTITY, point);
-    fx.WriteByte(TE_EXPLOSION);
-    fx.WriteCoord(point.x); fx.WriteCoord(point.y); fx.WriteCoord(point.z);
-    fx.WriteShort(blastSprite); fx.WriteByte(5); fx.WriteByte(24); fx.WriteByte(14);
-    fx.End();
+    FxBlast(p,d,point,radius,d is null?-1:d.uid);
     array<CBaseEntity@> pool(128);
     const Vector extent = Vector(radius,radius,radius);
     const int n = g_EntityFuncs.EntitiesInBox(pool,point-extent,point+extent,FL_MONSTER);
@@ -2300,6 +2330,7 @@ void Straight(CBasePlayer@ p, CBasePlayerWeapon@ w, GunState@ st, Profile@ d)
     int weaponNum=GunId(st.name);
     int rank=Rank(d,weaponNum);
     if(d !is null && weaponNum>=0) ++d.shots[weaponNum];
+    if(d !is null){++d.visual.seq; if(rifle) d.visual.pierce=0;}
     const int depth = (magnum || rifle) ? 32 : 1;
     Vector f,r,u;
     g_EngineFuncs.AngleVectors(p.pev.v_angle,f,r,u);
@@ -2347,6 +2378,8 @@ void Straight(CBasePlayer@ p, CBasePlayerWeapon@ w, GunState@ st, Profile@ d)
         CBaseMonster@ m = cast<CBaseMonster@>(e);
         if (m !is null) m.m_LastHitGroup = groups[j];
         const float hp = e.pev.health;
+        if(rifle && d !is null){++d.visual.pierce; d.visual.range=int((e.Center()-p.Center()).Length());}
+        int resolvedIndex=e.entindex();
         if (magnum)
         {
             const float saved = e.pev.armorvalue;
@@ -2356,6 +2389,7 @@ void Straight(CBasePlayer@ p, CBasePlayerWeapon@ w, GunState@ st, Profile@ d)
             if (e !is null && e.IsAlive()) e.pev.armorvalue = saved;
         }
         else e.TakeDamage(p.pev,p.pev,dmg*(rifle && rank>=4?1+0.5f*j:1.0f),DMG_BULLET);
+        FxAfter(resolvedIndex,p);
         if (d !is null && Glock(st.name))
         {
             @e = targets[j].GetEntity();
@@ -2363,7 +2397,17 @@ void Straight(CBasePlayer@ p, CBasePlayerWeapon@ w, GunState@ st, Profile@ d)
             d.glockCarry += (LiveU(d,2) && d.tier==1?1.0f:rank>=2?0.40f:0.20f) * High(0,hp-left);
             const int heal = int(d.glockCarry);
             d.glockCarry -= float(heal);
-            if (heal > 0 && p.IsAlive()) Heal(p,heal,0);
+            if(heal>0 && p.IsAlive())
+            {
+                float prev=p.pev.health;
+                Heal(p,heal,0);
+                if(p.pev.health>prev) d.visual.fight.hp+=int(p.pev.health-prev);
+                if(p.pev.health>prev && FxOn(d,FX_PASSIVE))
+                {
+                    FxNote(d,"吸血 +"+int(p.pev.health-prev),1,0.42f);
+                    if(d.visual.mode>=2 && FxOn(d,FX_HIT)) FxBeam(p,d,impact,p.Center(),fxPalette[8],1,3);
+                }
+            }
         }
     }
     if(explode && d !is null && p.IsAlive())
@@ -2382,7 +2426,7 @@ void Straight(CBasePlayer@ p, CBasePlayerWeapon@ w, GunState@ st, Profile@ d)
         if(eagle && rank>=4) Zone(p,d,3,impact,rad+100,36,0,1,0.1f,1);
     }
     if(magnum && rank>=2) Cleave(p,d,4,p.GetGunPosition(),f,2048,18,80,6);
-    if(d !is null && d.fx && rank==5) Trail(p,d,p.GetGunPosition(),impact,weaponNum);
+    if(d !is null && d.fx && rank>=1) Trail(p,d,p.GetGunPosition(),impact,weaponNum);
 }
 
 int GlockStacks(Profile@ d, float now)
@@ -2446,9 +2490,7 @@ void Pistol(CBasePlayer@ p, CBasePlayerWeapon@ w, GunState@ st, int buttons, flo
     int batch=0;
     while (st.shotAt <= now && w.m_iClip > 0 && ++batch<=12)
     {
-        int stacks=gl?GlockStacks(d,now):0;
-        if(Rank(d,2)>=3) stacks=stacks*5/3;
-        if(Rank(d,2)>=1) stacks+=(stacks/10)*10;
+        int stacks=gl?FxStacks(d,now):0;
         const float delay=GlockDelay(normal,stacks,st.rate);
         const float last = st.shotAt;
         st.shotAt += delay;
@@ -2462,7 +2504,7 @@ void Pistol(CBasePlayer@ p, CBasePlayerWeapon@ w, GunState@ st, int buttons, flo
             p.SetAnimation(PLAYER_ATTACK1);
             int seq=rev?2:((de?5:3)+(w.m_iClip==0?1:0));
             w.SendWeaponAnim(seq,0,0);
-            if(d is null || (d.modeFX&4)==0) p.pev.effects |= EF_MUZZLEFLASH;
+            if(d is null || (d.fx && !fxQuiet && (d.modeFX&4)==0 && !FxOn(d,FX_STILL))) p.pev.effects |= EF_MUZZLEFLASH;
             p.m_iWeaponVolume=LOUD_GUN_VOLUME;
             p.m_iWeaponFlash=NORMAL_GUN_FLASH;
         }
@@ -2577,6 +2619,7 @@ void Buckshot(CBasePlayer@ p,CBasePlayerWeapon@ w,int lv)
     bool equal=LiveU(profiles[p.entindex()],9) && profiles[p.entindex()].tier==2;
     const float damage = SkillValue("sk_plr_buckshot",9)*(equal?2:1);
     Profile@ d = profiles[p.entindex()];
+    if(d !is null) ++d.visual.seq;
     const bool wick = Running(d,4) == 2;
     bool burst = false;
     Vector impact = src;
@@ -2586,6 +2629,8 @@ void Buckshot(CBasePlayer@ p,CBasePlayerWeapon@ w,int lv)
         const float y = i == 0 ? 0.0f : Math.RandomFloat(-SHOT_SPREAD.y,SHOT_SPREAD.y);
         TraceResult tr;
         g_Utility.TraceLine(src,src+(f+(r*x+u*y)*(equal?0.2f:(rank>=2?0.5f:1.0f)))*2048.0f,dont_ignore_monsters,p.edict(),tr);
+        if(i<3 && tr.flFraction<1 && FxOn(d,FX_HIT) && d.visual.mode>=2 && (d.modeFX&1)==0)
+            FxBeam(p,d,src,tr.vecEndPos,FxTint(d,9,6),0,3);
         if (tr.flFraction >= 1 || tr.pHit is null) continue;
         if (wick && !burst && tr.fAllSolid == 0 && tr.fStartSolid == 0)
         {
@@ -2605,7 +2650,9 @@ void Buckshot(CBasePlayer@ p,CBasePlayerWeapon@ w,int lv)
             if(rank>=3) Pierce(p,d,e,9,tr.vecEndPos,(tr.vecEndPos-src).Normalize(),damage,equal?5:2);
             @e=guard.GetEntity();
             if(e is null) continue;
+            int resolvedIndex=e.entindex();
             e.TakeDamage(w.pev,p.pev,damage,DMG_GENERIC);
+            FxAfter(resolvedIndex,p);
             @e = guard.GetEntity();
             if (e !is null && e.IsAlive()) { e.pev.armorvalue = armor; e.pev.armortype = armorType; }
         }
@@ -2704,6 +2751,8 @@ void Storm(CBasePlayer@ p,CBasePlayerWeapon@ w,GunState@ st,int buttons,float no
     else @rocket = g_EntityFuncs.CreateRPGRocket(start,angles,velocity,p.edict());
     st.shotAt = now+0.09f;
     if (rocket is null) { st.remaining = 0; return; }
+    if(FxOn(sd,FX_RUN) && sd.visual.mode!=0 && (sd.modeFX&1)==0 && velocity.Length()>0)
+        FxBeam(p,sd,start,start+velocity.Normalize()*54,fxPalette[portal?4:6],3,7);
     st.lastRocket = EHandle(rocket);
     st.launchedAt = now;
     const int id = rocket.entindex();
@@ -2848,6 +2897,7 @@ bool AbilityButton(CBasePlayer@ p, Profile@ d, int k, bool pressed, bool canUse)
         d.readyAt[ClockU(d.uid)]=d.activeUntil+(d.testU?0.0f:float(uWait[index])*(d.collection>=10?0.9f:1.0f));
         StartU(p,d,power);
         if(d.ability==0) return true;
+        FxCast(p,d);
         used = true;
         Tell(p, EquippedPower(d,power) + " 已发动，持续 " + TimeLeft(d.activeUntil) + " 秒。");
     }
@@ -2865,6 +2915,7 @@ HookReturnCode NewLife(CBasePlayer@ p)
     Profile@ d = profiles[id];
     if (d is null) return HOOK_CONTINUE;
     CancelAbility(p, d);
+    FxReset(p,d);
     d.chain = 0;
     d.beamDirect.resize(0);
     d.nextBeam = 0.0f;
@@ -2928,7 +2979,9 @@ void ExtraHit(CBasePlayer@ p, Profile@ d, CBaseEntity@ target, float damage, int
     if (m is null) return;
     d.internalHit = true;
     m.m_LastHitGroup = 0;
+    int resolvedIndex=target.entindex();
     target.TakeDamage(p.pev, p.pev, damage, damageType);
+    FxAfter(resolvedIndex,p);
     d.internalHit = false;
 }
 
@@ -2980,12 +3033,13 @@ void Sword(CBasePlayer@ p, CBasePlayerWeapon@ w, GunState@ st, Profile@ d, float
     if (now >= st.animAt)
     {
         st.animAt = now + 0.15f;
-        if(d !is null && d.fx && (d.modeFX&2)==0 && awBeam>0 && Rank(d,j)==5 && now>=d.fxAt)
+        if(d !is null && d.fx && (d.modeFX&2)==0 && awBeam>0 && ((active && FxOn(d,FX_RUN)) || Rank(d,j)==5) && now>=d.fxAt)
         {
             d.fxAt=now+0.22f;
             Vector center=start+f*38-u*9;
-            DrawSegment(p,center-r*18-f*6,center,30);
-            DrawSegment(p,center,center+r*18-f*6,30);
+            Vector c=active && Rank(d,j)<5?fxPalette[fxHues[3*j+d.tier]]:FxTint(d,j,2);
+            FxBeam(p,d,center-r*18-f*6,center,c,0,6);
+            FxBeam(p,d,center,center+r*18-f*6,c,0,6);
         }
         st.swing = (st.swing+1)%3;
         const int index = st.swing;
@@ -3047,6 +3101,7 @@ void AssistBeam(CBasePlayer@ p, Profile@ d, bool gauss, bool charged)
         if ((near - sample).Length() > width || !OpenPath(p, src, near)) continue;
         targets.insertLast(EHandle(e));
     }
+    if(gauss) d.visual.beam=int(targets.length());
     float amount = gauss ? SkillValue("sk_plr_gauss",19) : SkillValue("sk_plr_egon_wide",12);
     if (gauss && charged) amount = SkillValue("sk_plr_secondarygauss",190);
     if(gauss && charged && (Running(d,9)==13 || Rank(d,16)==5))
@@ -3075,14 +3130,8 @@ void BoltBlast(CBasePlayer@ p, Profile@ d, const Vector& in point, int lv, bool 
 {
     const float radius = float(BoltRadius(lv))*ReachScale(d,13);
     const float damage = (boosted ? 160.0f : 80.0f)*(Rank(d,13)>=2?2.0f:1.0f);
-    NetworkMessage fx(MSG_PVS, NetworkMessages::SVC_TEMPENTITY, point);
-    fx.WriteByte(TE_EXPLOSION);
-    fx.WriteCoord(point.x); fx.WriteCoord(point.y); fx.WriteCoord(point.z);
-    fx.WriteShort(blastSprite);
-    fx.WriteByte(8 + lv / 8);
-    fx.WriteByte(24);
-    fx.WriteByte(2 | 4 | 8);  // additive; no light, sound or extra particles
-    fx.End();
+    FxBlast(p,d,point,radius,13);
+    d.visual.splash=0;
 
     array<CBaseEntity@> pool(128);
     const Vector extent = Vector(radius,radius,radius);
@@ -3113,6 +3162,7 @@ void BoltBlast(CBasePlayer@ p, Profile@ d, const Vector& in point, int lv, bool 
         if (after < before)
         {
             ++d.splashHits;
+            ++d.visual.splash;
             d.splashDamage += before - after;
         }
     }
@@ -3153,13 +3203,16 @@ void Crossbow(CBasePlayer@ p, CBasePlayerWeapon@ w, GunState@ state, Profile@ d,
     else w.SendWeaponAnim(4, 0, 0);
     if (tr.flFraction >= 1 || tr.fStartSolid != 0 || tr.fAllSolid != 0) return;
     const Vector point = tr.vecEndPos + tr.vecPlaneNormal * 6.0f - f * 1.0f;
+    Trail(p,d,src,point,13);
     CBaseEntity@ e = g_EntityFuncs.Instance(tr.pHit);
     if (Hostile(p, e))
     {
         CBaseMonster@ m = cast<CBaseMonster@>(e);
         ++d.directHits;
         if (m !is null) m.m_LastHitGroup = tr.iHitgroup;
+        int resolvedIndex=e.entindex();
         e.TakeDamage(p.pev, p.pev, SkillValue("sk_plr_xbow_bolt_monster",60), DMG_BULLET);
+        FxAfter(resolvedIndex,p);
     }
     else if (e !is null && e.IsBreakable()) e.TakeDamage(p.pev, p.pev, 60.0f, DMG_BULLET);
     BoltBlast(p,d,point,lv,boosted);
@@ -3746,6 +3799,8 @@ bool MakePet(CBasePlayer@ p,const Vector& in pos,const Vector& in velocity,bool 
         Tell(p,"宝可梦大师 [" + label + "] 虫子");
     }
     e.pev.velocity = velocity;
+    if(LiveU(master,20) && FxOn(master,FX_RUN))
+        FxShape(p,master,fxForms[60+master.tier],pos,QualityColor(a.rank),3,24,true);
     pets.insertLast(a);
     return true;
 }
@@ -4111,24 +4166,13 @@ void HuntBonus(CBasePlayer@ p,Profile@ d,Strike@ s)
 int awBeam=0;
 void Trail(CBasePlayer@ p,Profile@ d,const Vector& in start,const Vector& in end,int j)
 {
-    if(j==0 || j==1 || j==21 || j==26 || lagU>0) return;
+    if(d is null || j<0 || j>=GUNS || j==0 || j==1 || j==21 || j==26 || lagU>0) return;
+    if(d.visual.mode==0 || fxQuiet || (LiveU(d,j) && !FxOn(d,FX_RUN))) return;
     if((d.modeFX&1)!=0 || !d.fx || awBeam<=0 || g_Engine.time<d.fxAt) return;
     d.fxAt=g_Engine.time+0.09f;
-    DrawSegment(p,start,end,j);
-}
-void DrawSegment(CBasePlayer@ p,const Vector& in start,const Vector& in end,int j)
-{
-    int phase=int(g_Engine.time*240)%1080;
-    NetworkMessage msg(MSG_ONE_UNRELIABLE,NetworkMessages::SVC_TEMPENTITY,p.edict());
-    msg.WriteByte(TE_BEAMPOINTS);
-    msg.WriteCoord(start.x); msg.WriteCoord(start.y); msg.WriteCoord(start.z);
-    msg.WriteCoord(end.x); msg.WriteCoord(end.y); msg.WriteCoord(end.z);
-    msg.WriteShort(awBeam);
-    msg.WriteByte(0);msg.WriteByte(0);msg.WriteByte(2);msg.WriteByte(4);msg.WriteByte(0);
-    msg.WriteByte(j==0 || j==8 || j==12?255:Rainbow(phase));
-    msg.WriteByte(j==0 || j==8 || j==12?32:Rainbow((phase+720)%1080));
-    msg.WriteByte(j==0 || j==8 || j==12?32:Rainbow((phase+360)%1080));
-    msg.WriteByte(190);msg.WriteByte(0);msg.End();
+    Vector tint=FxTint(d,j,fxColors[j]);
+    if(LiveU(d,j) && FxOn(d,FX_RUN)) tint=fxPalette[fxHues[j*3+d.tier]];
+    FxBeam(p,d,start,end,tint,0,4);
 }
 void Secondary(CBasePlayer@ p,Profile@ d,CBaseEntity@ e,int j,float damage)
 {
@@ -4136,7 +4180,9 @@ void Secondary(CBasePlayer@ p,Profile@ d,CBaseEntity@ e,int j,float damage)
     int previous=d.sourceId;
     d.secondaryHit=true;
     d.sourceId=j;
+    int resolvedIndex=e.entindex();
     e.TakeDamage(p.pev,p.pev,damage,DMG_GENERIC);
+    FxAfter(resolvedIndex,p);
     d.sourceId=previous;
     d.secondaryHit=false;
 }
@@ -4211,7 +4257,7 @@ Vector LockAim(CBasePlayer@ p,Profile@ d)
         if(delta.Length()<LOCK_RANGE && DotProduct(delta.Normalize(),f)>0.55f)
         {
             Vector pos=LockPoint(p,old);
-            if(pos.Length()>0) return (pos-src).Normalize();
+            if(pos.Length()>0) { FxLock(p,d,pos); return (pos-src).Normalize(); }
         }
     }
     if(old is null && g_Engine.time<d.nextTag) return f;
@@ -4236,8 +4282,9 @@ Vector LockAim(CBasePlayer@ p,Profile@ d)
         ++traces;
         Vector pos=LockPoint(p,e);
         if(pos.Length()<=0) continue;
-        best=score; aim=(pos-src).Normalize(); d.lock=EHandle(e);
+        best=score; aim=(pos-src).Normalize(); d.lock=EHandle(e); d.visual.lockAt=pos;
     }
+    if(d.lock.IsValid()) FxLock(p,d,d.visual.lockAt);
     return aim;
 }
 void SmartSmg(CBasePlayer@ p,CBasePlayerWeapon@ w,GunState@ st,Profile@ d,float now,float base)
@@ -4331,6 +4378,13 @@ void Pulse(CBasePlayer@ p,Profile@ d,Field@ a)
     int awake=Rank(d,j);
     Vector center=a.point;
     if(kind==10 || kind==12 || kind==2) center=p.GetGunPosition();
+    if(LiveU(d,j) && j!=20 && j!=26 && kind!=15 && kind!=11 && a.radius>0
+        && FxOn(d,FX_RUN) && d.visual.nextZone<=g_Engine.time)
+    {
+        d.visual.nextZone=g_Engine.time+0.45f;
+        if((center-p.Center()).Length()<1800 && OpenPath(p,p.GetGunPosition(),center))
+            FxRing(p,d,center,fxPalette[fxHues[j*3+d.tier]],a.radius,3);
+    }
     if(kind==15)
     {
         CBaseEntity@ victim=a.anchor.GetEntity();
@@ -4454,6 +4508,11 @@ void Pulse(CBasePlayer@ p,Profile@ d,Field@ a)
             if(j>=2 && j!=21 && j!=26) Trail(p,d,center,dest,j);
         }
         if(kind==7 || kind==10 || kind==2) Trail(p,d,center,dest,j);
+        if(j==19 || j==22 || j==27)
+        {
+            if(d.visual.tag!=j || d.visual.tagUntil<g_Engine.time) d.visual.tagCount=0;
+            d.visual.tag=j; ++d.visual.tagCount; d.visual.tagUntil=g_Engine.time+0.75f;
+        }
         Secondary(p,d,e,j,amount);
     }
 }
@@ -4600,7 +4659,7 @@ void AwDamage(CBasePlayer@ p,Profile@ d,Strike@ s,DamageInfo@ hit,CBaseEntity@ e
     if(j==18 && rank==5 && ++d.shots[18]%10==0) Zone(p,d,j,point,600,200,0,1,15,7);
     if((j==5 && rank>=2) || (j==8 && rank>=1 && s.rifleMode!=2) || (j==10 && rank>=4))
         Zone(p,d,j,point,260,hit.flDamage*0.6f,0,1,j==10?5:3,7,e);
-    if(rank==5 && j>=2 && j<=12 && j!=9) Trail(p,d,p.GetGunPosition(),point,j);
+    // Trail emission is gated on confirmed health loss in FxSettle.
 }
 
 void AdjustWeapon(CBasePlayer@ p,Profile@ d,CBasePlayerWeapon@ w,GunState@ st,float now)
@@ -4666,6 +4725,7 @@ void Aid(CBasePlayer@ p,Profile@ d,bool rescue)
             q.Revive();
             if(!q.IsAlive()) continue;
             AidXP(p,d,10);
+            ++d.visual.revives;
             CutCD(d,22,5);
         }
         if(rescue && ally.blockUntil<=now)
@@ -4674,6 +4734,13 @@ void Aid(CBasePlayer@ p,Profile@ d,bool rescue)
         int amt=rescue?10000:(10+d.lv[16]*3/10);
         if(!rescue && used) amt/=2;
         Heal(q,amt,rescue || rank>=3?amt:amt*d.lv[16]/100);
+        float effective=q.pev.health-hp+q.pev.armorvalue-ap;
+        if(effective>0)
+        {
+            d.visual.care+=int(effective);
+            if(rescue) FxSkill(p,d,26,q.Center());
+            else if(FxOn(d,FX_HIT)) FxShape(p,d,8,q.Center(),fxPalette[5],1,28);
+        }
         if(rescue) continue;
         float gain=q.pev.health-hp+q.pev.armorvalue-ap;
         if(gain<=0) continue;
@@ -4711,6 +4778,13 @@ void AwTick()
     else if(lastPulseU>0 && now-lastPulseU>0.18f) lagU=int(Low(20,lagU+4));
     else if(lagU>0) --lagU;
     lastPulseU=now;
+    FxClock(now);
+    for(int slot=1;slot<=g_Engine.maxClients;++slot)
+        if(profiles[slot] !is null)
+        {
+            FxState@ view=profiles[slot].visual;
+            view.fields=0; view.burn=0; view.clouds=0; view.nextMark=0;
+        }
     int budget=lagU>=10?8:(lagU>0?16:32);
     for(int i=int(awZones.length())-1;i>=0;--i)
     {
@@ -4719,6 +4793,10 @@ void AwTick()
         Profile@ d=p is null?null:profiles[p.entindex()];
         if(d is null || !p.IsConnected() || !p.IsAlive() || d.token!=a.token)
         {awZones.removeAt(i);continue;}
+        if(a.j==25 && (a.kind==14 || a.kind==9 || a.kind==21)) ++d.visual.fields;
+        if(a.j==22 && a.kind==5) ++d.visual.clouds;
+        if(a.kind==13 && a.damage>20*d.visual.burn) d.visual.burn=int(a.damage/20);
+        if(a.kind==11 && (d.visual.nextMark==0 || a.due<d.visual.nextMark)) d.visual.nextMark=a.due;
         if(a.kind==11)
         {
             CBaseEntity@ e=a.anchor.GetEntity();
@@ -5024,13 +5102,7 @@ void UltMenu(EHandle owner,int seq,int choice,int j)
     CloseAw(id);
     Profile@ d=profiles[id];
     if(d is null) return;
-    if(j==-2)
-    {
-        if(choice>=0 && choice<3){d.modeFX=d.modeFX^(1<<choice);d.dirtyU=true;}
-        if(choice==3){d.modeFX=7;d.dirtyU=true;}
-        if(choice==4){d.modeFX=0;d.dirtyU=true;d.fx=true;d.dirty=true;}
-    }
-    else
+    if(j>-2)
     {
         if(j<0 || j>=GUNS || j!=EquippedId(p)){Tell(p,"请持有目标武器重新输入 !ult");return;}
         if(choice>=0 && choice<=2) ChooseU(p,d,j,choice);
@@ -5039,14 +5111,7 @@ void UltMenu(EHandle owner,int seq,int choice,int j)
     d.menuGun=j;
     CTextMenu@ m=CTextMenu(@UltSelect);
     @awMenus[id]=m;
-    if(j==-2)
-    {
-        m.SetTitle("武器特效 · 总开关 !aw fx");
-        m.AddItem(((d.modeFX&1)==0?"[开] ":"[关] ")+"彩色弹道");
-        m.AddItem(((d.modeFX&2)==0?"[开] ":"[关] ")+"近战刀光");
-        m.AddItem(((d.modeFX&4)==0?"[开] ":"[关] ")+"手枪枪口闪光");
-        m.AddItem("精简特效");m.AddItem("恢复默认");
-    }
+    if(j<=-2) FxMenu(p,d,m,-2-j,choice);
     else
     {
         m.SetTitle(tags[j]+" · 大招选择 · 持续/冷却");
@@ -5066,7 +5131,7 @@ void UltChat(CBasePlayer@ p,const CCommand@ cmd)
     Profile@ d=PlayerData(p);
     if(d is null) return;
     int j=EquippedId(p),id=p.entindex();
-    string key=cmd.ArgC()>1?cmd[1]:"";
+    string key=cmd[0]=="!fx"?"fx":(cmd.ArgC()>1?cmd[1]:"");
     if(key=="" || key=="fx" || key=="info")
     {
         int seq=++awSeq[id];
@@ -5115,7 +5180,7 @@ void UltChat(CBasePlayer@ p,const CCommand@ cmd)
             CBasePlayer@ q=g_PlayerFuncs.FindPlayerByIndex(i);
             Profile@ a=profiles[i];
             if(q is null || a is null || !q.IsConnected()) continue;
-            if(key=="stop"){a.castNow=false;CancelAbility(q,a);a.fortU=0;a.boostU=0;a.guardU=0;a.lastStandU=0;a.testU=false;a.freeU=false;}
+            if(key=="stop"){a.visual.action="";a.visual.bannerEnd=0;for(int k=0;k<28;++k) a.visual.armed[k]=false;a.visual.queued=-1; a.visual.mythStep=0; a.visual.rank=0; a.castNow=false;CancelAbility(q,a);a.fortU=0;a.boostU=0;a.guardU=0;a.lastStandU=0;a.testU=false;a.freeU=false;}
             if(key=="unlock"){a.freeU=!a.freeU;Tell(q,a.freeU?"本图满级武器临时解锁":"临时解锁关闭");}
             if(key=="resetcd") for(int n=0;n<52;++n) a.readyAt[n]=ClockU(a.form)==n?a.activeUntil:0;
         }
@@ -5240,6 +5305,11 @@ void TickU(CBasePlayer@ p,Profile@ d,float now)
     if(j!=d.uid && j!=26 && j!=23 && j!=25 && j!=18) return;
     if(j==26 && t>0 || j==11 && t==1)
     {
+        if(FxOn(d,FX_RUN) && now>=d.visual.nextZone)
+        {
+            d.visual.nextZone=now+1.0f;
+            FxRing(p,d,p.pev.origin-Vector(0,0,23),fxPalette[fxHues[j*3+t]],1000,3);
+        }
         for(int i=1;i<=g_Engine.maxClients;++i)
         {
             CBasePlayer@ q=g_PlayerFuncs.FindPlayerByIndex(i);
@@ -5247,7 +5317,15 @@ void TickU(CBasePlayer@ p,Profile@ d,float now)
             if(q is null || ally is null || !q.IsAlive() || !q.IsConnected() || (q.Center()-p.Center()).Length()>1000) continue;
             if(j==11){ally.fortU=buffEnd;continue;}
             ally.boostU=buffEnd;
+            float beforeAid=q.pev.health+q.pev.armorvalue;
             Heal(q,(t==1?25:50)*healScale,(t==1?25:50)*healScale);
+            int gain=int(q.pev.health+q.pev.armorvalue-beforeAid);
+            if(gain>0)
+            {
+                d.visual.care+=gain;
+                if(FxOn(d,FX_RUN) && d.visual.nextSkill<=now && OpenPath(p,p.GetGunPosition(),q.Center()))
+                    FxSkill(p,d,26,q.Center());
+            }
             if(t==2)
             {
                 ally.guardU=buffEnd;

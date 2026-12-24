@@ -291,6 +291,32 @@ def parse_wm_levels(key):
     cnt = len(WM_NAMES) if best_modern else 11
     return [{"name": WM_NAMES[i], "level": best_lvs[i]} for i in range(cnt)]
 
+def parse_records(key):
+    """Match CombatFeedback.FxLoad, including A-first ties. Read only the selected player."""
+    limit = 999999999
+    limits = [limit, 3, 524287, 5] + [limit] * 33
+    revision, records = 0, None
+    for bank in ("a", "b"):
+        path = os.path.join(STORE_DIR, f"wfx1_{key}_{bank}.txt")
+        try:
+            with open(path, encoding="ascii") as f:
+                fields = f.readline(512).rstrip("\r\n").split("|")
+        except (OSError, UnicodeError):
+            continue
+        if (len(fields) != 39 or fields[0] != "F1" or fields[-1] != "END"
+                or not valid_save_numbers(fields, limits) or int(fields[1]) <= revision):
+            continue
+        revision = int(fields[1])
+        records = {
+            "best_chain": int(fields[5]),
+            "best_multi": int(fields[6]),
+            "best_hit": int(fields[7]),
+            "best_dps": int(fields[8]),
+            "fastest_mythic_ms": int(fields[9]) or None,
+        }
+    return records
+
+
 def parse_bst(key):
     path = os.path.join(STORE_DIR, f"bst1_{key}.txt")
     res = {
@@ -487,6 +513,7 @@ def build_player(query):
     unlocked = [SKILL_NAMES[i] for i in range(len(SKILL_NAMES)) if (pr.get("unlocked_mask", 0) & (1 << i)) != 0]
     money = parse_buy_wallet(key)
     wm = parse_wm_levels(key)
+    records = parse_records(key)
 
     first_seen = log_idx["first"].get(key)
     last_seen = log_idx["last"].get(key)
@@ -515,7 +542,7 @@ def build_player(query):
             "max_hp": pr["max_hp"],
             "max_ap": pr["max_ap"],
             "unlocked_skills": unlocked,
-            "best_chain": 0,
+            "best_chain": records["best_chain"] if records else 0,
         },
         "money": money,
         "combat": {
@@ -528,6 +555,7 @@ def build_player(query):
             "top_killed_mobs": bst["mobs"],
         },
         "weapon_mastery": wm,
+        "records": records,
     }
 
 class BotAPIHandler(BaseHTTPRequestHandler):
