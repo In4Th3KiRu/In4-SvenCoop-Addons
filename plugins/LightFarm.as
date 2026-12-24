@@ -277,12 +277,11 @@ void Broadcast(const string& in s)
 // not on the first hit and not on a later relabel.
 void PublishFarmFX(Extra@ x,CBaseEntity@ e)
 {
-    if(x.site is null) return;
+    if(x is null || x.rank!=5 || x.site is null || e is null) return;
     CustomKeyvalues@ kv=e.GetCustomKeyvalues();
     if(kv is null) return;
-    if(x.rank==5 && (!kv.HasKeyvalue("$i_lf_rank") || kv.GetKeyvalue("$i_lf_rank").GetInteger()!=5))
+    if(!kv.HasKeyvalue("$i_lf_rank") || kv.GetKeyvalue("$i_lf_rank").GetInteger()!=5)
         kv.SetKeyvalue("$i_lf_fxspawn",int(g_Engine.time*1000));
-    if(x.rank>=3) kv.SetKeyvalue("$s_lf_fxname",EliteName(x.rank,x.traits,x.site.kind));
 }
 void Relabel(Extra@ x,CBaseEntity@ e)
 {

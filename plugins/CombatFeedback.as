@@ -634,8 +634,6 @@ void FxKill(CBasePlayer@ p,Profile@ d,CBaseMonster@ m,Strike@ s,int hp,int ap,in
     {
         x.tickPriority=priority;
         string label=q==6?"世界BOSS":QUALITY[q];
-        CustomKeyvalues@ kv=m.GetCustomKeyvalues();
-        if(kv !is null && kv.HasKeyvalue("$s_lf_fxname")) label=kv.GetKeyvalue("$s_lf_fxname").GetString();
         FxNote(d,"讨伐 "+label+(award>0?" 觉醒+"+award:""),6,1.6f);
     }
     else if(s.head && FxOn(d,FX_HEAD)) FxNote(d,"爆头击杀",1,0.6f);

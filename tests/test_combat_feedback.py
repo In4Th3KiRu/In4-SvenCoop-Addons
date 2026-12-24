@@ -54,11 +54,12 @@ class FeedbackContracts(unittest.TestCase):
         self.assertIn("if(!FxOn(v,FX_TEAM)", FX)
 
     def test_producers_and_consumers(self):
+        self.assertNotIn("$s_lf_fxname", LF + FX)
         for key, producer, consumer in [
             ("$i_wma_skin", WM, XP), ("$i_wma_feedback", WM, XP),
             ("$i_wma_streak", WM, XP), ("$i_pxp_fx", XP, FX),
             ("$i_sfx_mute", source("KillSoundFX"), FX),
-            ("$i_lf_block", LF, FX), ("$s_lf_fxname", LF, FX), ("$i_lf_fxspawn", LF, FX)
+            ("$i_lf_block", LF, FX), ("$i_lf_fxspawn", LF, FX)
         ]:
             self.assertIn('SetKeyvalue("' + key + '"', producer)
             self.assertIn('"' + key + '"', consumer)
