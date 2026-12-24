@@ -820,6 +820,355 @@
       }
     }
 
+
+    /* ===== 专精书：武器索引、筛选器与 28 武器卡片 ===== */
+    .muted-note {
+      font-size: clamp(12.5px, 0.15vw + 12px, 13.5px);
+      color: var(--muted);
+    }
+
+    .weapon-index-box {
+      scroll-margin-top: 20px;
+    }
+
+    .idx-weapon-link {
+      font-weight: 600;
+      color: var(--blue);
+      white-space: nowrap;
+    }
+
+    .idx-code {
+      font-size: 0.84em;
+      color: var(--muted);
+      background: rgba(255, 255, 255, 0.05);
+      margin-right: 2px;
+    }
+
+    .weapon-toolbar {
+      background: rgba(11, 14, 18, 0.52);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px;
+      margin: 16px 0 14px;
+    }
+
+    .weapon-search-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .weapon-search {
+      flex: 1 1 220px;
+      min-width: 0;
+      appearance: none;
+      background: var(--code-bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 9px 12px;
+      font-family: var(--sans);
+      font-size: 13.5px;
+      outline: none;
+      transition: border-color 0.15s ease;
+    }
+
+    .weapon-search:focus {
+      border-color: var(--accent);
+    }
+
+    .weapon-search::placeholder {
+      color: #6b7785;
+    }
+
+    .weapon-count {
+      font-size: 12.5px;
+      color: var(--muted);
+      white-space: nowrap;
+      margin-left: auto;
+    }
+
+    .filter-pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 10px;
+    }
+
+    .filter-pill {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: #c8d2de;
+      font-size: 12px;
+      padding: 4px 9px;
+      border-radius: 999px;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: all 0.15s ease;
+    }
+
+    .filter-pill:hover {
+      border-color: var(--accent);
+      color: var(--text);
+    }
+
+    .filter-pill.active {
+      background: var(--accent-soft);
+      border-color: rgba(245, 158, 11, 0.55);
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    .weapon-list {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .weapon-card {
+      background: rgba(11, 14, 18, 0.42);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 15px 16px 12px;
+      scroll-margin-top: 20px;
+    }
+
+    .weapon-card:target {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.35), 0 0 22px rgba(245, 158, 11, 0.08);
+    }
+
+    .weapon-card-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 8px;
+    }
+
+    .weapon-title-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px 8px;
+      min-width: 0;
+    }
+
+    .weapon-num {
+      font-family: var(--mono);
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--accent);
+      background: var(--accent-soft);
+      border: 1px solid rgba(245, 158, 11, 0.3);
+      padding: 2px 7px;
+      border-radius: 6px;
+    }
+
+    .weapon-name {
+      font-size: clamp(15.5px, 0.35vw + 14.5px, 17px);
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    .weapon-code-btn {
+      appearance: none;
+      font-family: var(--mono);
+      font-size: 12px;
+      color: #fbbf24;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 2px 7px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .weapon-code-btn:hover {
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+
+    .weapon-code-btn.copied {
+      border-color: var(--green);
+      color: var(--green);
+      background: var(--green-soft);
+    }
+
+    .meta-chip {
+      font-size: 11.5px;
+      color: var(--muted);
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 1px 8px;
+      white-space: nowrap;
+    }
+
+    .weapon-back {
+      font-size: 12px;
+      color: var(--muted);
+      white-space: nowrap;
+      flex-shrink: 0;
+      padding-top: 2px;
+    }
+
+    .weapon-back:hover {
+      color: var(--accent);
+      text-decoration: none;
+    }
+
+    .weapon-passive {
+      margin: 4px 0 10px;
+      font-size: clamp(13px, 0.15vw + 12.5px, 13.8px);
+      line-height: 1.6;
+      color: #c8d2de;
+    }
+
+    .weapon-aw {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px 8px;
+      margin-bottom: 10px;
+    }
+
+    .aw-label {
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--muted);
+      white-space: nowrap;
+    }
+
+    .aw-chain {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .aw-node {
+      font-size: 12px;
+      color: #d8dee9;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 2px 7px;
+      white-space: nowrap;
+    }
+
+    .aw-node em {
+      font-style: normal;
+      color: var(--accent);
+      font-weight: 600;
+      margin-right: 3px;
+    }
+
+    .aw-arrow {
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .weapon-ult-table td.num-cell {
+      white-space: nowrap;
+      font-family: var(--mono);
+      font-size: 12.5px;
+    }
+
+    .weapon-empty {
+      text-align: center;
+      color: var(--muted);
+      font-size: 13.5px;
+      padding: 26px 16px;
+      border: 1px dashed var(--border);
+      border-radius: 10px;
+      margin-top: 10px;
+    }
+
+    @media (max-width: 639px) {
+      .weapon-card {
+        padding: 13px 12px 10px;
+      }
+      .weapon-count {
+        margin-left: 0;
+        width: 100%;
+      }
+      .filter-pills {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+        padding-bottom: 4px;
+      }
+      .weapon-card .table-wrap {
+        border: none;
+        background: transparent;
+        overflow: visible;
+        margin: 8px 0 2px;
+      }
+      .weapon-ult-table {
+        min-width: 0;
+        display: block;
+      }
+      .weapon-ult-table thead {
+        display: none;
+      }
+      .weapon-ult-table tbody {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      .weapon-ult-table tr {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px 8px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 9px;
+        padding: 9px 10px;
+      }
+      .weapon-ult-table td {
+        border: none;
+        padding: 0;
+      }
+      .weapon-ult-table td:nth-child(1) {
+        flex: 0 0 auto;
+      }
+      .weapon-ult-table td:nth-child(2) {
+        flex: 1 1 calc(100% - 72px);
+        font-size: 13.5px;
+      }
+      .weapon-ult-table td:nth-child(3)::before {
+        content: "持续 ";
+        color: var(--muted);
+        font-family: var(--sans);
+        font-size: 11px;
+      }
+      .weapon-ult-table td:nth-child(4)::before {
+        content: "冷却 ";
+        color: var(--muted);
+        font-family: var(--sans);
+        font-size: 11px;
+      }
+      .weapon-ult-table td:nth-child(3),
+      .weapon-ult-table td:nth-child(4) {
+        font-size: 12px;
+        color: #cbd5e1;
+        background: rgba(255, 255, 255, 0.04);
+        padding: 2px 6px;
+        border-radius: 5px;
+      }
+      .weapon-ult-table td:nth-child(5) {
+        flex: 1 0 100%;
+        font-size: 12.8px;
+        line-height: 1.55;
+        color: #c8d2de;
+        padding-top: 2px;
+      }
+    }
+
     @media (prefers-reduced-motion: reduce) {
       html { scroll-behavior: auto; }
       .toc-sidebar, .toc-backdrop, .toc-fab { transition: none; }
@@ -867,7 +1216,8 @@
           <div class="toc-group-label">游玩与指令</div>
           <ul class="toc-list">
             <li><a class="toc-link" href="#commands"><span class="toc-icon">🎮</span><span>常用指令速查</span></a></li>
-            <li><a class="toc-link" href="#progression"><span class="toc-icon">⚔️</span><span>转生与武器觉醒</span></a></li>
+            <li><a class="toc-link" href="#progression"><span class="toc-icon">⚔️</span><span>转生与专精觉醒</span></a></li>
+            <li><a class="toc-link" href="#weapons"><span class="toc-icon">📖</span><span>28 武器与 84 大招</span></a></li>
             <li><a class="toc-link" href="#maps"><span class="toc-icon">🗺️</span><span>投票选关 &amp; 三部曲</span></a></li>
           </ul>
         </div>
@@ -1095,51 +1445,842 @@ sdiv_wpn_selector 0 # 解决武器轮盘抢走 !buy / !ult 数字键的问题（
         </div>
       </section>
 
-      <!-- 5. 成长路线：转生与武器觉醒 -->
+      <!-- 5. 成长路线：人物转生 + 专精 0-100 + 五阶觉醒 + 大招操作 -->
       <section id="progression">
-        <h2><span class="pill pill-green">养成</span> 等级、转生与武器觉醒速览</h2>
-        <p>人物等级（<code>!xp</code>）与武器专精（<code>!wm</code>）<strong>同时升级</strong>，不用先转生就能练满武器开大招！</p>
+        <h2><span class="pill pill-green">养成</span> 等级、转生、专精树与五阶觉醒</h2>
+        <p>人物等级（<code>!xp</code>）与武器专精（<code>!wm</code>）<strong>同时升级</strong>，不用先转生就能练满武器开大招！以下数值与游戏内 <strong>WeaponMastery 4.0 beta + PlayerXP 4.2</strong> 专精书保持同步。</p>
 
-        <h3>一、人物转生与 11 大永久技能（<code>!xp</code>）</h3>
+        <h3>一、人物路线 · XP 与转生币（<code>!xp</code>）</h3>
         <ul class="clean-list">
-          <li><strong>转生规则：</strong>无等级上限。达到 <strong>301 级</strong>后即可转生（扣 300 级、送 <strong>1 枚转生币</strong>、永久经验加成 <strong>+15%</strong>，可无限叠加）。</li>
-          <li><strong>血甲上限强化（<code>!xp stat</code>）：</strong>每枚转生币可提升 +25 血量或护甲上限（分开强化，各自最高 <code>300</code>，觉醒收藏另有额外加成）。</li>
-          <li><strong>11 个转生技能（每项 1 币，买后可在菜单独立开关）：</strong></li>
+          <li><strong>基础经验公式：</strong><code>15 + 向下取整(敌人最大生命 × 0.25)</code>（基础部分最多 <code>600</code>），再乘以连杀、怪物品质、武器专精（每级 +0.5%，满级 +50%）、转生与活动加成。爆头 <code>×1.35</code>，未爆头近战击杀 <code>×1.25</code>（不叠乘）。</li>
+          <li><strong>转生规则：</strong>达到 <strong>301 级</strong> → <code>!xp</code> 转生 → 扣 300 级（保留余数，如 320 级变 20 级）、得 <strong>1 枚转生币</strong>、永久经验加成再 <strong>+15%</strong>（花掉币不会扣转生次数）。</li>
+          <li><strong>血甲强化（<code>!xp stat</code>）：</strong>每币 <strong>+25</strong> 上限，生命与护甲分开各可升 8 次（<code>100 → 300</code>，觉醒收藏另计）。买齐 11 技能并点满双属性共需 <strong>27 币</strong>。</li>
+          <li><strong>推荐顺序：</strong>单人先点 <strong>玩家不屈 / 纳米再生 / 异常抗性</strong>；组队优先 <strong>战地天使 / 战地军需官</strong>；刷怪爽感优先 <strong>连锁闪电 / 战利品磁铁</strong>；爱逛商店先点 <strong>赏金猎人</strong>。</li>
         </ul>
 
         <div class="table-wrap">
-          <table class="table-mid table-nowrap-first">
-            <thead>
-              <tr><th>技能</th><th>效果简介</th><th>推荐场景</th></tr>
-            </thead>
-            <tbody>
-              <tr><td><strong>玩家不屈</strong></td><td>致命伤保住半血、击退周围敌人并无敌 2.5 秒（冷却 45 秒）</td><td>单人/开荒首选保命</td></tr>
-              <tr><td><strong>纳米再生</strong></td><td>脱战 5 秒后每秒恢复最大生命和护甲的 5%</td><td>提高上限收益更高</td></tr>
-              <tr><td><strong>异常抗性</strong></td><td>免摔伤，火/毒/酸/电/溺水减伤 70%，爆炸减伤 35%</td><td>高难词条与自爆怪</td></tr>
-              <tr><td><strong>空中二段跳</strong></td><td>腾空后再按一次跳跃键</td><td>机动跑图、躲伤害</td></tr>
-              <tr><td><strong>战利品磁铁</strong></td><td>自动吸取视野内附近的合格掉落物（不干扰地图机关）</td><td>火力倾泻时省心捡弹</td></tr>
-              <tr><td><strong>连锁闪电</strong></td><td>击杀后电击周围最多 4 个目标（冷却 6 秒）</td><td>清怪潮效率神器</td></tr>
-              <tr><td><strong>战地天使</strong></td><td>自动救起附近倒地队友（冷却 25 秒）</td><td>组队开黑强烈推荐</td></tr>
-              <tr><td><strong>赏金猎人</strong></td><td>杀怪金钱 <code>×3</code>（30 → 90）、精英/Boss 高额悬赏、商店永久 <strong>8 折</strong></td><td>爱逛 <code>!buy</code> 必点</td></tr>
-              <tr><td><strong>殉道者 EMP</strong></td><td>阵亡时击退并震伤周围敌人</td><td>近战贴脸流</td></tr>
-              <tr><td><strong>战地军需官</strong></td><td>每 8 秒给附近队友回复生命与当前武器备弹</td><td>守点抱团辅助</td></tr>
-              <tr><td><strong>轻量化低重力</strong></td><td>个人重力调至 <code>0.72x</code>（不习惯精确跳台时可随时关）</td><td>跑酷/高空机动</td></tr>
-            </tbody>
-          </table>
+  <table class="table-wide table-nowrap-first">
+    <thead><tr><th>技能</th><th>触发与实际效果</th><th>使用建议</th></tr></thead>
+    <tbody>
+      <tr><td><strong>玩家不屈</strong></td><td>遭遇致命伤时保住至少半血，击退周围敌人并无敌 2.5 秒，冷却 45 秒</td><td>趁无敌撤离火力区</td></tr>
+      <tr><td><strong>纳米再生</strong></td><td>脱战 5 秒后，每秒恢复最大生命、护甲的 5%</td><td>提高上限也能提高回复量</td></tr>
+      <tr><td><strong>异常抗性</strong></td><td>免摔伤，火、毒、酸、电、溺水伤害减免 70%，爆炸减免 35%</td><td>爆炸仍能伤到自己</td></tr>
+      <tr><td><strong>空中二段跳</strong></td><td>腾空后再次按跳跃</td><td>起跳后松开再按</td></tr>
+      <tr><td><strong>战利品磁铁</strong></td><td>吸取 260 范围内视线可达的合格掉落，一次最多 4 件，跳过带地图关联的物品</td><td>隔墙物品要绕过去</td></tr>
+      <tr><td><strong>连锁闪电</strong></td><td>击杀后电击 280 范围最多 4 个目标，按目标生命上限的 20% 计算，限制在 60～400，冷却 6 秒</td><td>先处理小怪引发连锁</td></tr>
+      <tr><td><strong>战地天使</strong></td><td>自动救起 380 内符合复活条件的倒地队友，冷却 25 秒</td><td>与队友保持近距离</td></tr>
+      <tr><td><strong>赏金猎人</strong></td><td>联动商店八折，击杀金钱奖励从 30 提至 90</td><td>优先给经常用 <code>!buy</code> 的玩家</td></tr>
+      <tr><td><strong>殉道者 EMP</strong></td><td>死亡时击退 350 内敌人，并按生命上限的 25% 造成 80～500 伤害</td><td>不屈成功保命时没有死亡触发</td></tr>
+      <tr><td><strong>战地军需官</strong></td><td>每 8 秒给 300 内队友补 15 生命和当前武器备弹</td><td>守点时集中站位</td></tr>
+      <tr><td><strong>轻量化低重力</strong></td><td>个人重力系数调至 0.72</td><td>精确跳台不习惯时可关掉</td></tr>
+    </tbody>
+  </table>
+</div>
+
+        <h3>二、武器组路线 · 0 到 100 级专精树（<code>!wm</code>）</h3>
+        <p>有效击杀一般给对应武器组 <strong>1 点</strong>专精进度（当前等级 L 时升下一级需 <code>3 + 2 × 向下取整(L / 10)</code> 点；医疗包按治疗与救人进度计算）。</p>
+        <div class="table-wrap">
+  <table class="table-mid table-nowrap-first">
+    <thead><tr><th>到达等级</th><th>累计点数</th><th>新增被动条件</th></tr></thead>
+    <tbody>
+      <tr><td><strong>0</strong></td><td>0</td><td>武器基础机制生效，开始累计本组进度</td></tr>
+      <tr><td><strong>10</strong></td><td>30</td><td>攻击满血敌人时增伤系数 +10 个百分点</td></tr>
+      <tr><td><strong>20</strong></td><td>80</td><td>连杀每满 3 次回复 3 生命</td></tr>
+      <tr><td><strong>30</strong></td><td>150</td><td>距离至少 512 时增伤系数 +12 个百分点</td></tr>
+      <tr><td><strong>40</strong></td><td>240</td><td>连杀每满 5 次回复 5 护甲</td></tr>
+      <tr><td><strong>50</strong></td><td>350</td><td>自己半血以下时增伤系数 +15 个百分点</td></tr>
+      <tr><td><strong>60</strong></td><td>480</td><td>连杀每满 4 次回复生命和护甲各 4</td></tr>
+      <tr><td><strong>70</strong></td><td>630</td><td>目标生命不高于 25% 时增伤系数 +20 个百分点</td></tr>
+      <tr><td><strong>80</strong></td><td>800</td><td>达到 10 连杀后增伤系数 +10 个百分点</td></tr>
+      <tr><td><strong>90</strong></td><td>990</td><td>自己生命低于 30% 时，击杀额外回复 8 生命</td></tr>
+      <tr><td><strong>100</strong></td><td>1200</td><td>每 10 连杀回复生命和护甲各 15，同组各武器开放第一招并开始单独练觉醒</td></tr>
+    </tbody>
+  </table>
+</div>
+        <div class="tip info">
+          <strong>伤害例外与连杀回弹：</strong><br />
+          • MP5、单/双 UZI、霰弹枪、虫子、M16 主射和 M249 使用专属成长公式，不再逐条叠加表中条件增伤。<br />
+          • 每次有效击杀刷新统一的 10 秒连杀计时（换枪不断连）；每 5 杀基础回 10 生命 / 5 护甲，逢 10 杀 RGB 提示。普通击杀给当前武器回主弹匣 5%（向上取整）与备弹上限 3%，备弹另按每秒上限 10% 自然恢复。
         </div>
 
-        <h3>二、武器专精、五阶觉醒与 84 个大招（<code>!wm</code> / <code>!aw</code> / <code>!ult</code>）</h3>
-        <ul class="clean-list">
-          <li><strong>18 组专精（0 → 100 级）：</strong>同组武器共享专精等级（如手枪组共享 Glock / 沙鹰 / 左轮）。升满 100 级立即解锁该组所有武器的<strong>第 1 个大招</strong>，并开始单独积攒觉醒点。</li>
-          <li><strong>28 把武器五阶觉醒：</strong>一觉 <code>500</code> / 二觉 <code>1,500</code> / 三觉 <code>3,000</code>（解锁第 2 个大招）/ 四觉 <code>5,000</code> / 五觉 <code>10,000</code>（解锁第 3 个大招与外观光环）。</li>
-          <li><strong>大招释放：</strong>默认<strong>双击 <code>R</code></strong> 施放（不干扰单击 <code>R</code> 换弹）；也可用 <code>!wm r1</code>（单击 R）、<code>!wm r3</code>（长按 R）自由切换。</li>
-          <li><strong>收藏奖励：</strong>累计 1 / 3 / 5 / 10 / 15 / 27 把五觉武器分别提供生命上限、护甲上限、全局增伤、大招冷却缩减、双倍上限加成及专属称号。</li>
-        </ul>
+        <h3>三、单把武器路线 · 五次觉醒与收藏奖励（<code>!aw</code>）</h3>
+        <p>武器组满 100 级后，继续用<strong>想觉醒的那把武器</strong>获取觉醒点。按目标品质分别给：普通 <code>1</code> / 精英 <code>3</code> / 稀有 <code>5</code> / 史诗 <code>10</code> / 传说 <code>25</code> / 神话或首领 <code>100</code> 点。</p>
+        <div class="table-wrap">
+  <table class="table-mid table-nowrap-first">
+    <thead><tr><th>阶段</th><th>累计觉醒点</th><th>距上阶段</th><th>开放内容</th></tr></thead>
+    <tbody>
+      <tr><td><strong>满级未觉醒</strong></td><td>0</td><td>—</td><td>第一招</td></tr>
+      <tr><td><strong>一觉</strong></td><td>500</td><td>500</td><td>第一个武器强化</td></tr>
+      <tr><td><strong>二觉</strong></td><td>1,500</td><td>1,000</td><td>第二个强化</td></tr>
+      <tr><td><strong>三觉</strong></td><td>3,000</td><td>1,500</td><td>第三个强化和第二招</td></tr>
+      <tr><td><strong>四觉</strong></td><td>5,000</td><td>2,000</td><td>第四个强化</td></tr>
+      <tr><td><strong>五觉</strong></td><td>10,000</td><td>5,000</td><td>第五个强化、第三招和五觉外观资格</td></tr>
+    </tbody>
+  </table>
+</div>
+        <div class="tip ok">
+          <strong>五觉后成长与收藏奖励（<code>!aw all</code>）：</strong><br />
+          • 五觉后每多 <code>1,000</code> 点，觉醒直伤系数 +1 个百分点；每多 <code>10,000</code> 点，觉醒范围系数 +1%。<br />
+          • <strong>按五觉武器数量累计收藏奖励：</strong><code>1 把</code> +20 生命上限 · <code>3 把</code> +30 护甲上限 · <code>5 把</code> 伤害系数 +0.10 · <code>10 把</code> 大招冷却 ×0.90 · <code>15 把</code> 血甲上限各 +100 · <code>27 把</code> 解锁称号「黑山之神」。
+        </div>
+
+        <h3>四、怎么装备、释放与切换大招（<code>!ult</code>）</h3>
+        <div class="table-wrap">
+  <table class="table-mid table-nowrap-first">
+    <thead><tr><th>聊天输入</th><th>用途</th></tr></thead>
+    <tbody>
+      <tr><td><code>!wm</code> / <code>!wm all</code></td><td>查当前武器 / 全部专精组</td></tr>
+      <tr><td><code>!aw info</code> / <code>!aw all</code></td><td>查当前觉醒节点 / 全武器觉醒</td></tr>
+      <tr><td><code>!ult</code> / <code>!ult all</code></td><td>打开换招菜单 / 查看各武器配置</td></tr>
+      <tr><td><code>!ult 2 m16</code></td><td>给已三觉的 M16 装第二招。把数字换成 1、2、3，把代号换成下方索引中的武器代号</td></tr>
+      <tr><td><code>!ult auto</code></td><td>切换全局自动装备开关。开启后选最高已解锁招式。手动选择会退出自动选择</td></tr>
+      <tr><td><code>!wm r1</code></td><td>单按 R 施放</td></tr>
+      <tr><td><code>!wm r2</code></td><td>0.30 秒内双击 R 施放</td></tr>
+      <tr><td><code>!wm r3</code></td><td>按住 R 约 0.38 秒施放，短按松开换弹</td></tr>
+      <tr><td><code>!wm cast</code></td><td>直接施放当前装备的大招，不改变按键模式</td></tr>
+    </tbody>
+  </table>
+</div>
+        <p class="muted-note">提示：<strong>R 的按键模式</strong>与<strong>装备第几招</strong>相互独立；同一把枪三招共用冷却，换招不清零，<strong>不同武器独立计时</strong>（包括同组的 RPG 与传送枪）。</p>
+      </section>
+
+      <!-- 5.5 28 武器专精与 84 大招完整图鉴（由 docs/skills.md 同步整合） -->
+      <section id="weapons">
+        <h2><span class="pill pill-amber">专精书</span> 18 组武器 · 28 把觉醒 · 84 大招全图鉴</h2>
+        <p>点击武器名称可直达对应卡片，点击代号按钮（如 <code>m16</code>）可一键复制供 <code>!ult 编号 代号</code> 换招使用；也可直接输入关键词实时筛选。</p>
+
+        <div id="weapon-index" class="weapon-index-box">
+          <div class="table-wrap">
+            <table class="table-mid table-nowrap-first">
+              <thead><tr><th>专精组</th><th>武器与换招代号（同组共享专精等级，觉醒独立计算）</th></tr></thead>
+              <tbody>
+                <tr><td><strong>近战</strong></td><td><a class="idx-weapon-link" href="#w-crowbar">撬棍</a> <code class="idx-code">crowbar</code> · <a class="idx-weapon-link" href="#w-pipewrench">管钳</a> <code class="idx-code">pipewrench</code></td></tr><tr><td><strong>手枪</strong></td><td><a class="idx-weapon-link" href="#w-glock">Glock</a> <code class="idx-code">glock</code> · <a class="idx-weapon-link" href="#w-eagle">沙漠之鹰</a> <code class="idx-code">eagle</code> · <a class="idx-weapon-link" href="#w-357">左轮</a> <code class="idx-code">357</code></td></tr><tr><td><strong>冲锋枪</strong></td><td><a class="idx-weapon-link" href="#w-mp5">MP5</a> <code class="idx-code">mp5</code> · <a class="idx-weapon-link" href="#w-uzi">单 UZI</a> <code class="idx-code">uzi</code> · <a class="idx-weapon-link" href="#w-uziakimbo">双 UZI</a> <code class="idx-code">uziakimbo</code></td></tr><tr><td><strong>M16</strong></td><td><a class="idx-weapon-link" href="#w-m16">M16</a> <code class="idx-code">m16</code></td></tr><tr><td><strong>霰弹枪</strong></td><td><a class="idx-weapon-link" href="#w-shotgun">霰弹枪</a> <code class="idx-code">shotgun</code></td></tr><tr><td><strong>机枪</strong></td><td><a class="idx-weapon-link" href="#w-m249">M249</a> <code class="idx-code">m249</code> · <a class="idx-weapon-link" href="#w-minigun">迷你机枪</a> <code class="idx-code">minigun</code></td></tr><tr><td><strong>狙击枪</strong></td><td><a class="idx-weapon-link" href="#w-sniperrifle">狙击枪</a> <code class="idx-code">sniperrifle</code></td></tr><tr><td><strong>弩</strong></td><td><a class="idx-weapon-link" href="#w-crossbow">弩</a> <code class="idx-code">crossbow</code></td></tr><tr><td><strong>火箭/传送</strong></td><td><a class="idx-weapon-link" href="#w-rpg">RPG</a> <code class="idx-code">rpg</code> · <a class="idx-weapon-link" href="#w-displacer">传送枪</a> <code class="idx-code">displacer</code></td></tr><tr><td><strong>能量武器</strong></td><td><a class="idx-weapon-link" href="#w-gauss">高斯枪</a> <code class="idx-code">gauss</code> · <a class="idx-weapon-link" href="#w-egon">胶子炮</a> <code class="idx-code">egon</code> · <a class="idx-weapon-link" href="#w-shockrifle">电击枪</a> <code class="idx-code">shockrifle</code> · <a class="idx-weapon-link" href="#w-hornetgun">蜂巢枪</a> <code class="idx-code">hornetgun</code></td></tr><tr><td><strong>虫群</strong></td><td><a class="idx-weapon-link" href="#w-snark">虫子</a> <code class="idx-code">snark</code></td></tr><tr><td><strong>抓钩</strong></td><td><a class="idx-weapon-link" href="#w-grapple">抓钩</a> <code class="idx-code">grapple</code></td></tr><tr><td><strong>孢子</strong></td><td><a class="idx-weapon-link" href="#w-sporelauncher">孢子发射器</a> <code class="idx-code">sporelauncher</code></td></tr><tr><td><strong>手雷</strong></td><td><a class="idx-weapon-link" href="#w-handgrenade">手雷</a> <code class="idx-code">handgrenade</code></td></tr><tr><td><strong>炸药</strong></td><td><a class="idx-weapon-link" href="#w-satchel">遥控炸药</a> <code class="idx-code">satchel</code></td></tr><tr><td><strong>绊雷</strong></td><td><a class="idx-weapon-link" href="#w-tripmine">绊雷</a> <code class="idx-code">tripmine</code></td></tr><tr><td><strong>医疗</strong></td><td><a class="idx-weapon-link" href="#w-medkit">医疗包</a> <code class="idx-code">medkit</code></td></tr><tr><td><strong>火焰</strong></td><td><a class="idx-weapon-link" href="#w-flamethrower">火焰喷射器</a> <code class="idx-code">flamethrower</code></td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
 
         <div class="tip info">
-          <strong>想查某把枪的具体数值与全部 84 个大招效果？</strong><br />
-          请查看完整说明书：<a href="https://github.com/In4Th3KiRu/In4-SvenCoop-Addons/blob/main/docs/skills.md" target="_blank" rel="noopener">docs/skills.md — 玩家技能说明书（从第一把武器到五觉）</a>
+          <strong>读表说明：</strong><br />
+          • <strong>折算生命：</strong>按目标最大生命和品质折算，高品质怪收益降低，带地图目标名的实体与部分剧情首领不吃这部分伤害。<br />
+          • <strong>手枪共通：</strong>Glock、沙鹰、左轮都能长按左右键，爆头补满弹匣，大招期间临时无限弹；高射速下动画/枪声限频。<br />
+          • <strong>冲锋枪 &amp; M16：</strong>击杀有减冷却 1 秒机制（M16 子弹和榴弹都算）；第一招锁头针对主射，不改变已飞出的榴弹。
         </div>
+
+        <div class="weapon-toolbar" aria-label="武器筛选与搜索">
+          <div class="weapon-search-row">
+            <input type="search" id="weaponSearch" class="weapon-search" placeholder="搜索武器名、代号、专精组或大招效果（如 m16 / 沙鹰 / 黑洞 / 群疗）…" autocomplete="off" />
+            <button type="button" id="weaponClear" class="copy-btn">清空</button>
+            <span id="weaponCount" class="weapon-count">显示 28 / 28</span>
+          </div>
+          <div class="filter-pills" id="weaponFilters">
+            <button type="button" class="filter-pill active" data-group="all">全部 (28)</button><button type="button" class="filter-pill" data-group="近战">近战 (2)</button><button type="button" class="filter-pill" data-group="手枪">手枪 (3)</button><button type="button" class="filter-pill" data-group="冲锋枪">冲锋枪 (3)</button><button type="button" class="filter-pill" data-group="M16">M16 (1)</button><button type="button" class="filter-pill" data-group="霰弹枪">霰弹枪 (1)</button><button type="button" class="filter-pill" data-group="机枪">机枪 (2)</button><button type="button" class="filter-pill" data-group="狙击枪">狙击枪 (1)</button><button type="button" class="filter-pill" data-group="弩">弩 (1)</button><button type="button" class="filter-pill" data-group="火箭/传送">火箭/传送 (2)</button><button type="button" class="filter-pill" data-group="能量武器">能量武器 (4)</button><button type="button" class="filter-pill" data-group="虫群">虫群 (1)</button><button type="button" class="filter-pill" data-group="抓钩">抓钩 (1)</button><button type="button" class="filter-pill" data-group="孢子">孢子 (1)</button><button type="button" class="filter-pill" data-group="手雷">手雷 (1)</button><button type="button" class="filter-pill" data-group="炸药">炸药 (1)</button><button type="button" class="filter-pill" data-group="绊雷">绊雷 (1)</button><button type="button" class="filter-pill" data-group="医疗">医疗 (1)</button><button type="button" class="filter-pill" data-group="火焰">火焰 (1)</button>
+          </div>
+        </div>
+
+        <div class="weapon-list" id="weaponList">
+          <article class="weapon-card" id="w-crowbar" data-group="近战" data-search="撬棍 crowbar 近战 近战击杀恢复血甲各 5～50，随等级提高，满级攻速加成 100%。二觉每三挥释放射程 720 的剑气，三觉每杀再回血甲各 25，四觉击杀可延长 0.5 秒，额外最多 15 秒，拔刀斩除外。五觉普通挥击用 5 条射线，大招用 9 条。击杀可减冷却 1 秒。 远击 剑气 血甲75 延时 万剑归宗 满级 黑山剑圣 18 秒 60 秒 移速和伤害各 ×2、攻速 ×3，近战距离 96，适合边跑边清怪。 三觉 拔刀斩 20 秒 65 秒 5 次冲刺斩，命中 ×8，减伤 90%，击杀补 1 次。 五觉 万剑归宗 25 秒 80 秒 移速达 250%，每杀回血甲各 100，周期攻击 420 内最多 12 个目标。">
+            <div class="weapon-card-head">
+              <div class="weapon-title-row">
+                <span class="weapon-num">01</span>
+                <span class="weapon-name">撬棍</span>
+                <button type="button" class="weapon-code-btn" data-copy="crowbar" title="点击复制换招代号">crowbar</button>
+                <span class="meta-chip group-chip">近战</span>
+                
+              </div>
+              <a class="weapon-back" href="#weapon-index">↑ 索引</a>
+            </div>
+            <p class="weapon-passive"><strong>被动与成长：</strong>近战击杀恢复血甲各 5～50，随等级提高，满级攻速加成 100%。二觉每三挥释放射程 720 的剑气，三觉每杀再回血甲各 25，四觉击杀可延长 0.5 秒，额外最多 15 秒，拔刀斩除外。五觉普通挥击用 5 条射线，大招用 9 条。击杀可减冷却 1 秒。</p>
+            <div class="weapon-aw">
+              <span class="aw-label">觉醒顺序</span>
+              <div class="aw-chain"><span class="aw-node"><em>1觉</em> 远击</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>2觉</em> 剑气</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>3觉</em> 血甲75</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>4觉</em> 延时</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>5觉</em> 万剑归宗</span></div>
+            </div>
+            <div class="table-wrap">
+              <table class="table-mid weapon-ult-table">
+                <thead><tr><th>解锁</th><th>大招</th><th>持续</th><th>冷却</th><th>使用效果</th></tr></thead>
+                <tbody>
+                  <tr><td><span class="pill pill-green">满级</span></td><td><strong>黑山剑圣</strong></td><td class="num-cell">18 秒</td><td class="num-cell">60 秒</td><td>移速和伤害各 ×2、攻速 ×3，近战距离 96，适合边跑边清怪。</td></tr><tr><td><span class="pill pill-blue">三觉</span></td><td><strong>拔刀斩</strong></td><td class="num-cell">20 秒</td><td class="num-cell">65 秒</td><td>5 次冲刺斩，命中 ×8，减伤 90%，击杀补 1 次。</td></tr><tr><td><span class="pill pill-amber">五觉</span></td><td><strong>万剑归宗</strong></td><td class="num-cell">25 秒</td><td class="num-cell">80 秒</td><td>移速达 250%，每杀回血甲各 100，周期攻击 420 内最多 12 个目标。</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </article>
+          <article class="weapon-card" id="w-pipewrench" data-group="近战" data-search="管钳 pipewrench 近战 共享近战击杀回复和等级攻速。一觉伤害 ×2，二觉追加冲击，三觉对精英 ×1.5，四觉攻速 ×4，五觉重击追加 50% 折算生命伤害。 重锤 冲击 破甲 加速 一锤定音 满级 雷神降临 18 秒 60 秒 距离 128，重击 ×6，附带溅射和最多 5 个目标的连锁。 三觉 大地震颤 20 秒 65 秒 砸地冲击覆盖 500 范围，伤害 ×8。 五觉 一拳超人 20 秒 90 秒 减伤 90%，重击 ×30，另加 30% 折算生命伤害。">
+            <div class="weapon-card-head">
+              <div class="weapon-title-row">
+                <span class="weapon-num">02</span>
+                <span class="weapon-name">管钳</span>
+                <button type="button" class="weapon-code-btn" data-copy="pipewrench" title="点击复制换招代号">pipewrench</button>
+                <span class="meta-chip group-chip">近战</span>
+                
+              </div>
+              <a class="weapon-back" href="#weapon-index">↑ 索引</a>
+            </div>
+            <p class="weapon-passive"><strong>被动与成长：</strong>共享近战击杀回复和等级攻速。一觉伤害 ×2，二觉追加冲击，三觉对精英 ×1.5，四觉攻速 ×4，五觉重击追加 50% 折算生命伤害。</p>
+            <div class="weapon-aw">
+              <span class="aw-label">觉醒顺序</span>
+              <div class="aw-chain"><span class="aw-node"><em>1觉</em> 重锤</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>2觉</em> 冲击</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>3觉</em> 破甲</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>4觉</em> 加速</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>5觉</em> 一锤定音</span></div>
+            </div>
+            <div class="table-wrap">
+              <table class="table-mid weapon-ult-table">
+                <thead><tr><th>解锁</th><th>大招</th><th>持续</th><th>冷却</th><th>使用效果</th></tr></thead>
+                <tbody>
+                  <tr><td><span class="pill pill-green">满级</span></td><td><strong>雷神降临</strong></td><td class="num-cell">18 秒</td><td class="num-cell">60 秒</td><td>距离 128，重击 ×6，附带溅射和最多 5 个目标的连锁。</td></tr><tr><td><span class="pill pill-blue">三觉</span></td><td><strong>大地震颤</strong></td><td class="num-cell">20 秒</td><td class="num-cell">65 秒</td><td>砸地冲击覆盖 500 范围，伤害 ×8。</td></tr><tr><td><span class="pill pill-amber">五觉</span></td><td><strong>一拳超人</strong></td><td class="num-cell">20 秒</td><td class="num-cell">90 秒</td><td>减伤 90%，重击 ×30，另加 30% 折算生命伤害。</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </article>
+          <article class="weapon-card" id="w-glock" data-group="手枪" data-search="glock glock 手枪 双枪会给你答案。连续击杀从第 2 杀起每层攻速 +3%，无固定层数上限，吸血 20%。一觉攻速 ×1.5，二觉吸血升至 40%，三觉每层提至 5%，四觉断连短暂保留一半层数，五觉追加 2 次攻击。 拔枪 吸血 枪斗术 保留层数 双枪完全体 满级 子弹时间 12 秒 50 秒 只强化自己，移速 ×2、攻速 ×4、减伤 75%，自动瞄准，不改变全服时间。 三觉 双枪完全体 15 秒 45 秒 伤害 ×3、吸血 100%，周期攻击最多 5 个目标，击杀延长 0.3 秒，最多额外 15 秒。 五觉 永动机 10 秒 60 秒 攻速 ×4，周期打击最多 8 个目标。每杀增伤 20%、回血甲各 20，刷新 10 秒窗口，总时长最多 60 秒。">
+            <div class="weapon-card-head">
+              <div class="weapon-title-row">
+                <span class="weapon-num">03</span>
+                <span class="weapon-name">Glock</span>
+                <button type="button" class="weapon-code-btn" data-copy="glock" title="点击复制换招代号">glock</button>
+                <span class="meta-chip group-chip">手枪</span>
+                <span class="meta-chip">满级弹匣 60 发</span>
+              </div>
+              <a class="weapon-back" href="#weapon-index">↑ 索引</a>
+            </div>
+            <p class="weapon-passive"><strong>被动与成长：</strong>双枪会给你答案。连续击杀从第 2 杀起每层攻速 +3%，无固定层数上限，吸血 20%。一觉攻速 ×1.5，二觉吸血升至 40%，三觉每层提至 5%，四觉断连短暂保留一半层数，五觉追加 2 次攻击。</p>
+            <div class="weapon-aw">
+              <span class="aw-label">觉醒顺序</span>
+              <div class="aw-chain"><span class="aw-node"><em>1觉</em> 拔枪</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>2觉</em> 吸血</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>3觉</em> 枪斗术</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>4觉</em> 保留层数</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>5觉</em> 双枪完全体</span></div>
+            </div>
+            <div class="table-wrap">
+              <table class="table-mid weapon-ult-table">
+                <thead><tr><th>解锁</th><th>大招</th><th>持续</th><th>冷却</th><th>使用效果</th></tr></thead>
+                <tbody>
+                  <tr><td><span class="pill pill-green">满级</span></td><td><strong>子弹时间</strong></td><td class="num-cell">12 秒</td><td class="num-cell">50 秒</td><td>只强化自己，移速 ×2、攻速 ×4、减伤 75%，自动瞄准，不改变全服时间。</td></tr><tr><td><span class="pill pill-blue">三觉</span></td><td><strong>双枪完全体</strong></td><td class="num-cell">15 秒</td><td class="num-cell">45 秒</td><td>伤害 ×3、吸血 100%，周期攻击最多 5 个目标，击杀延长 0.3 秒，最多额外 15 秒。</td></tr><tr><td><span class="pill pill-amber">五觉</span></td><td><strong>永动机</strong></td><td class="num-cell">10 秒</td><td class="num-cell">60 秒</td><td>攻速 ×4，周期打击最多 8 个目标。每杀增伤 20%、回血甲各 20，刷新 10 秒窗口，总时长最多 60 秒。</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </article>
+          <article class="weapon-card" id="w-eagle" data-group="手枪" data-search="沙漠之鹰 eagle 手枪 手炮。命中引爆，初始半径 160。一觉伤害 ×1.75，二觉半径 240，三觉在 0.2 秒后复爆，四觉追加破片，五觉每 5 发打出重炮。 大口径 高爆 复爆 破片 人间大炮 满级 黑洞手炮 15 秒 50 秒 伤害 ×5，半径 400，吸引周围敌人 2 秒。 三觉 轨道轰炸已授权 12 秒 60 秒 延迟 0.5 秒轰击 450 范围，造成 3000 加 10% 折算生命伤害。 五觉 一枪一个小太阳 20 秒 65 秒 伤害 ×6、爆炸半径 ×3、射速 ×2.5，每 3 发追加 1500 伤害。">
+            <div class="weapon-card-head">
+              <div class="weapon-title-row">
+                <span class="weapon-num">04</span>
+                <span class="weapon-name">沙漠之鹰</span>
+                <button type="button" class="weapon-code-btn" data-copy="eagle" title="点击复制换招代号">eagle</button>
+                <span class="meta-chip group-chip">手枪</span>
+                <span class="meta-chip">满级弹匣 24 发</span>
+              </div>
+              <a class="weapon-back" href="#weapon-index">↑ 索引</a>
+            </div>
+            <p class="weapon-passive"><strong>被动与成长：</strong>手炮。命中引爆，初始半径 160。一觉伤害 ×1.75，二觉半径 240，三觉在 0.2 秒后复爆，四觉追加破片，五觉每 5 发打出重炮。</p>
+            <div class="weapon-aw">
+              <span class="aw-label">觉醒顺序</span>
+              <div class="aw-chain"><span class="aw-node"><em>1觉</em> 大口径</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>2觉</em> 高爆</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>3觉</em> 复爆</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>4觉</em> 破片</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>5觉</em> 人间大炮</span></div>
+            </div>
+            <div class="table-wrap">
+              <table class="table-mid weapon-ult-table">
+                <thead><tr><th>解锁</th><th>大招</th><th>持续</th><th>冷却</th><th>使用效果</th></tr></thead>
+                <tbody>
+                  <tr><td><span class="pill pill-green">满级</span></td><td><strong>黑洞手炮</strong></td><td class="num-cell">15 秒</td><td class="num-cell">50 秒</td><td>伤害 ×5，半径 400，吸引周围敌人 2 秒。</td></tr><tr><td><span class="pill pill-blue">三觉</span></td><td><strong>轨道轰炸已授权</strong></td><td class="num-cell">12 秒</td><td class="num-cell">60 秒</td><td>延迟 0.5 秒轰击 450 范围，造成 3000 加 10% 折算生命伤害。</td></tr><tr><td><span class="pill pill-amber">五觉</span></td><td><strong>一枪一个小太阳</strong></td><td class="num-cell">20 秒</td><td class="num-cell">65 秒</td><td>伤害 ×6、爆炸半径 ×3、射速 ×2.5，每 3 发追加 1500 伤害。</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </article>
+          <article class="weapon-card" id="w-357" data-group="手枪" data-search="左轮 357 手枪 幸运的卢克。子弹贯穿，处决按目标生命加 1 计算，减伤可能使敌人存活。一觉射速 ×2，二觉加宽判定，三觉弹射 2 个目标，四觉第六弹免费并爆炸，五觉每 6 杀触发前方处决。 快枪 宽弹道 弹射 第六弹 死神之眼 满级 最后的六发 30 秒 45 秒 最多打出 6 发特殊弹。第 2、4 发连锁，第 3 发爆炸，第 5 发聚怪，第 6 发范围处决。 三觉 弹射猎杀 15 秒 55 秒 射速 ×4，最多弹射 20 个目标。 五觉 死神之眼 15 秒 60 秒 每 0.2 秒搜寻 1600 内最多 3 个目标，击杀减 1 秒冷却。">
+            <div class="weapon-card-head">
+              <div class="weapon-title-row">
+                <span class="weapon-num">05</span>
+                <span class="weapon-name">左轮</span>
+                <button type="button" class="weapon-code-btn" data-copy="357" title="点击复制换招代号">357</button>
+                <span class="meta-chip group-chip">手枪</span>
+                <span class="meta-chip">满级弹匣 18 发</span>
+              </div>
+              <a class="weapon-back" href="#weapon-index">↑ 索引</a>
+            </div>
+            <p class="weapon-passive"><strong>被动与成长：</strong>幸运的卢克。子弹贯穿，处决按目标生命加 1 计算，减伤可能使敌人存活。一觉射速 ×2，二觉加宽判定，三觉弹射 2 个目标，四觉第六弹免费并爆炸，五觉每 6 杀触发前方处决。</p>
+            <div class="weapon-aw">
+              <span class="aw-label">觉醒顺序</span>
+              <div class="aw-chain"><span class="aw-node"><em>1觉</em> 快枪</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>2觉</em> 宽弹道</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>3觉</em> 弹射</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>4觉</em> 第六弹</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>5觉</em> 死神之眼</span></div>
+            </div>
+            <div class="table-wrap">
+              <table class="table-mid weapon-ult-table">
+                <thead><tr><th>解锁</th><th>大招</th><th>持续</th><th>冷却</th><th>使用效果</th></tr></thead>
+                <tbody>
+                  <tr><td><span class="pill pill-green">满级</span></td><td><strong>最后的六发</strong></td><td class="num-cell">30 秒</td><td class="num-cell">45 秒</td><td>最多打出 6 发特殊弹。第 2、4 发连锁，第 3 发爆炸，第 5 发聚怪，第 6 发范围处决。</td></tr><tr><td><span class="pill pill-blue">三觉</span></td><td><strong>弹射猎杀</strong></td><td class="num-cell">15 秒</td><td class="num-cell">55 秒</td><td>射速 ×4，最多弹射 20 个目标。</td></tr><tr><td><span class="pill pill-amber">五觉</span></td><td><strong>死神之眼</strong></td><td class="num-cell">15 秒</td><td class="num-cell">60 秒</td><td>每 0.2 秒搜寻 1600 内最多 3 个目标，击杀减 1 秒冷却。</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </article>
+          <article class="weapon-card" id="w-mp5" data-group="冲锋枪" data-search="mp5 mp5 冲锋枪 满级基础伤害 300%。持续打同一目标最高 ×4，二觉穿透，三觉集中火力上限 ×6，五觉在大招中追加 4 次攻击。 精准 穿甲 集中 延时 智能杀戮 满级 超级瞄准已部署 12 秒 50 秒 自动锁头，主射伤害 ×2，消除扩散和后坐力。 三觉 智能追踪弹 18 秒 55 秒 额外伤害倍率 ×1.5，周期追击最多 3 个目标。 五觉 清除协议 20 秒 70 秒 额外倍率 ×2，周期攻击最多 10 个目标，每 10 杀触发爆炸，击杀另减 0.5 秒冷却。">
+            <div class="weapon-card-head">
+              <div class="weapon-title-row">
+                <span class="weapon-num">06</span>
+                <span class="weapon-name">MP5</span>
+                <button type="button" class="weapon-code-btn" data-copy="mp5" title="点击复制换招代号">mp5</button>
+                <span class="meta-chip group-chip">冲锋枪</span>
+                <span class="meta-chip">满级弹匣 150 发</span>
+              </div>
+              <a class="weapon-back" href="#weapon-index">↑ 索引</a>
+            </div>
+            <p class="weapon-passive"><strong>被动与成长：</strong>满级基础伤害 300%。持续打同一目标最高 ×4，二觉穿透，三觉集中火力上限 ×6，五觉在大招中追加 4 次攻击。</p>
+            <div class="weapon-aw">
+              <span class="aw-label">觉醒顺序</span>
+              <div class="aw-chain"><span class="aw-node"><em>1觉</em> 精准</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>2觉</em> 穿甲</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>3觉</em> 集中</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>4觉</em> 延时</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>5觉</em> 智能杀戮</span></div>
+            </div>
+            <div class="table-wrap">
+              <table class="table-mid weapon-ult-table">
+                <thead><tr><th>解锁</th><th>大招</th><th>持续</th><th>冷却</th><th>使用效果</th></tr></thead>
+                <tbody>
+                  <tr><td><span class="pill pill-green">满级</span></td><td><strong>超级瞄准已部署</strong></td><td class="num-cell">12 秒</td><td class="num-cell">50 秒</td><td>自动锁头，主射伤害 ×2，消除扩散和后坐力。</td></tr><tr><td><span class="pill pill-blue">三觉</span></td><td><strong>智能追踪弹</strong></td><td class="num-cell">18 秒</td><td class="num-cell">55 秒</td><td>额外伤害倍率 ×1.5，周期追击最多 3 个目标。</td></tr><tr><td><span class="pill pill-amber">五觉</span></td><td><strong>清除协议</strong></td><td class="num-cell">20 秒</td><td class="num-cell">70 秒</td><td>额外倍率 ×2，周期攻击最多 10 个目标，每 10 杀触发爆炸，击杀另减 0.5 秒冷却。</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </article>
+          <article class="weapon-card" id="w-uzi" data-group="冲锋枪" data-search="单 uzi uzi 冲锋枪 满级基础伤害 300%。一觉移速 130%，二觉移动攻击 ×3，三觉空中攻击 ×2，四觉击杀后 2 秒移速 180%，五觉移动射击追加 2 次攻击。 轻量 跑打 空中 机动 追踪 满级 超级瞄准已部署 12 秒 50 秒 自动锁头，主射伤害 ×2，消除扩散和后坐力。 三觉 极速猎杀 18 秒 55 秒 移速 300%，移动射击 ×5。 五觉 闪电侠 25 秒 75 秒 移速 300%，减伤 75%，周期追击最多 6 个目标。">
+            <div class="weapon-card-head">
+              <div class="weapon-title-row">
+                <span class="weapon-num">07</span>
+                <span class="weapon-name">单 UZI</span>
+                <button type="button" class="weapon-code-btn" data-copy="uzi" title="点击复制换招代号">uzi</button>
+                <span class="meta-chip group-chip">冲锋枪</span>
+                <span class="meta-chip">满级弹匣 120 发</span>
+              </div>
+              <a class="weapon-back" href="#weapon-index">↑ 索引</a>
+            </div>
+            <p class="weapon-passive"><strong>被动与成长：</strong>满级基础伤害 300%。一觉移速 130%，二觉移动攻击 ×3，三觉空中攻击 ×2，四觉击杀后 2 秒移速 180%，五觉移动射击追加 2 次攻击。</p>
+            <div class="weapon-aw">
+              <span class="aw-label">觉醒顺序</span>
+              <div class="aw-chain"><span class="aw-node"><em>1觉</em> 轻量</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>2觉</em> 跑打</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>3觉</em> 空中</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>4觉</em> 机动</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>5觉</em> 追踪</span></div>
+            </div>
+            <div class="table-wrap">
+              <table class="table-mid weapon-ult-table">
+                <thead><tr><th>解锁</th><th>大招</th><th>持续</th><th>冷却</th><th>使用效果</th></tr></thead>
+                <tbody>
+                  <tr><td><span class="pill pill-green">满级</span></td><td><strong>超级瞄准已部署</strong></td><td class="num-cell">12 秒</td><td class="num-cell">50 秒</td><td>自动锁头，主射伤害 ×2，消除扩散和后坐力。</td></tr><tr><td><span class="pill pill-blue">三觉</span></td><td><strong>极速猎杀</strong></td><td class="num-cell">18 秒</td><td class="num-cell">55 秒</td><td>移速 300%，移动射击 ×5。</td></tr><tr><td><span class="pill pill-amber">五觉</span></td><td><strong>闪电侠</strong></td><td class="num-cell">25 秒</td><td class="num-cell">75 秒</td><td>移速 300%，减伤 75%，周期追击最多 6 个目标。</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </article>
+          <article class="weapon-card" id="w-uziakimbo" data-group="冲锋枪" data-search="双 uzi uziakimbo 冲锋枪 满级基础伤害 300%。一觉弹匣上限提高到 300，二觉追加 1 个目标，三觉追加 2 个，四觉持续扫射可达 ×4，五觉大招中追加 7 次攻击。 扩容 双目标 弹幕 扫射 死亡华尔兹 满级 超级瞄准已部署 12 秒 50 秒 自动锁头，主射伤害 ×2，消除扩散和后坐力。 三觉 左右开弓 18 秒 55 秒 命中时追加 3 次攻击。 五觉 死亡华尔兹 25 秒 80 秒 移速 250%，周期扫射最多 12 个目标。">
+            <div class="weapon-card-head">
+              <div class="weapon-title-row">
+                <span class="weapon-num">08</span>
+                <span class="weapon-name">双 UZI</span>
+                <button type="button" class="weapon-code-btn" data-copy="uziakimbo" title="点击复制换招代号">uziakimbo</button>
+                <span class="meta-chip group-chip">冲锋枪</span>
+                <span class="meta-chip">满级弹匣 200 发</span>
+              </div>
+              <a class="weapon-back" href="#weapon-index">↑ 索引</a>
+            </div>
+            <p class="weapon-passive"><strong>被动与成长：</strong>满级基础伤害 300%。一觉弹匣上限提高到 300，二觉追加 1 个目标，三觉追加 2 个，四觉持续扫射可达 ×4，五觉大招中追加 7 次攻击。</p>
+            <div class="weapon-aw">
+              <span class="aw-label">觉醒顺序</span>
+              <div class="aw-chain"><span class="aw-node"><em>1觉</em> 扩容</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>2觉</em> 双目标</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>3觉</em> 弹幕</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>4觉</em> 扫射</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>5觉</em> 死亡华尔兹</span></div>
+            </div>
+            <div class="table-wrap">
+              <table class="table-mid weapon-ult-table">
+                <thead><tr><th>解锁</th><th>大招</th><th>持续</th><th>冷却</th><th>使用效果</th></tr></thead>
+                <tbody>
+                  <tr><td><span class="pill pill-green">满级</span></td><td><strong>超级瞄准已部署</strong></td><td class="num-cell">12 秒</td><td class="num-cell">50 秒</td><td>自动锁头，主射伤害 ×2，消除扩散和后坐力。</td></tr><tr><td><span class="pill pill-blue">三觉</span></td><td><strong>左右开弓</strong></td><td class="num-cell">18 秒</td><td class="num-cell">55 秒</td><td>命中时追加 3 次攻击。</td></tr><tr><td><span class="pill pill-amber">五觉</span></td><td><strong>死亡华尔兹</strong></td><td class="num-cell">25 秒</td><td class="num-cell">80 秒</td><td>移速 250%，周期扫射最多 12 个目标。</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </article>
+          <article class="weapon-card" id="w-m16" data-group="M16" data-search="m16 m16 m16 主弹匣 60～160，满级主射伤害 500%。子弹每 3 杀回 1 发榴弹，榴弹每 3 杀回 2 发，分开计数。二觉门槛降至 2 杀，三觉集束，四觉半径 330，五觉第一招每 8 发附送榴弹。 穿甲 榴弹补给 集束 覆盖 战争机器 满级 超级瞄准已部署 12 秒 50 秒 自动锁头，主射伤害 ×2，消除扩散和后坐力。 三觉 榴弹齐射 15 秒 60 秒 每 0.15 秒追加免费榴弹，主射每 5 发也发射榴弹。 五觉 战争机器 25 秒 85 秒 减伤 50%，额外倍率 ×2.5，每 5 发追加榴弹，每 10 杀触发轰击。">
+            <div class="weapon-card-head">
+              <div class="weapon-title-row">
+                <span class="weapon-num">09</span>
+                <span class="weapon-name">M16</span>
+                <button type="button" class="weapon-code-btn" data-copy="m16" title="点击复制换招代号">m16</button>
+                <span class="meta-chip group-chip">M16</span>
+                <span class="meta-chip">满级弹匣 160 发</span>
+              </div>
+              <a class="weapon-back" href="#weapon-index">↑ 索引</a>
+            </div>
+            <p class="weapon-passive"><strong>被动与成长：</strong>主弹匣 60～160，满级主射伤害 500%。子弹每 3 杀回 1 发榴弹，榴弹每 3 杀回 2 发，分开计数。二觉门槛降至 2 杀，三觉集束，四觉半径 330，五觉第一招每 8 发附送榴弹。</p>
+            <div class="weapon-aw">
+              <span class="aw-label">觉醒顺序</span>
+              <div class="aw-chain"><span class="aw-node"><em>1觉</em> 穿甲</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>2觉</em> 榴弹补给</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>3觉</em> 集束</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>4觉</em> 覆盖</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>5觉</em> 战争机器</span></div>
+            </div>
+            <div class="table-wrap">
+              <table class="table-mid weapon-ult-table">
+                <thead><tr><th>解锁</th><th>大招</th><th>持续</th><th>冷却</th><th>使用效果</th></tr></thead>
+                <tbody>
+                  <tr><td><span class="pill pill-green">满级</span></td><td><strong>超级瞄准已部署</strong></td><td class="num-cell">12 秒</td><td class="num-cell">50 秒</td><td>自动锁头，主射伤害 ×2，消除扩散和后坐力。</td></tr><tr><td><span class="pill pill-blue">三觉</span></td><td><strong>榴弹齐射</strong></td><td class="num-cell">15 秒</td><td class="num-cell">60 秒</td><td>每 0.15 秒追加免费榴弹，主射每 5 发也发射榴弹。</td></tr><tr><td><span class="pill pill-amber">五觉</span></td><td><strong>战争机器</strong></td><td class="num-cell">25 秒</td><td class="num-cell">85 秒</td><td>减伤 50%，额外倍率 ×2.5，每 5 发追加榴弹，每 10 杀触发轰击。</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </article>
+          <article class="weapon-card" id="w-shotgun" data-group="霰弹枪" data-search="霰弹枪 shotgun 霰弹枪 穿甲子弹。每级伤害 +2%，满级合计 +200%，弹丸从 6 增至 12。穿甲走独立伤害判定。一觉 16 丸，二觉扩散减半，三觉穿透 2 个目标，四觉距离 120 内 ×4，五觉 24 丸。 装药 缩口 穿透 近战 众生平等 满级 化身张维克 15 秒 8 秒 移速 ×1.5、攻速 ×2、伤害 ×3，爆炸弹和临时无限弹，每杀回 10 生命、5 护甲。 三觉 龙息弹 20 秒 45 秒 攻速 ×3，追加 5 次灼烧，击杀引爆。 五觉 众生平等 20 秒 70 秒 24 丸按双倍模拟 48 丸，攻速 ×4，扩散降至 20%，穿透 5 个目标，每杀回血甲各 20。">
+            <div class="weapon-card-head">
+              <div class="weapon-title-row">
+                <span class="weapon-num">10</span>
+                <span class="weapon-name">霰弹枪</span>
+                <button type="button" class="weapon-code-btn" data-copy="shotgun" title="点击复制换招代号">shotgun</button>
+                <span class="meta-chip group-chip">霰弹枪</span>
+                <span class="meta-chip">满级弹匣 32 发</span>
+              </div>
+              <a class="weapon-back" href="#weapon-index">↑ 索引</a>
+            </div>
+            <p class="weapon-passive"><strong>被动与成长：</strong>穿甲子弹。每级伤害 +2%，满级合计 +200%，弹丸从 6 增至 12。穿甲走独立伤害判定。一觉 16 丸，二觉扩散减半，三觉穿透 2 个目标，四觉距离 120 内 ×4，五觉 24 丸。</p>
+            <div class="weapon-aw">
+              <span class="aw-label">觉醒顺序</span>
+              <div class="aw-chain"><span class="aw-node"><em>1觉</em> 装药</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>2觉</em> 缩口</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>3觉</em> 穿透</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>4觉</em> 近战</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>5觉</em> 众生平等</span></div>
+            </div>
+            <div class="table-wrap">
+              <table class="table-mid weapon-ult-table">
+                <thead><tr><th>解锁</th><th>大招</th><th>持续</th><th>冷却</th><th>使用效果</th></tr></thead>
+                <tbody>
+                  <tr><td><span class="pill pill-green">满级</span></td><td><strong>化身张维克</strong></td><td class="num-cell">15 秒</td><td class="num-cell">8 秒</td><td>移速 ×1.5、攻速 ×2、伤害 ×3，爆炸弹和临时无限弹，每杀回 10 生命、5 护甲。</td></tr><tr><td><span class="pill pill-blue">三觉</span></td><td><strong>龙息弹</strong></td><td class="num-cell">20 秒</td><td class="num-cell">45 秒</td><td>攻速 ×3，追加 5 次灼烧，击杀引爆。</td></tr><tr><td><span class="pill pill-amber">五觉</span></td><td><strong>众生平等</strong></td><td class="num-cell">20 秒</td><td class="num-cell">70 秒</td><td>24 丸按双倍模拟 48 丸，攻速 ×4，扩散降至 20%，穿透 5 个目标，每杀回血甲各 20。</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </article>
+          <article class="weapon-card" id="w-m249" data-group="机枪" data-search="m249 m249 机枪 子弹风暴。满级基础伤害 500%，持续开火逐发加速，最高 ×5。一觉击杀回匣提升至 10%，二觉稳定，三觉预热，四觉溅射，五觉每 80 发触发三倍爆发。 弹链 稳定 预热 压制 金属风暴 满级 钢铁堡垒 15 秒 25 秒 伤害 ×2，减伤 50%，每杀回 15 护甲。 三觉 火力全开 20 秒 50 秒 补充弹链并强化穿透，适合长走廊。 五觉 金属风暴 25 秒 75 秒 持续扫射时附加自动打击，最多覆盖 5 个目标。">
+            <div class="weapon-card-head">
+              <div class="weapon-title-row">
+                <span class="weapon-num">11</span>
+                <span class="weapon-name">M249</span>
+                <button type="button" class="weapon-code-btn" data-copy="m249" title="点击复制换招代号">m249</button>
+                <span class="meta-chip group-chip">机枪</span>
+                <span class="meta-chip">满级弹匣 500 发</span>
+              </div>
+              <a class="weapon-back" href="#weapon-index">↑ 索引</a>
+            </div>
+            <p class="weapon-passive"><strong>被动与成长：</strong>子弹风暴。满级基础伤害 500%，持续开火逐发加速，最高 ×5。一觉击杀回匣提升至 10%，二觉稳定，三觉预热，四觉溅射，五觉每 80 发触发三倍爆发。</p>
+            <div class="weapon-aw">
+              <span class="aw-label">觉醒顺序</span>
+              <div class="aw-chain"><span class="aw-node"><em>1觉</em> 弹链</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>2觉</em> 稳定</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>3觉</em> 预热</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>4觉</em> 压制</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>5觉</em> 金属风暴</span></div>
+            </div>
+            <div class="table-wrap">
+              <table class="table-mid weapon-ult-table">
+                <thead><tr><th>解锁</th><th>大招</th><th>持续</th><th>冷却</th><th>使用效果</th></tr></thead>
+                <tbody>
+                  <tr><td><span class="pill pill-green">满级</span></td><td><strong>钢铁堡垒</strong></td><td class="num-cell">15 秒</td><td class="num-cell">25 秒</td><td>伤害 ×2，减伤 50%，每杀回 15 护甲。</td></tr><tr><td><span class="pill pill-blue">三觉</span></td><td><strong>火力全开</strong></td><td class="num-cell">20 秒</td><td class="num-cell">50 秒</td><td>补充弹链并强化穿透，适合长走廊。</td></tr><tr><td><span class="pill pill-amber">五觉</span></td><td><strong>金属风暴</strong></td><td class="num-cell">25 秒</td><td class="num-cell">75 秒</td><td>持续扫射时附加自动打击，最多覆盖 5 个目标。</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </article>
+          <article class="weapon-card" id="w-minigun" data-group="机枪" data-search="迷你机枪 minigun 机枪 一觉移动 ×1.5，二觉缩短启动，三觉开火减伤，四觉对精英 ×3，五觉射击时减伤 70%。 外骨骼 启动 装甲 贫铀 堡垒 满级 重装机兵 20 秒 70 秒 移速 ×2、伤害 ×4、减伤 80%，无限弹链。 三觉 战争要塞 25 秒 75 秒 保护 1000 内的队友，提供 50% 减伤。 五觉 毁灭机甲 30 秒 90 秒 额外倍率 ×6，周期打击最多 10 个目标。">
+            <div class="weapon-card-head">
+              <div class="weapon-title-row">
+                <span class="weapon-num">12</span>
+                <span class="weapon-name">迷你机枪</span>
+                <button type="button" class="weapon-code-btn" data-copy="minigun" title="点击复制换招代号">minigun</button>
+                <span class="meta-chip group-chip">机枪</span>
+                
+              </div>
+              <a class="weapon-back" href="#weapon-index">↑ 索引</a>
+            </div>
+            <p class="weapon-passive"><strong>被动与成长：</strong>一觉移动 ×1.5，二觉缩短启动，三觉开火减伤，四觉对精英 ×3，五觉射击时减伤 70%。</p>
+            <div class="weapon-aw">
+              <span class="aw-label">觉醒顺序</span>
+              <div class="aw-chain"><span class="aw-node"><em>1觉</em> 外骨骼</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>2觉</em> 启动</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>3觉</em> 装甲</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>4觉</em> 贫铀</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>5觉</em> 堡垒</span></div>
+            </div>
+            <div class="table-wrap">
+              <table class="table-mid weapon-ult-table">
+                <thead><tr><th>解锁</th><th>大招</th><th>持续</th><th>冷却</th><th>使用效果</th></tr></thead>
+                <tbody>
+                  <tr><td><span class="pill pill-green">满级</span></td><td><strong>重装机兵</strong></td><td class="num-cell">20 秒</td><td class="num-cell">70 秒</td><td>移速 ×2、伤害 ×4、减伤 80%，无限弹链。</td></tr><tr><td><span class="pill pill-blue">三觉</span></td><td><strong>战争要塞</strong></td><td class="num-cell">25 秒</td><td class="num-cell">75 秒</td><td>保护 1000 内的队友，提供 50% 减伤。</td></tr><tr><td><span class="pill pill-amber">五觉</span></td><td><strong>毁灭机甲</strong></td><td class="num-cell">30 秒</td><td class="num-cell">90 秒</td><td>额外倍率 ×6，周期打击最多 10 个目标。</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </article>
+          <article class="weapon-card" id="w-sniperrifle" data-group="狙击枪" data-search="狙击枪 sniperrifle 狙击枪 30～60 发连狙，基础每分钟 300 发，贯穿目标。一觉间隔 0.15 秒，二觉远距离最高 ×4，三觉爆头回 30 发，四觉穿透每段增伤 50%，五觉爆头引爆。 快射 猎杀 回弹 反器材 死神 满级 致命一击 10 秒 15 秒 伤害 ×4，击杀补满弹匣。 三觉 鹰眼 18 秒 55 秒 自动瞄准，开火间隔 0.1 秒。 五觉 反物质狙击 20 秒 75 秒 使用宽度参数 150 的强化贯穿射线，附加五倍攻击。">
+            <div class="weapon-card-head">
+              <div class="weapon-title-row">
+                <span class="weapon-num">13</span>
+                <span class="weapon-name">狙击枪</span>
+                <button type="button" class="weapon-code-btn" data-copy="sniperrifle" title="点击复制换招代号">sniperrifle</button>
+                <span class="meta-chip group-chip">狙击枪</span>
+                <span class="meta-chip">满级弹匣 60 发</span>
+              </div>
+              <a class="weapon-back" href="#weapon-index">↑ 索引</a>
+            </div>
+            <p class="weapon-passive"><strong>被动与成长：</strong>30～60 发连狙，基础每分钟 300 发，贯穿目标。一觉间隔 0.15 秒，二觉远距离最高 ×4，三觉爆头回 30 发，四觉穿透每段增伤 50%，五觉爆头引爆。</p>
+            <div class="weapon-aw">
+              <span class="aw-label">觉醒顺序</span>
+              <div class="aw-chain"><span class="aw-node"><em>1觉</em> 快射</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>2觉</em> 猎杀</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>3觉</em> 回弹</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>4觉</em> 反器材</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>5觉</em> 死神</span></div>
+            </div>
+            <div class="table-wrap">
+              <table class="table-mid weapon-ult-table">
+                <thead><tr><th>解锁</th><th>大招</th><th>持续</th><th>冷却</th><th>使用效果</th></tr></thead>
+                <tbody>
+                  <tr><td><span class="pill pill-green">满级</span></td><td><strong>致命一击</strong></td><td class="num-cell">10 秒</td><td class="num-cell">15 秒</td><td>伤害 ×4，击杀补满弹匣。</td></tr><tr><td><span class="pill pill-blue">三觉</span></td><td><strong>鹰眼</strong></td><td class="num-cell">18 秒</td><td class="num-cell">55 秒</td><td>自动瞄准，开火间隔 0.1 秒。</td></tr><tr><td><span class="pill pill-amber">五觉</span></td><td><strong>反物质狙击</strong></td><td class="num-cell">20 秒</td><td class="num-cell">75 秒</td><td>使用宽度参数 150 的强化贯穿射线，附加五倍攻击。</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </article>
+          <article class="weapon-card" id="w-crossbow" data-group="弩" data-search="弩 crossbow 弩 命中点范围伤害半径从 160 升至 280。一觉发射间隔 0.5 秒，二觉爆炸 ×2，三觉追加 2 箭，四觉击杀连锁，五觉大招追加 6 箭。 弓弦 爆破 三箭 连锁 七箭 满级 连发弩箭 10 秒 8 秒 间隔缩至 0.15 秒，临时无限弹，爆炸伤害 ×2。 三觉 爆裂箭雨 18 秒 50 秒 箭雨周期打击最多 5 个目标。 五觉 万箭齐发 25 秒 80 秒 箭雨覆盖最多 9 个目标，适合密集怪群。">
+            <div class="weapon-card-head">
+              <div class="weapon-title-row">
+                <span class="weapon-num">14</span>
+                <span class="weapon-name">弩</span>
+                <button type="button" class="weapon-code-btn" data-copy="crossbow" title="点击复制换招代号">crossbow</button>
+                <span class="meta-chip group-chip">弩</span>
+                <span class="meta-chip">满级弹匣 30 发</span>
+              </div>
+              <a class="weapon-back" href="#weapon-index">↑ 索引</a>
+            </div>
+            <p class="weapon-passive"><strong>被动与成长：</strong>命中点范围伤害半径从 160 升至 280。一觉发射间隔 0.5 秒，二觉爆炸 ×2，三觉追加 2 箭，四觉击杀连锁，五觉大招追加 6 箭。</p>
+            <div class="weapon-aw">
+              <span class="aw-label">觉醒顺序</span>
+              <div class="aw-chain"><span class="aw-node"><em>1觉</em> 弓弦</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>2觉</em> 爆破</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>3觉</em> 三箭</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>4觉</em> 连锁</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>5觉</em> 七箭</span></div>
+            </div>
+            <div class="table-wrap">
+              <table class="table-mid weapon-ult-table">
+                <thead><tr><th>解锁</th><th>大招</th><th>持续</th><th>冷却</th><th>使用效果</th></tr></thead>
+                <tbody>
+                  <tr><td><span class="pill pill-green">满级</span></td><td><strong>连发弩箭</strong></td><td class="num-cell">10 秒</td><td class="num-cell">8 秒</td><td>间隔缩至 0.15 秒，临时无限弹，爆炸伤害 ×2。</td></tr><tr><td><span class="pill pill-blue">三觉</span></td><td><strong>爆裂箭雨</strong></td><td class="num-cell">18 秒</td><td class="num-cell">50 秒</td><td>箭雨周期打击最多 5 个目标。</td></tr><tr><td><span class="pill pill-amber">五觉</span></td><td><strong>万箭齐发</strong></td><td class="num-cell">25 秒</td><td class="num-cell">80 秒</td><td>箭雨覆盖最多 9 个目标，适合密集怪群。</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </article>
+          <article class="weapon-card" id="w-rpg" data-group="火箭/传送" data-search="rpg rpg 火箭/传送 每 2 杀返 60 发，受库存上限限制。一觉伤害 ×2，五觉每 5 次命中触发强化核爆。 高爆 高速 集束 五发 核弹 满级 火箭风暴 10 秒 30 秒 临时无限弹，三发火箭相隔 0.09 秒发射，近墙仍要留出距离。 三觉 蜂巢导弹 15 秒 60 秒 追加 5 路模拟导弹攻击，不额外生成 5 个实体。 五觉 末日审判 20 秒 90 秒 伤害 ×11，追加 10 次辐射伤害，每 10 杀引爆。">
+            <div class="weapon-card-head">
+              <div class="weapon-title-row">
+                <span class="weapon-num">15</span>
+                <span class="weapon-name">RPG</span>
+                <button type="button" class="weapon-code-btn" data-copy="rpg" title="点击复制换招代号">rpg</button>
+                <span class="meta-chip group-chip">火箭/传送</span>
+                <span class="meta-chip">满级弹匣 6 发</span>
+              </div>
+              <a class="weapon-back" href="#weapon-index">↑ 索引</a>
+            </div>
+            <p class="weapon-passive"><strong>被动与成长：</strong>每 2 杀返 60 发，受库存上限限制。一觉伤害 ×2，五觉每 5 次命中触发强化核爆。</p>
+            <div class="weapon-aw">
+              <span class="aw-label">觉醒顺序</span>
+              <div class="aw-chain"><span class="aw-node"><em>1觉</em> 高爆</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>2觉</em> 高速</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>3觉</em> 集束</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>4觉</em> 五发</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>5觉</em> 核弹</span></div>
+            </div>
+            <div class="table-wrap">
+              <table class="table-mid weapon-ult-table">
+                <thead><tr><th>解锁</th><th>大招</th><th>持续</th><th>冷却</th><th>使用效果</th></tr></thead>
+                <tbody>
+                  <tr><td><span class="pill pill-green">满级</span></td><td><strong>火箭风暴</strong></td><td class="num-cell">10 秒</td><td class="num-cell">30 秒</td><td>临时无限弹，三发火箭相隔 0.09 秒发射，近墙仍要留出距离。</td></tr><tr><td><span class="pill pill-blue">三觉</span></td><td><strong>蜂巢导弹</strong></td><td class="num-cell">15 秒</td><td class="num-cell">60 秒</td><td>追加 5 路模拟导弹攻击，不额外生成 5 个实体。</td></tr><tr><td><span class="pill pill-amber">五觉</span></td><td><strong>末日审判</strong></td><td class="num-cell">20 秒</td><td class="num-cell">90 秒</td><td>伤害 ×11，追加 10 次辐射伤害，每 10 杀引爆。</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </article>
+          <article class="weapon-card" id="w-displacer" data-group="火箭/传送" data-search="传送枪 displacer 火箭/传送 主射速度 ×3，五觉每 3 次命中触发黑洞。与 rpg 共用专精等级，各练各的觉醒。 节能 扩张 引力 坍缩 黑洞 满级 传送枪风暴 10 秒 30 秒 连发 3 枚传送枪原生主射能量球，临时无限弹。 三觉 黑洞发生器 18 秒 60 秒 在 600 范围持续聚怪 5 秒。 五觉 虚空坍缩 25 秒 90 秒 以瞄准点为中心吸引 1000 内敌人，周期追加 4% 折算生命伤害。">
+            <div class="weapon-card-head">
+              <div class="weapon-title-row">
+                <span class="weapon-num">16</span>
+                <span class="weapon-name">传送枪</span>
+                <button type="button" class="weapon-code-btn" data-copy="displacer" title="点击复制换招代号">displacer</button>
+                <span class="meta-chip group-chip">火箭/传送</span>
+                
+              </div>
+              <a class="weapon-back" href="#weapon-index">↑ 索引</a>
+            </div>
+            <p class="weapon-passive"><strong>被动与成长：</strong>主射速度 ×3，五觉每 3 次命中触发黑洞。与 RPG 共用专精等级，各练各的觉醒。</p>
+            <div class="weapon-aw">
+              <span class="aw-label">觉醒顺序</span>
+              <div class="aw-chain"><span class="aw-node"><em>1觉</em> 节能</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>2觉</em> 扩张</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>3觉</em> 引力</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>4觉</em> 坍缩</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>5觉</em> 黑洞</span></div>
+            </div>
+            <div class="table-wrap">
+              <table class="table-mid weapon-ult-table">
+                <thead><tr><th>解锁</th><th>大招</th><th>持续</th><th>冷却</th><th>使用效果</th></tr></thead>
+                <tbody>
+                  <tr><td><span class="pill pill-green">满级</span></td><td><strong>传送枪风暴</strong></td><td class="num-cell">10 秒</td><td class="num-cell">30 秒</td><td>连发 3 枚传送枪原生主射能量球，临时无限弹。</td></tr><tr><td><span class="pill pill-blue">三觉</span></td><td><strong>黑洞发生器</strong></td><td class="num-cell">18 秒</td><td class="num-cell">60 秒</td><td>在 600 范围持续聚怪 5 秒。</td></tr><tr><td><span class="pill pill-amber">五觉</span></td><td><strong>虚空坍缩</strong></td><td class="num-cell">25 秒</td><td class="num-cell">90 秒</td><td>以瞄准点为中心吸引 1000 内敌人，周期追加 4% 折算生命伤害。</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </article>
+          <article class="weapon-card" id="w-gauss" data-group="能量武器" data-search="高斯枪 gauss 能量武器 每杀回 10 能量。一觉强化蓄力，二觉每杀回 30，三觉宽度 ×2，四觉连锁 5 个目标，五觉蓄力追加脉冲。 电容 回能 扩散 连锁 电磁炮 满级 超电磁炮 12 秒 50 秒 伤害 ×5，强化宽光束。 三觉 电磁轨道炮 18 秒 60 秒 强化贯穿并产生 300 范围冲击。 五觉 天基离子炮 25 秒 90 秒 伤害 ×11，追加 480 范围打击。">
+            <div class="weapon-card-head">
+              <div class="weapon-title-row">
+                <span class="weapon-num">17</span>
+                <span class="weapon-name">高斯枪</span>
+                <button type="button" class="weapon-code-btn" data-copy="gauss" title="点击复制换招代号">gauss</button>
+                <span class="meta-chip group-chip">能量武器</span>
+                
+              </div>
+              <a class="weapon-back" href="#weapon-index">↑ 索引</a>
+            </div>
+            <p class="weapon-passive"><strong>被动与成长：</strong>每杀回 10 能量。一觉强化蓄力，二觉每杀回 30，三觉宽度 ×2，四觉连锁 5 个目标，五觉蓄力追加脉冲。</p>
+            <div class="weapon-aw">
+              <span class="aw-label">觉醒顺序</span>
+              <div class="aw-chain"><span class="aw-node"><em>1觉</em> 电容</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>2觉</em> 回能</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>3觉</em> 扩散</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>4觉</em> 连锁</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>5觉</em> 电磁炮</span></div>
+            </div>
+            <div class="table-wrap">
+              <table class="table-mid weapon-ult-table">
+                <thead><tr><th>解锁</th><th>大招</th><th>持续</th><th>冷却</th><th>使用效果</th></tr></thead>
+                <tbody>
+                  <tr><td><span class="pill pill-green">满级</span></td><td><strong>超电磁炮</strong></td><td class="num-cell">12 秒</td><td class="num-cell">50 秒</td><td>伤害 ×5，强化宽光束。</td></tr><tr><td><span class="pill pill-blue">三觉</span></td><td><strong>电磁轨道炮</strong></td><td class="num-cell">18 秒</td><td class="num-cell">60 秒</td><td>强化贯穿并产生 300 范围冲击。</td></tr><tr><td><span class="pill pill-amber">五觉</span></td><td><strong>天基离子炮</strong></td><td class="num-cell">25 秒</td><td class="num-cell">90 秒</td><td>伤害 ×11，追加 480 范围打击。</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </article>
+          <article class="weapon-card" id="w-egon" data-group="能量武器" data-search="胶子炮 egon 能量武器 每杀回 10 能量，持续照射提高伤害。二觉加宽光束，三觉分裂，四觉持续分解强化，五觉附加折算生命伤害。 节能 扩宽 分裂 分解 湮灭 满级 物质分解 15 秒 60 秒 最多分解 5 个目标，周期追加 2.5% 折算生命伤害。 三觉 等离子网络 20 秒 65 秒 连接最多 12 个目标，死亡引爆。 五觉 物质湮灭 25 秒 90 秒 最多 20 个目标，周期追加 10% 折算生命伤害和最高 2000 的递增伤害。">
+            <div class="weapon-card-head">
+              <div class="weapon-title-row">
+                <span class="weapon-num">18</span>
+                <span class="weapon-name">胶子炮</span>
+                <button type="button" class="weapon-code-btn" data-copy="egon" title="点击复制换招代号">egon</button>
+                <span class="meta-chip group-chip">能量武器</span>
+                
+              </div>
+              <a class="weapon-back" href="#weapon-index">↑ 索引</a>
+            </div>
+            <p class="weapon-passive"><strong>被动与成长：</strong>每杀回 10 能量，持续照射提高伤害。二觉加宽光束，三觉分裂，四觉持续分解强化，五觉附加折算生命伤害。</p>
+            <div class="weapon-aw">
+              <span class="aw-label">觉醒顺序</span>
+              <div class="aw-chain"><span class="aw-node"><em>1觉</em> 节能</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>2觉</em> 扩宽</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>3觉</em> 分裂</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>4觉</em> 分解</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>5觉</em> 湮灭</span></div>
+            </div>
+            <div class="table-wrap">
+              <table class="table-mid weapon-ult-table">
+                <thead><tr><th>解锁</th><th>大招</th><th>持续</th><th>冷却</th><th>使用效果</th></tr></thead>
+                <tbody>
+                  <tr><td><span class="pill pill-green">满级</span></td><td><strong>物质分解</strong></td><td class="num-cell">15 秒</td><td class="num-cell">60 秒</td><td>最多分解 5 个目标，周期追加 2.5% 折算生命伤害。</td></tr><tr><td><span class="pill pill-blue">三觉</span></td><td><strong>等离子网络</strong></td><td class="num-cell">20 秒</td><td class="num-cell">65 秒</td><td>连接最多 12 个目标，死亡引爆。</td></tr><tr><td><span class="pill pill-amber">五觉</span></td><td><strong>物质湮灭</strong></td><td class="num-cell">25 秒</td><td class="num-cell">90 秒</td><td>最多 20 个目标，周期追加 10% 折算生命伤害和最高 2000 的递增伤害。</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </article>
+          <article class="weapon-card" id="w-shockrifle" data-group="能量武器" data-search="电击枪 shockrifle 能量武器 一觉提高 30% 充能，二觉伤害 ×2，四觉有 30% 麻痹机会，五觉每 10 发触发连锁。 充能 高压 传导 麻痹 雷霆 满级 十万伏特 12 秒 45 秒 射速 ×4，每秒落雷。 三觉 雷云风暴 20 秒 65 秒 雷云周期攻击最多 5 个目标。 五觉 雷神领域 25 秒 90 秒 移速 200%，最多攻击 25 个目标，伤害含 500 和 2.5% 折算生命。">
+            <div class="weapon-card-head">
+              <div class="weapon-title-row">
+                <span class="weapon-num">19</span>
+                <span class="weapon-name">电击枪</span>
+                <button type="button" class="weapon-code-btn" data-copy="shockrifle" title="点击复制换招代号">shockrifle</button>
+                <span class="meta-chip group-chip">能量武器</span>
+                
+              </div>
+              <a class="weapon-back" href="#weapon-index">↑ 索引</a>
+            </div>
+            <p class="weapon-passive"><strong>被动与成长：</strong>一觉提高 30% 充能，二觉伤害 ×2，四觉有 30% 麻痹机会，五觉每 10 发触发连锁。</p>
+            <div class="weapon-aw">
+              <span class="aw-label">觉醒顺序</span>
+              <div class="aw-chain"><span class="aw-node"><em>1觉</em> 充能</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>2觉</em> 高压</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>3觉</em> 传导</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>4觉</em> 麻痹</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>5觉</em> 雷霆</span></div>
+            </div>
+            <div class="table-wrap">
+              <table class="table-mid weapon-ult-table">
+                <thead><tr><th>解锁</th><th>大招</th><th>持续</th><th>冷却</th><th>使用效果</th></tr></thead>
+                <tbody>
+                  <tr><td><span class="pill pill-green">满级</span></td><td><strong>十万伏特</strong></td><td class="num-cell">12 秒</td><td class="num-cell">45 秒</td><td>射速 ×4，每秒落雷。</td></tr><tr><td><span class="pill pill-blue">三觉</span></td><td><strong>雷云风暴</strong></td><td class="num-cell">20 秒</td><td class="num-cell">65 秒</td><td>雷云周期攻击最多 5 个目标。</td></tr><tr><td><span class="pill pill-amber">五觉</span></td><td><strong>雷神领域</strong></td><td class="num-cell">25 秒</td><td class="num-cell">90 秒</td><td>移速 200%，最多攻击 25 个目标，伤害含 500 和 2.5% 折算生命。</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </article>
+          <article class="weapon-card" id="w-hornetgun" data-group="能量武器" data-search="蜂巢枪 hornetgun 能量武器 一觉强化自然补充 30%，二觉附毒，三觉追加 2 路攻击，四觉击杀传播，五觉重复追击。 繁殖 毒刺 蜂群 寄生 天灾 满级 蜂群天灾 15 秒 55 秒 蜂群自动追击敌人。 三觉 蜂后降临 25 秒 65 秒 周期打击最多 3 个目标，并提供 15 生命、10 护甲回复。 五觉 虫群之心 30 秒 90 秒 向最多 15 个目标传播蜂群攻击。">
+            <div class="weapon-card-head">
+              <div class="weapon-title-row">
+                <span class="weapon-num">20</span>
+                <span class="weapon-name">蜂巢枪</span>
+                <button type="button" class="weapon-code-btn" data-copy="hornetgun" title="点击复制换招代号">hornetgun</button>
+                <span class="meta-chip group-chip">能量武器</span>
+                
+              </div>
+              <a class="weapon-back" href="#weapon-index">↑ 索引</a>
+            </div>
+            <p class="weapon-passive"><strong>被动与成长：</strong>一觉强化自然补充 30%，二觉附毒，三觉追加 2 路攻击，四觉击杀传播，五觉重复追击。</p>
+            <div class="weapon-aw">
+              <span class="aw-label">觉醒顺序</span>
+              <div class="aw-chain"><span class="aw-node"><em>1觉</em> 繁殖</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>2觉</em> 毒刺</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>3觉</em> 蜂群</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>4觉</em> 寄生</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>5觉</em> 天灾</span></div>
+            </div>
+            <div class="table-wrap">
+              <table class="table-mid weapon-ult-table">
+                <thead><tr><th>解锁</th><th>大招</th><th>持续</th><th>冷却</th><th>使用效果</th></tr></thead>
+                <tbody>
+                  <tr><td><span class="pill pill-green">满级</span></td><td><strong>蜂群天灾</strong></td><td class="num-cell">15 秒</td><td class="num-cell">55 秒</td><td>蜂群自动追击敌人。</td></tr><tr><td><span class="pill pill-blue">三觉</span></td><td><strong>蜂后降临</strong></td><td class="num-cell">25 秒</td><td class="num-cell">65 秒</td><td>周期打击最多 3 个目标，并提供 15 生命、10 护甲回复。</td></tr><tr><td><span class="pill pill-amber">五觉</span></td><td><strong>虫群之心</strong></td><td class="num-cell">30 秒</td><td class="num-cell">90 秒</td><td>向最多 15 个目标传播蜂群攻击。</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </article>
+          <article class="weapon-card" id="w-snark" data-group="虫群" data-search="虫子 snark 虫群 满级基础伤害 300%。一觉虫子生命 ×2，二觉有 30% 机会获得精英词条，三觉可进化，四觉提升品质，五觉可出神话。 培育 词条 进化 大师球 神话 满级 宝可梦大师 10 秒 30 秒 强化手动投出的虫子，精英、稀有、史诗、传说的基础抽取权重为 10、20、40、30，另受觉醒影响。 三觉 大师球 20 秒 65 秒 尝试召出最多 5 只，传说和神话各 50%，召唤物持续 30 秒。 五觉 神兽降临 45 秒 100 秒 召出 1 只持续 45 秒的神兽，8 个词条，生命 ×100，咬击倍率 ×20。">
+            <div class="weapon-card-head">
+              <div class="weapon-title-row">
+                <span class="weapon-num">21</span>
+                <span class="weapon-name">虫子</span>
+                <button type="button" class="weapon-code-btn" data-copy="snark" title="点击复制换招代号">snark</button>
+                <span class="meta-chip group-chip">虫群</span>
+                
+              </div>
+              <a class="weapon-back" href="#weapon-index">↑ 索引</a>
+            </div>
+            <p class="weapon-passive"><strong>被动与成长：</strong>满级基础伤害 300%。一觉虫子生命 ×2，二觉有 30% 机会获得精英词条，三觉可进化，四觉提升品质，五觉可出神话。</p>
+            <div class="weapon-aw">
+              <span class="aw-label">觉醒顺序</span>
+              <div class="aw-chain"><span class="aw-node"><em>1觉</em> 培育</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>2觉</em> 词条</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>3觉</em> 进化</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>4觉</em> 大师球</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>5觉</em> 神话</span></div>
+            </div>
+            <div class="table-wrap">
+              <table class="table-mid weapon-ult-table">
+                <thead><tr><th>解锁</th><th>大招</th><th>持续</th><th>冷却</th><th>使用效果</th></tr></thead>
+                <tbody>
+                  <tr><td><span class="pill pill-green">满级</span></td><td><strong>宝可梦大师</strong></td><td class="num-cell">10 秒</td><td class="num-cell">30 秒</td><td>强化手动投出的虫子，精英、稀有、史诗、传说的基础抽取权重为 10、20、40、30，另受觉醒影响。</td></tr><tr><td><span class="pill pill-blue">三觉</span></td><td><strong>大师球</strong></td><td class="num-cell">20 秒</td><td class="num-cell">65 秒</td><td>尝试召出最多 5 只，传说和神话各 50%，召唤物持续 30 秒。</td></tr><tr><td><span class="pill pill-amber">五觉</span></td><td><strong>神兽降临</strong></td><td class="num-cell">45 秒</td><td class="num-cell">100 秒</td><td>召出 1 只持续 45 秒的神兽，8 个词条，生命 ×100，咬击倍率 ×20。</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </article>
+          <article class="weapon-card" id="w-grapple" data-group="抓钩" data-search="抓钩 grapple 抓钩 吸血从 50% 提升至 75%，二觉伤害 ×2，三觉补 10 护甲，四觉减伤，五觉强化吞噬。 汲取 强化 吞噬 强韧 深渊 满级 深渊巨口 12 秒 45 秒 吸引 500 范围内的目标。 三觉 暴食 25 秒 60 秒 吞噬普通敌人，每次回 50 生命、增伤 20%，最多 20 层。 五觉 克苏鲁降临 25 秒 80 秒 触手攻击 800 内最多 8 个目标。">
+            <div class="weapon-card-head">
+              <div class="weapon-title-row">
+                <span class="weapon-num">22</span>
+                <span class="weapon-name">抓钩</span>
+                <button type="button" class="weapon-code-btn" data-copy="grapple" title="点击复制换招代号">grapple</button>
+                <span class="meta-chip group-chip">抓钩</span>
+                
+              </div>
+              <a class="weapon-back" href="#weapon-index">↑ 索引</a>
+            </div>
+            <p class="weapon-passive"><strong>被动与成长：</strong>吸血从 50% 提升至 75%，二觉伤害 ×2，三觉补 10 护甲，四觉减伤，五觉强化吞噬。</p>
+            <div class="weapon-aw">
+              <span class="aw-label">觉醒顺序</span>
+              <div class="aw-chain"><span class="aw-node"><em>1觉</em> 汲取</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>2觉</em> 强化</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>3觉</em> 吞噬</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>4觉</em> 强韧</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>5觉</em> 深渊</span></div>
+            </div>
+            <div class="table-wrap">
+              <table class="table-mid weapon-ult-table">
+                <thead><tr><th>解锁</th><th>大招</th><th>持续</th><th>冷却</th><th>使用效果</th></tr></thead>
+                <tbody>
+                  <tr><td><span class="pill pill-green">满级</span></td><td><strong>深渊巨口</strong></td><td class="num-cell">12 秒</td><td class="num-cell">45 秒</td><td>吸引 500 范围内的目标。</td></tr><tr><td><span class="pill pill-blue">三觉</span></td><td><strong>暴食</strong></td><td class="num-cell">25 秒</td><td class="num-cell">60 秒</td><td>吞噬普通敌人，每次回 50 生命、增伤 20%，最多 20 层。</td></tr><tr><td><span class="pill pill-amber">五觉</span></td><td><strong>克苏鲁降临</strong></td><td class="num-cell">25 秒</td><td class="num-cell">80 秒</td><td>触手攻击 800 内最多 8 个目标。</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </article>
+          <article class="weapon-card" id="w-sporelauncher" data-group="孢子" data-search="孢子发射器 sporelauncher 孢子 毒伤从 100 成长至 300。一觉强化 ×2，二觉对精英 ×1.5，四觉击杀留下毒云。 强化 腐蚀 毒雾 传染 生化 满级 t病毒泄漏 15 秒 50 秒 范围 ×2，射速 ×4。 三觉 瘟疫传播 20 秒 65 秒 染毒目标死亡时继续传播毒素。 五觉 生化危机 30 秒 90 秒 1000 范围周期追加 4% 折算生命伤害。">
+            <div class="weapon-card-head">
+              <div class="weapon-title-row">
+                <span class="weapon-num">23</span>
+                <span class="weapon-name">孢子发射器</span>
+                <button type="button" class="weapon-code-btn" data-copy="sporelauncher" title="点击复制换招代号">sporelauncher</button>
+                <span class="meta-chip group-chip">孢子</span>
+                <span class="meta-chip">满级弹匣 20 发</span>
+              </div>
+              <a class="weapon-back" href="#weapon-index">↑ 索引</a>
+            </div>
+            <p class="weapon-passive"><strong>被动与成长：</strong>毒伤从 100 成长至 300。一觉强化 ×2，二觉对精英 ×1.5，四觉击杀留下毒云。</p>
+            <div class="weapon-aw">
+              <span class="aw-label">觉醒顺序</span>
+              <div class="aw-chain"><span class="aw-node"><em>1觉</em> 强化</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>2觉</em> 腐蚀</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>3觉</em> 毒雾</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>4觉</em> 传染</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>5觉</em> 生化</span></div>
+            </div>
+            <div class="table-wrap">
+              <table class="table-mid weapon-ult-table">
+                <thead><tr><th>解锁</th><th>大招</th><th>持续</th><th>冷却</th><th>使用效果</th></tr></thead>
+                <tbody>
+                  <tr><td><span class="pill pill-green">满级</span></td><td><strong>T病毒泄漏</strong></td><td class="num-cell">15 秒</td><td class="num-cell">50 秒</td><td>范围 ×2，射速 ×4。</td></tr><tr><td><span class="pill pill-blue">三觉</span></td><td><strong>瘟疫传播</strong></td><td class="num-cell">20 秒</td><td class="num-cell">65 秒</td><td>染毒目标死亡时继续传播毒素。</td></tr><tr><td><span class="pill pill-amber">五觉</span></td><td><strong>生化危机</strong></td><td class="num-cell">30 秒</td><td class="num-cell">90 秒</td><td>1000 范围周期追加 4% 折算生命伤害。</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </article>
+          <article class="weapon-card" id="w-handgrenade" data-group="手雷" data-search="手雷 handgrenade 手雷 每 3 杀回 1 枚。一觉伤害 ×2，二觉范围 ×2，四觉追加 5 次爆破，五觉一次投掷 5 枚。 装药 高爆 强化 集束 爆破 满级 地毯式轰炸 8 秒 60 秒 向瞄准区域分批投下 40 次轰炸。 三觉 集束炸弹 18 秒 65 秒 爆炸追加 3 路集束攻击。 五觉 火力洗地 25 秒 90 秒 周期轰击最多 4 个目标。">
+            <div class="weapon-card-head">
+              <div class="weapon-title-row">
+                <span class="weapon-num">24</span>
+                <span class="weapon-name">手雷</span>
+                <button type="button" class="weapon-code-btn" data-copy="handgrenade" title="点击复制换招代号">handgrenade</button>
+                <span class="meta-chip group-chip">手雷</span>
+                
+              </div>
+              <a class="weapon-back" href="#weapon-index">↑ 索引</a>
+            </div>
+            <p class="weapon-passive"><strong>被动与成长：</strong>每 3 杀回 1 枚。一觉伤害 ×2，二觉范围 ×2，四觉追加 5 次爆破，五觉一次投掷 5 枚。</p>
+            <div class="weapon-aw">
+              <span class="aw-label">觉醒顺序</span>
+              <div class="aw-chain"><span class="aw-node"><em>1觉</em> 装药</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>2觉</em> 高爆</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>3觉</em> 强化</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>4觉</em> 集束</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>5觉</em> 爆破</span></div>
+            </div>
+            <div class="table-wrap">
+              <table class="table-mid weapon-ult-table">
+                <thead><tr><th>解锁</th><th>大招</th><th>持续</th><th>冷却</th><th>使用效果</th></tr></thead>
+                <tbody>
+                  <tr><td><span class="pill pill-green">满级</span></td><td><strong>地毯式轰炸</strong></td><td class="num-cell">8 秒</td><td class="num-cell">60 秒</td><td>向瞄准区域分批投下 40 次轰炸。</td></tr><tr><td><span class="pill pill-blue">三觉</span></td><td><strong>集束炸弹</strong></td><td class="num-cell">18 秒</td><td class="num-cell">65 秒</td><td>爆炸追加 3 路集束攻击。</td></tr><tr><td><span class="pill pill-amber">五觉</span></td><td><strong>火力洗地</strong></td><td class="num-cell">25 秒</td><td class="num-cell">90 秒</td><td>周期轰击最多 4 个目标。</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </article>
+          <article class="weapon-card" id="w-satchel" data-group="炸药" data-search="遥控炸药 satchel 炸药 对精英伤害 ×2，二觉装药 ×3，三觉扩大爆炸，五觉追加轰炸。 部署 装药 广域 感应 拆迁 满级 炸弹已安放 15 秒 50 秒 跨武器标记最多 15 个目标，延迟 3 秒起爆，也可右键引爆。 三觉 人体炸弹 20 秒 65 秒 接近敌人时触发感应爆炸，最多处理 2 个目标。 五觉 连锁反应 25 秒 85 秒 连锁最多 5 个目标，每杀叠加 50% 直伤加成，最多 +1000%。">
+            <div class="weapon-card-head">
+              <div class="weapon-title-row">
+                <span class="weapon-num">25</span>
+                <span class="weapon-name">遥控炸药</span>
+                <button type="button" class="weapon-code-btn" data-copy="satchel" title="点击复制换招代号">satchel</button>
+                <span class="meta-chip group-chip">炸药</span>
+                
+              </div>
+              <a class="weapon-back" href="#weapon-index">↑ 索引</a>
+            </div>
+            <p class="weapon-passive"><strong>被动与成长：</strong>对精英伤害 ×2，二觉装药 ×3，三觉扩大爆炸，五觉追加轰炸。</p>
+            <div class="weapon-aw">
+              <span class="aw-label">觉醒顺序</span>
+              <div class="aw-chain"><span class="aw-node"><em>1觉</em> 部署</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>2觉</em> 装药</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>3觉</em> 广域</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>4觉</em> 感应</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>5觉</em> 拆迁</span></div>
+            </div>
+            <div class="table-wrap">
+              <table class="table-mid weapon-ult-table">
+                <thead><tr><th>解锁</th><th>大招</th><th>持续</th><th>冷却</th><th>使用效果</th></tr></thead>
+                <tbody>
+                  <tr><td><span class="pill pill-green">满级</span></td><td><strong>炸弹已安放</strong></td><td class="num-cell">15 秒</td><td class="num-cell">50 秒</td><td>跨武器标记最多 15 个目标，延迟 3 秒起爆，也可右键引爆。</td></tr><tr><td><span class="pill pill-blue">三觉</span></td><td><strong>人体炸弹</strong></td><td class="num-cell">20 秒</td><td class="num-cell">65 秒</td><td>接近敌人时触发感应爆炸，最多处理 2 个目标。</td></tr><tr><td><span class="pill pill-amber">五觉</span></td><td><strong>连锁反应</strong></td><td class="num-cell">25 秒</td><td class="num-cell">85 秒</td><td>连锁最多 5 个目标，每杀叠加 50% 直伤加成，最多 +1000%。</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </article>
+          <article class="weapon-card" id="w-tripmine" data-group="绊雷" data-search="绊雷 tripmine 绊雷 击杀回 1 枚，一觉强化伤害 ×2，五觉强化激光。 安装 穿透 识别 修复 射线 满级 红色警戒 20 秒 60 秒 部署旋转激光，持续扫过周边。 三觉 自动防御炮台 30 秒 75 秒 部署定点防御，攻击最多 2 个目标。 五觉 激光切割室 35 秒 100 秒 覆盖 800 范围，对敌人减速 70%。">
+            <div class="weapon-card-head">
+              <div class="weapon-title-row">
+                <span class="weapon-num">26</span>
+                <span class="weapon-name">绊雷</span>
+                <button type="button" class="weapon-code-btn" data-copy="tripmine" title="点击复制换招代号">tripmine</button>
+                <span class="meta-chip group-chip">绊雷</span>
+                
+              </div>
+              <a class="weapon-back" href="#weapon-index">↑ 索引</a>
+            </div>
+            <p class="weapon-passive"><strong>被动与成长：</strong>击杀回 1 枚，一觉强化伤害 ×2，五觉强化激光。</p>
+            <div class="weapon-aw">
+              <span class="aw-label">觉醒顺序</span>
+              <div class="aw-chain"><span class="aw-node"><em>1觉</em> 安装</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>2觉</em> 穿透</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>3觉</em> 识别</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>4觉</em> 修复</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>5觉</em> 射线</span></div>
+            </div>
+            <div class="table-wrap">
+              <table class="table-mid weapon-ult-table">
+                <thead><tr><th>解锁</th><th>大招</th><th>持续</th><th>冷却</th><th>使用效果</th></tr></thead>
+                <tbody>
+                  <tr><td><span class="pill pill-green">满级</span></td><td><strong>红色警戒</strong></td><td class="num-cell">20 秒</td><td class="num-cell">60 秒</td><td>部署旋转激光，持续扫过周边。</td></tr><tr><td><span class="pill pill-blue">三觉</span></td><td><strong>自动防御炮台</strong></td><td class="num-cell">30 秒</td><td class="num-cell">75 秒</td><td>部署定点防御，攻击最多 2 个目标。</td></tr><tr><td><span class="pill pill-amber">五觉</span></td><td><strong>激光切割室</strong></td><td class="num-cell">35 秒</td><td class="num-cell">100 秒</td><td>覆盖 800 范围，对敌人减速 70%。</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </article>
+          <article class="weapon-card" id="w-medkit" data-group="医疗" data-search="医疗包 medkit 医疗 每累计 100 点有效治疗和补甲获得 1 点进度，危急救援加 2 点，复活加 10 点。二觉加快治疗，三觉补甲，四觉群疗。 强化 救援 回甲 群疗 圣光 满级 英雄不朽 10 秒 90 秒 救起 1000 内符合条件的队友，提供恢复和 5 秒保护。 三觉 纳米激素 25 秒 90 秒 周期回复血甲各 25，队友伤害 ×2.5，减伤 60%。 五觉 天使降临 30 秒 120 秒 群体复活，周期回复血甲各 50，伤害 ×3，减伤 80%，附带保命效果。">
+            <div class="weapon-card-head">
+              <div class="weapon-title-row">
+                <span class="weapon-num">27</span>
+                <span class="weapon-name">医疗包</span>
+                <button type="button" class="weapon-code-btn" data-copy="medkit" title="点击复制换招代号">medkit</button>
+                <span class="meta-chip group-chip">医疗</span>
+                
+              </div>
+              <a class="weapon-back" href="#weapon-index">↑ 索引</a>
+            </div>
+            <p class="weapon-passive"><strong>被动与成长：</strong>每累计 100 点有效治疗和补甲获得 1 点进度，危急救援加 2 点，复活加 10 点。二觉加快治疗，三觉补甲，四觉群疗。</p>
+            <div class="weapon-aw">
+              <span class="aw-label">觉醒顺序</span>
+              <div class="aw-chain"><span class="aw-node"><em>1觉</em> 强化</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>2觉</em> 救援</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>3觉</em> 回甲</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>4觉</em> 群疗</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>5觉</em> 圣光</span></div>
+            </div>
+            <div class="table-wrap">
+              <table class="table-mid weapon-ult-table">
+                <thead><tr><th>解锁</th><th>大招</th><th>持续</th><th>冷却</th><th>使用效果</th></tr></thead>
+                <tbody>
+                  <tr><td><span class="pill pill-green">满级</span></td><td><strong>英雄不朽</strong></td><td class="num-cell">10 秒</td><td class="num-cell">90 秒</td><td>救起 1000 内符合条件的队友，提供恢复和 5 秒保护。</td></tr><tr><td><span class="pill pill-blue">三觉</span></td><td><strong>纳米激素</strong></td><td class="num-cell">25 秒</td><td class="num-cell">90 秒</td><td>周期回复血甲各 25，队友伤害 ×2.5，减伤 60%。</td></tr><tr><td><span class="pill pill-amber">五觉</span></td><td><strong>天使降临</strong></td><td class="num-cell">30 秒</td><td class="num-cell">120 秒</td><td>群体复活，周期回复血甲各 50，伤害 ×3，减伤 80%，附带保命效果。</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </article>
+          <article class="weapon-card" id="w-flamethrower" data-group="火焰" data-search="火焰喷射器 flamethrower 火焰 预留武器，能否取得取决于地图和服务端。一觉伤害 ×2，三觉灼烧叠层，四觉传播火焰。 强化 点燃 叠层 蔓延 炼狱 满级 炼狱降临 12 秒 50 秒 伤害 ×4、射速 ×2。 三觉 不灭之火 20 秒 65 秒 追加 6 次持续灼烧。 五觉 太阳神 30 秒 90 秒 对 750 范围内的敌人持续造成火焰伤害。">
+            <div class="weapon-card-head">
+              <div class="weapon-title-row">
+                <span class="weapon-num">28</span>
+                <span class="weapon-name">火焰喷射器</span>
+                <button type="button" class="weapon-code-btn" data-copy="flamethrower" title="点击复制换招代号">flamethrower</button>
+                <span class="meta-chip group-chip">火焰</span>
+                
+              </div>
+              <a class="weapon-back" href="#weapon-index">↑ 索引</a>
+            </div>
+            <p class="weapon-passive"><strong>被动与成长：</strong>预留武器，能否取得取决于地图和服务端。一觉伤害 ×2，三觉灼烧叠层，四觉传播火焰。</p>
+            <div class="weapon-aw">
+              <span class="aw-label">觉醒顺序</span>
+              <div class="aw-chain"><span class="aw-node"><em>1觉</em> 强化</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>2觉</em> 点燃</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>3觉</em> 叠层</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>4觉</em> 蔓延</span><span class="aw-arrow" aria-hidden="true">→</span><span class="aw-node"><em>5觉</em> 炼狱</span></div>
+            </div>
+            <div class="table-wrap">
+              <table class="table-mid weapon-ult-table">
+                <thead><tr><th>解锁</th><th>大招</th><th>持续</th><th>冷却</th><th>使用效果</th></tr></thead>
+                <tbody>
+                  <tr><td><span class="pill pill-green">满级</span></td><td><strong>炼狱降临</strong></td><td class="num-cell">12 秒</td><td class="num-cell">50 秒</td><td>伤害 ×4、射速 ×2。</td></tr><tr><td><span class="pill pill-blue">三觉</span></td><td><strong>不灭之火</strong></td><td class="num-cell">20 秒</td><td class="num-cell">65 秒</td><td>追加 6 次持续灼烧。</td></tr><tr><td><span class="pill pill-amber">五觉</span></td><td><strong>太阳神</strong></td><td class="num-cell">30 秒</td><td class="num-cell">90 秒</td><td>对 750 范围内的敌人持续造成火焰伤害。</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </article>
+        </div>
+        <div class="weapon-empty" id="weaponEmpty" hidden>没有找到匹配的武器，试试换个关键词或点「清空」查看全部 28 把武器。</div>
       </section>
 
       <!-- 6. 投票选关与三部曲 -->
@@ -1229,8 +2370,18 @@ rtv           # 发起换图投票（开局 15 秒后可用）</code></pre>
           本服默认禁止地图自动强制开启生存模式，避免新玩家反复观战。如果想挑战生存模式，在聊天栏输入 <code>.vote</code> 发起投票即可开启。
         </div>
 
+        <div class="tip">
+          <strong>5. 为什么召唤虫子数量变少 / 换枪后备弹没变？</strong><br />
+          插件生成的虫子（含分裂）每人最多 <code>10</code> 只、全服最多 <code>30</code> 只（实体占用接近 80% 时停止生成）；部分武器共用同一种弹药，且表内主弹匣为满专精基础值。
+        </div>
+
+        <div class="tip">
+          <strong>6. 怎样单独设置光环、武器外观与 HUD 提示？</strong><br />
+          人物光环与称号用 <code>!xp aura</code>；武器外观用 <code>!xp gear auto</code> / <code>rgb</code> / <code>off</code> / <code>test</code>；专精面板、击杀反馈、觉醒提示和特效分别用 <code>!wm hud</code> / <code>!wm feed</code> / <code>!aw hud</code> / <code>!aw fx</code> 开关。
+        </div>
+
         <div class="tip warn">
-          <strong>5. 切勿误触重置存档命令：</strong><br />
+          <strong>7. 切勿误触重置存档命令：</strong><br />
           换大招只需使用 <code>!ult</code>，<strong>不要</strong>把 <code>!aw reset confirm</code> 当作切换命令输入，它会清空当前武器的觉醒进度。
         </div>
       </section>
@@ -1430,6 +2581,91 @@ rtv           # 发起换图投票（开局 15 秒后可用）</code></pre>
         setActive(window.location.hash.slice(1));
       } else {
         updateActiveByScroll();
+      }
+    })();
+
+    (function initWeapons() {
+      const searchEl = document.getElementById('weaponSearch');
+      const clearEl = document.getElementById('weaponClear');
+      const countEl = document.getElementById('weaponCount');
+      const emptyEl = document.getElementById('weaponEmpty');
+      const pills = Array.from(document.querySelectorAll('.filter-pill'));
+      const cards = Array.from(document.querySelectorAll('.weapon-card'));
+      if (!searchEl || !cards.length) return;
+
+      let activeGroup = 'all';
+
+      function applyFilter() {
+        const q = (searchEl.value || '').trim().toLowerCase();
+        let visible = 0;
+        for (const card of cards) {
+          const matchGroup = activeGroup === 'all' || card.dataset.group === activeGroup;
+          const matchQuery = !q || (card.dataset.search || '').includes(q);
+          const show = matchGroup && matchQuery;
+          card.hidden = !show;
+          if (show) visible++;
+        }
+        countEl.textContent = '显示 ' + visible + ' / ' + cards.length;
+        emptyEl.hidden = visible > 0;
+      }
+
+      searchEl.addEventListener('input', applyFilter);
+      clearEl.addEventListener('click', () => {
+        searchEl.value = '';
+        activeGroup = 'all';
+        pills.forEach((p) => p.classList.toggle('active', p.dataset.group === 'all'));
+        applyFilter();
+      });
+
+      for (const pill of pills) {
+        pill.addEventListener('click', () => {
+          activeGroup = pill.dataset.group;
+          pills.forEach((p) => p.classList.toggle('active', p === pill));
+          applyFilter();
+        });
+      }
+
+      // Clicking a weapon index link resets filters if the target card was hidden
+      for (const link of document.querySelectorAll('.idx-weapon-link')) {
+        link.addEventListener('click', () => {
+          const id = link.getAttribute('href').slice(1);
+          const target = document.getElementById(id);
+          if (target && target.hidden) {
+            searchEl.value = '';
+            activeGroup = 'all';
+            pills.forEach((p) => p.classList.toggle('active', p.dataset.group === 'all'));
+            applyFilter();
+          }
+        });
+      }
+
+      // Quick copy weapon code for !ult commands
+      for (const btn of document.querySelectorAll('.weapon-code-btn')) {
+        btn.addEventListener('click', () => {
+          const code = btn.dataset.copy;
+          const done = () => {
+            btn.textContent = '已复制';
+            btn.classList.add('copied');
+            setTimeout(() => {
+              btn.textContent = code;
+              btn.classList.remove('copied');
+            }, 1300);
+          };
+          if (navigator.clipboard && window.isSecureContext) {
+            navigator.clipboard.writeText(code).then(done).catch(() => {});
+          } else {
+            const ta = document.createElement('textarea');
+            ta.value = code;
+            ta.setAttribute('readonly', '');
+            ta.style.position = 'fixed';
+            ta.style.left = '-9999px';
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand('copy');
+            document.body.removeChild(ta);
+            done();
+          }
+        });
       }
     })();
   </script>
