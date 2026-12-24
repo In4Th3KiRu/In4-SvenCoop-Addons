@@ -18,7 +18,7 @@
 
 | 项目 | 许可 | 在本仓库中的用途 | 原项目链接 |
 |---|---|---|---|
-| **ProjectSvenDivision** | MIT | `plugins/SdivBridge.as` 与 `plugins/SdivEmit.as` 基于其 **Open Bridge v1** 协议与 `SvenDivisionBridge.as` SDK 适配（针对原版 Sven Co-op 5.26 移除了 Metamod `asqcvar/QueryCvar2` 依赖，改为 `.sdiv_hello` + `!sdiv on/off` 按 SteamID 持久化）；客户端搭配 `SvenDivision.dll` 可获得《全境封锁 2》磨砂全息 HUD。 | https://github.com/melon5595/ProjectSvenDivision |
+| **ProjectSvenDivision** | MIT | `plugins/SdivBridge.as` 与 `plugins/SdivEmit.as` 基于其 **Open Bridge v2（`v0.9.21+`）** 协议与 `SvenDivisionBridge.as` SDK 适配（针对原版 Sven Co-op 5.26 移除了 Metamod `asqcvar/QueryCvar2` 依赖，改为 `.sdiv_hello` / `.sdiv_opt` + `!sdiv on/off/reload` 按 SteamID 持久化）；客户端搭配 `SvenDivision.dll v0.9.21+` 可获得《全境封锁 2》磨砂全息 HUD 与 5 个原生 `WBLK` 动画 Widget。 | https://github.com/melon5595/ProjectSvenDivision |
 | **MetaHookSv** | 开源社区 | 客户端插件运行框架（推荐启用 `Renderer.dll`），用于加载 `ProjectSvenDivision` 实现实时毛玻璃模糊与队友描边。 | https://github.com/hzqst/MetaHookSv |
 | **RmlUi** | MIT | `ProjectSvenDivision` 客户端 UI 渲染引擎（HTML/CSS 风格界面）。 | https://github.com/mikke89/RmlUi |
 | **FreeType** | FreeType License | `ProjectSvenDivision` 客户端字体光栅化引擎。 | https://freetype.org/ |
@@ -43,8 +43,8 @@
 ### 客户端桥接组（可选）
 | 文件 | 核心功能与指令 |
 |---|---|
-| `SdivBridge.as` | **ProjectSvenDivision Open Bridge v1** 中心握手插件，原版 Sven Co-op 5.26 零 Metamod 依赖；`!sdiv on/off/status` 按 SteamID 记住偏好，同时兼容客户端 `.sdiv_hello 0/1`。 |
-| `SdivEmit.as` | 无状态 `#include` 发包库（无 Hook、无命令），被 `PlayerXP`、`WeaponMastery`、`ServerFunEvents` 共用，未启用玩家零额外网络包。 |
+| `SdivBridge.as` | **ProjectSvenDivision Open Bridge v2（`v0.9.21+`）** 中心握手插件，原版 Sven Co-op 5.26 零 Metamod 依赖；`!sdiv on/off/reload/status` 按 SteamID 记住偏好，支持 `.sdiv_hello 0/1` 与 `.sdiv_opt`，激活时下发 5 个全境 2 原生 `WBLK` 面板（`in4_xp` / `in4_streak` / `in4_feed` / `in4_hit` / `in4_boss`）。 |
+| `SdivEmit.as` | 无状态 `#include` Open Bridge v2 发包库（无 Hook、无命令、零 `$s_*` 字符串键值），提供 `WDEF`/`WBLK`/`WOPT`/`WSET`/`WCLR`/`MOBHP`/`BUFF` 原语并兼容原有 `SendXp`/`SendStreak`/`SendKill`/`SendAction`/`SendHit`/`SendBoss`/`SendBossRank` 调用；未启用玩家零额外网络包。 |
 
 ### 玩法与体验增强组
 | 文件 | 核心功能与指令 |
@@ -98,9 +98,9 @@ HUD 文字通道分配（GoldSrc 仅 4 个通道 1~4）：
 - 数字通道 `0`：`BuyMenu.as`（右下角金币 `HudNumDisplay`）
 
 ### 搭配 ProjectSvenDivision 客户端使用
-1. 客户端安装 [MetaHookSv](https://github.com/hzqst/MetaHookSv/releases) 与 [ProjectSvenDivision](https://github.com/melon5595/ProjectSvenDivision/releases)，在 `plugins.lst` 中按 `Renderer.dll` → `SvenDivision.dll` → `CaptionMod.dll` 顺序加载。
-2. 首次进服在聊天框输入 **`!sdiv on`**（服务端按 SteamID 记住偏好，以后换图/重连自动激活）。
-3. **已知客户端小提示**：在 `ProjectSvenDivision v0.9.19` 中若出现 `!buy` / `!ult` 按 `1~9` 弹出武器轮盘，请在客户端控制台输入一次 `sdiv_wpn_selector 0`（自动保存）即可恢复全部文字菜单数字键。
+1. 客户端安装 [MetaHookSv](https://github.com/hzqst/MetaHookSv/releases) 与 [ProjectSvenDivision (`v0.9.21+`)](https://github.com/melon5595/ProjectSvenDivision/releases)，在 `plugins.lst` 中按 `Renderer.dll` → `SvenDivision.dll` → `CaptionMod.dll` 顺序加载。
+2. 首次进服在聊天框输入 **`!sdiv on`**（服务端按 SteamID 记住偏好，换图/重连自动激活并下发 5 个全境 2 原生 `WBLK` 面板；热更客户端后可输 **`!sdiv reload`** 重发定义，按 **`Home` → 服务端桥接** 自由拖拽/缩放/开关）。
+3. **已知客户端小提示**：若在部分版本（如旧版 `v0.9.19`）中出现 `!buy` / `!ult` 按 `1~9` 弹出武器轮盘，请在客户端控制台输入一次 `sdiv_wpn_selector 0`（自动保存）即可恢复全部文字菜单数字键。
 
 ---
 

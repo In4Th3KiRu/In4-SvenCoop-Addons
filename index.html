@@ -1436,7 +1436,7 @@
       <!-- 3. MetaHookSv + ProjectSvenDivision -->
       <section id="hud">
         <h2><span class="pill pill-blue">可选美化</span> 安装 MetaHookSv &amp; ProjectSvenDivision HUD</h2>
-        <p>本服已接入 <strong>ProjectSvenDivision Open Bridge v1</strong> 服务端桥接。<strong>不装也能正常进服</strong>（默认使用经典文字 HUD）；装好后自动切换为《全境封锁 2》风格磨砂全息 HUD、独立经验/连杀条、3D 伤害飘字、顶部 Boss 血条与 DPS 输出榜、磨砂武器专精卡，并支持按住 <code>Alt</code> 鼠标点选 <code>!xp</code> / <code>!buy</code> / <code>!ult</code> 菜单。</p>
+        <p>本服已接入 <strong>ProjectSvenDivision Open Bridge v2（<code>v0.9.21+</code>）</strong> 服务端桥接。<strong>不装也能正常进服</strong>（默认使用经典文字 HUD）；客户端升至 <code>v0.9.21+</code> 后自动解锁 5 个《全境封锁 2》原生动画 Widget（极细经验线、弹跳连杀、滚动击杀/奖励流、白残影命中条、16 格 Boss 血条与输出榜）、3D 伤害飘字与磨砂武器专精卡，并可在 <code>Home → 服务端桥接</code> 自由拖拽、缩放与开关，同时支持按住 <code>Alt</code> 鼠标点选 <code>!xp</code> / <code>!buy</code> / <code>!ult</code> 菜单。</p>
 
         <div class="tip info">
           <strong>说明：</strong>这两个组件均为<strong>纯 Windows 客户端插件</strong>，无法由服务器自动下发，需要想体验新界面的玩家在自己电脑上安装一次。<strong>未安装的队友完全不受影响。</strong>
@@ -1496,8 +1496,9 @@ CaptionMod.dll</code></pre>
             <button class="copy-btn" onclick="copyCode(this)">复制</button>
           </div>
           <pre><code># 聊天框（按 SteamID 自动记住个人偏好）
-!sdiv on            # 首次启用全境 2 服务端桥接（换图/重连自动连接）
+!sdiv on            # 首次启用全境 2 服务端桥接（v0.9.21+，换图/重连自动连接）
 !sdiv off           # 切回经典文字 HUD（仅对你本人有效）
+!sdiv reload        # 重新下发 Open Bridge v2 握手与 5 个自定义面板定义
 !sdiv status        # 查看当前桥接激活状态
 
 # 游戏内快捷键 &amp; 控制台
@@ -1511,7 +1512,7 @@ sdiv_wpn_selector 0 # 解决武器轮盘抢走 !buy / !ult 数字键的问题（
         <div class="tip warn">
           <strong>必看排坑 &amp; 无痕卸载：</strong><br />
           • <strong>打开 <code>!buy</code> / <code>!ult</code> 按数字键却弹出武器轮盘（只有 <code>0</code> 能退出）：</strong>这是 <code>SvenDivision.dll v0.9.19</code> 客户端武器轮盘与文字菜单的已知冲突（单纯 <code>sdiv_textmenu 0</code> 无效）。按 <code>~</code> 在控制台输入一次 <strong><code>sdiv_wpn_selector 0</code></strong> 切回原版切枪即可彻底恢复，设置会自动保存。<br />
-          • <strong>按 <code>Home</code> 提示「未检测到桥接服务端」：</strong>确认是通过 MetaHook 启动器进服，再在聊天框输入一次 <code>!sdiv on</code>（或在 <code>Home → 服务端桥接</code> 把「启用服务端桥接协议」关再开一次）。激活后顶部会显示已连接提示。<br />
+          • <strong>按 <code>Home</code> 提示「未检测到桥接服务端」：</strong>确认是通过 MetaHook 启动器进服并已安装 <code>ProjectSvenDivision v0.9.21+</code>，再在聊天框输入一次 <code>!sdiv on</code> 或 <code>!sdiv reload</code>（或在 <code>Home → 服务端桥接</code> 把「启用服务端桥接协议」关再开一次）。激活后顶部会显示已连接提示，并可自由拖拽调整 5 个自定义面板位置。<br />
           • <strong>界面重叠 / 想调整位置：</strong>按 <code>Home</code> 可自由拖拽面板位置，按需开关对应模块。<br />
           • <strong>彻底卸载：</strong>聊天框先输入 <code>!sdiv off</code>，再用记事本从 <code>svencoop/metahook/configs/plugins.lst</code> 删除 <code>SvenDivision.dll</code> 一行即可完全恢复原版界面。
         </div>
@@ -1545,7 +1546,7 @@ sdiv_wpn_selector 0 # 解决武器轮盘抢走 !buy / !ult 数字键的问题（
               <tr><td><code>Y</code> 聊天栏</td><td><code>!goto</code> / <code>!goto 名字</code></td><td>传送至队友身旁（多人时弹选择菜单）</td></tr>
               <tr><td><code>E</code> 键</td><td><code>对准近处卡路队友按 E</code></td><td>与面前队友瞬间互换位置，避免通风管或门口互相卡住</td></tr>
               <tr><td><code>Y</code> 聊天栏</td><td><code>!bhop</code></td><td>个人开关自动连跳（默认开启，按住空格自动连跳）</td></tr>
-              <tr><td><code>Y</code> 聊天栏</td><td><code>!sdiv on</code> / <code>off</code> / <code>status</code></td><td>开关或查看 ProjectSvenDivision 客户端 HUD 桥接状态（按 SteamID 记住）</td></tr>
+              <tr><td><code>Y</code> 聊天栏</td><td><code>!sdiv on</code> / <code>off</code> / <code>reload</code> / <code>status</code></td><td>开关、重发面板或查看 ProjectSvenDivision v0.9.21+ 桥接状态（按 SteamID 记住）</td></tr>
               <tr><td><code>Y</code> 聊天栏</td><td><code>!wm hud</code> / <code>feed</code> · <code>!aw hud</code> / <code>fx</code></td><td>单独开关专精面板、击杀反馈、觉醒提示与特效</td></tr>
               <tr><td><code>Y</code> 聊天栏</td><td><code>nom</code> / <code>nom 关键词</code> / <code>rtv</code></td><td>提名地图（如 <code>nom hl_c</code>、<code>nom of</code>、<code>nom ba_</code>）并发起投票换图</td></tr>
               <tr><td><code>Y</code> 聊天栏</td><td><code>maplist</code> / <code>.vote</code></td><td>查看全部可投地图 / 发起生存模式等游戏投票</td></tr>
@@ -2543,7 +2544,7 @@ rtv           # 发起换图投票（开局 15 秒后可用）</code></pre>
               </tr>
               <tr>
                 <td><strong>ProjectSvenDivision</strong></td>
-                <td>《全境封锁 2》风格磨砂全息 HUD 客户端插件与 Open Bridge v1 协议</td>
+                <td>《全境封锁 2》风格磨砂全息 HUD 客户端插件与 Open Bridge v2（<code>v0.9.21+</code>）协议</td>
                 <td><a href="https://github.com/melon5595/ProjectSvenDivision" target="_blank" rel="noopener">github.com/melon5595/ProjectSvenDivision</a></td>
               </tr>
               <tr>
