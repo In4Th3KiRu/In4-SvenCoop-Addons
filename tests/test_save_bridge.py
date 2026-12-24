@@ -43,9 +43,13 @@ class SaveBridge(unittest.TestCase):
         self.assertEqual(api.parse_pxp_all()[self.key]["level"], 9)
 
     def test_xp_cost(self):
-        for level in (1, 2, 300, 995, 996, 997, 5000):
+        for level in (1, 2, 100, 101, 300, 301, 995, 1000, 1001, 3107, 3108, 5000):
             self.assertEqual(api.calc_total_xp(0, level, 0, 0),
                              sum(api.need_xp(i) for i in range(1, level)))
+        self.assertEqual(api.need_xp(100), 5250)
+        self.assertEqual(api.need_xp(300), 215250)
+        self.assertEqual(api.need_xp(1000), 7845250)
+        self.assertEqual(api.need_xp(3108), 50000000)
 
     def test_live_snapshot_staleness(self):
         live = self.root / "bot_live.txt"

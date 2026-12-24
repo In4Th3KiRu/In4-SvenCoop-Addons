@@ -60,15 +60,28 @@ API_TOKEN = load_token()
 
 def need_xp(lv):
     lv = max(1, int(lv))
-    return min(20000, 100 + (lv - 1) * 20)
+    if lv <= 100:
+        return 300 + (lv - 1) * 50
+    if lv <= 300:
+        x = lv - 100
+        return 5250 + x * 250 + x * x * 4
+    if lv <= 1000:
+        x = lv - 300
+        return 215250 + x * 2500 + x * x * 12
+    x = lv - 1000
+    cap = 50000000
+    if x >= (cap - 7845250) // 20000:
+        return cap
+    return 7845250 + x * 20000
 
 PRESTIGE_CYCLE_XP = sum(need_xp(i) for i in range(1, 301))
 
 def calc_total_xp(prestige, level, xp, pool):
-    # Sum the linear part once. Level 996 and above cost 20000 each.
-    completed = max(0, level - 1)
-    rising = min(995, completed)
-    cur_levels_xp = rising * (100 + (rising - 1) * 10) + (completed - rising) * 20000
+    # Matches PlayerXP.as NeedXP(lv) nonlinear curve; caps at 50,000,000 starting at lv=3108
+    completed = max(0, int(level) - 1)
+    cap_start = 1000 + (50000000 - 7845250) // 20000  # 3107
+    rising = min(cap_start, completed)
+    cur_levels_xp = sum(need_xp(i) for i in range(1, rising + 1)) + max(0, completed - rising) * 50000000
     return prestige * PRESTIGE_CYCLE_XP + cur_levels_xp + xp + pool
 
 def key_to_steamid(key):

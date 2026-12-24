@@ -337,9 +337,23 @@ string SteamKey(CBasePlayer@ p)
 int NeedXP(int lv)
 {
     if (lv < 1) lv = 1;
-    int need = 100 + (lv - 1) * 20;
-    if (need > 20000) need = 20000;
-    return need;
+    // 分段非线性升级曲线：前100级好升(总27万) -> 101~300二次方爬升(转生总1,710万)
+    // -> 301~1000陡峭防攒级惩罚(301->600难16.7倍) -> 1000+线性拉高至5,000万封顶防int32溢出
+    if (lv <= 100) return 300 + (lv - 1) * 50;
+    if (lv <= 300)
+    {
+        int x = lv - 100;
+        return 5250 + x * 250 + x * x * 4;
+    }
+    if (lv <= 1000)
+    {
+        int x = lv - 300;
+        return 215250 + x * 2500 + x * x * 12;
+    }
+    int x = lv - 1000;
+    const int cap = 50000000;
+    if (x >= (cap - 7845250) / 20000) return cap;
+    return 7845250 + x * 20000;
 }
 
 string FormatLevelTag(int prestige, int lv)
@@ -1918,7 +1932,7 @@ void DrawPlayerHUD(CBasePlayer@ p, XPProfile@ d)
     if (d.showBar)
     {
         const int need = NeedXP(d.level);
-        int pct = (need > 0) ? (d.xp * 100 / need) : 0;
+        int pct = (need > 0) ? int(double(d.xp) * 100.0 / double(need)) : 0;
         if (pct < 0) pct = 0;
         if (pct > 100) pct = 100;
 
