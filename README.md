@@ -23,12 +23,13 @@
 | **RmlUi** | MIT | `ProjectSvenDivision` 客户端 UI 渲染引擎（HTML/CSS 风格界面）。 | https://github.com/mikke89/RmlUi |
 | **FreeType** | FreeType License | `ProjectSvenDivision` 客户端字体光栅化引擎。 | https://freetype.org/ |
 | **Rajdhani** | SIL OFL 1.1 | `ProjectSvenDivision` 客户端界面无衬线战术字体。 | https://github.com/itfoundry/rajdhani |
+| **FixMyChat** | 开源社区 | `plugins/FixMyChat.as` 基于 FoxPlays 原版适配 Sven Co-op 5.26（修复 `GetCommand()` 缺失、UTF-8 截断与称号防重复），解决纯中文/CJK 聊天被原版引擎吞掉的问题。 | https://github.com/FoxPlays24/FoxPlays-SC-Plugins/tree/main/FixMyChat |
 
 > **说明**：`ProjectSvenDivision`、`MetaHookSv` 及其客户端依赖均**不包含**在本仓库内，也不由服务端 FastDL 下发；玩家可自行从上述官方 GitHub 仓库下载安装。未安装客户端插件的玩家连接本服时依然能正常游玩，并自动保留原版文字 HUD。
 
 ---
 
-## 二、插件清单（`plugins/`，共 22 个 `.as` 文件）
+## 二、插件清单（`plugins/`，共 23 个 `.as` 文件）
 
 ### 核心玩法联动组
 | 文件 | 核心功能与指令 |
@@ -63,6 +64,7 @@
 | `NoAutoSurvival.as` | 禁止地图自动开启生存模式，仅玩家主动 `.vote` 开启。 |
 | `AutoAnnounce.as` | 定时聊天框提示常用指令。 |
 | `GeoIP.as` | 配合 `server/geoip_watcher.py` 进服播报归属地。 |
+| `FixMyChat.as` | 基于 FoxPlays 适配 Sven Co-op 5.26 的纯中文/CJK 聊天补发修复（须注册在 `PlayerXP` 之后，避免有称号发言重复）。 |
 
 > **注**：`KillSoundFX.as`、`RollTheDice.as`、`MonsterHealthBar.as`、`BuyMenu.as` 所用到的自定义音频（`sound/`）和精灵（`sprites/`）因版权与体积原因未打包进 Git 仓库，请自行准备对应资源或按需修改路径。
 
