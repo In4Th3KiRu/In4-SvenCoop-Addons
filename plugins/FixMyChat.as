@@ -7,12 +7,39 @@
 //   - Zero Metamod dependency | Pure LF | No HUD channels used
 
 const uint FMC_MAX_MSG_BYTES = 180;
+const uint FMC_DEBUG_MAX_BYTES = 32;
+// Set to false after confirming pure-CJK chat behavior on your server.
+const bool FMC_DEBUG = true;
+
+void LogDebug(const string& in line)
+{
+    if (!FMC_DEBUG) return;
+    g_Game.AlertMessage(at_logged, "[FMC] " + line + "\n");
+}
+
+string BytesToHex(const string& in s, uint maxBytes)
+{
+    const string hex = "0123456789ABCDEF";
+    uint len = s.Length();
+    uint n = (len < maxBytes) ? len : maxBytes;
+    string outStr = "";
+    for (uint i = 0; i < n; ++i)
+    {
+        if (i > 0) outStr += " ";
+        uint8 b = uint8(s[i]);
+        outStr += hex.SubString((b >> 4) & 0x0F, 1);
+        outStr += hex.SubString(b & 0x0F, 1);
+    }
+    if (len > maxBytes) outStr += " ...";
+    return outStr;
+}
 
 void PluginInit()
 {
     g_Module.ScriptInfo.SetAuthor("FoxPlays (5.26 adapted by In4_Server)");
     g_Module.ScriptInfo.SetContactInfo("https://github.com/FoxPlays24/FoxPlays-SC-Plugins/tree/main/FixMyChat");
     g_Hooks.RegisterHook(Hooks::Player::ClientSay, @ClientSay);
+    g_Game.AlertMessage(at_logged, "[FixMyChat] v1.1 loaded (debug=" + (FMC_DEBUG ? "1" : "0") + ")\n");
 }
 
 string TruncateUtf8(const string& in s, uint maxBytes)
@@ -88,22 +115,48 @@ void SendAllMessage(CBasePlayer@ sender, const string& in msg)
 
 HookReturnCode ClientSay(SayParameters@ pParams)
 {
-    if (pParams is null || pParams.ShouldHide)
+    if (pParams is null)
         return HOOK_CONTINUE;
+
+    const bool isTeam = (pParams.GetSayType() == ClientSayType::CLIENTSAY_SAYTEAM);
+    const string typeTag = isTeam ? "team" : "all";
+    const CCommand@ cmd = pParams.GetArguments();
+    const int argc = (cmd is null) ? -1 : cmd.ArgC();
+    const string msg = ExtractChatText(cmd);
+    const bool hasAscii = HasPrintableASCII(msg);
+
+    if (pParams.ShouldHide)
+    {
+        LogDebug("type=" + typeTag + " hide=1 argc=" + argc + " len=" + msg.Length() + " ascii=" + (hasAscii ? "1" : "0") + " action=skip_hidden");
+        return HOOK_CONTINUE;
+    }
 
     CBasePlayer@ plr = pParams.GetPlayer();
     if (plr is null || !plr.IsConnected())
+    {
+        LogDebug("type=" + typeTag + " hide=0 argc=" + argc + " len=" + msg.Length() + " action=skip_noplayer");
         return HOOK_CONTINUE;
+    }
 
-    const string msg = ExtractChatText(pParams.GetArguments());
-    if (msg.IsEmpty() || HasPrintableASCII(msg))
+    if (msg.IsEmpty())
+    {
+        LogDebug("type=" + typeTag + " hide=0 argc=" + argc + " len=0 action=skip_empty");
         return HOOK_CONTINUE;
+    }
 
-    string prefix = (pParams.GetSayType() == ClientSayType::CLIENTSAY_SAYTEAM) ? "(TEAM) " : "";
+    if (hasAscii)
+    {
+        LogDebug("type=" + typeTag + " hide=0 argc=" + argc + " len=" + msg.Length() + " ascii=1 action=skip_ascii hex=" + BytesToHex(msg, FMC_DEBUG_MAX_BYTES));
+        return HOOK_CONTINUE;
+    }
+
+    string prefix = isTeam ? "(TEAM) " : "";
     string body = prefix + string(plr.pev.netname) + ": " + msg;
     body = TruncateUtf8(body, FMC_MAX_MSG_BYTES) + "\n";
 
-    if (pParams.GetSayType() == ClientSayType::CLIENTSAY_SAYTEAM)
+    LogDebug("type=" + typeTag + " hide=0 argc=" + argc + " len=" + msg.Length() + " ascii=0 action=" + (isTeam ? "resend_team" : "resend_all") + " hex=" + BytesToHex(msg, FMC_DEBUG_MAX_BYTES));
+
+    if (isTeam)
         SendTeamMessage(plr, body);
     else
         SendAllMessage(plr, body);
