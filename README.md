@@ -6,7 +6,7 @@
 
 - **仓库地址**：https://github.com/In4Th3KiRu/In4-SvenCoop-Addons
 - **在线玩家进服与玩法指南（GitHub Pages）**：https://in4th3kiru.github.io/In4-SvenCoop-Addons/（对应仓库根目录 [index.html](index.html)，已内置 Tailscale、MetaHookSv、ProjectSvenDivision 安装教程、玩家常用指令、完整 **18 组专精 / 28 把武器五觉 / 84 个大招** 与 **371 张可投票地图池** 可搜索图鉴）
-- **贡献者 / 维护者**：**In4Th3KiRu**、**AHUSKYQWQ**
+- **贡献者 / 维护者**：**[In4Th3KiRu](https://github.com/In4Th3KiRu)**、**[AHUSKYQWQ](https://github.com/AHUSKYQWQ)**
 - **玩家技能说明书**：[docs/skills.md](docs/skills.md)（角色技能、18 组武器专精、28 把武器五觉与 84 个大招详表）
 - **专精 4.0 联调说明**：[docs/mastery-4.md](docs/mastery-4.md)
 
