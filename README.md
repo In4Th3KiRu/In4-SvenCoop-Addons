@@ -23,7 +23,7 @@
 | **RmlUi** | MIT | `ProjectSvenDivision` 客户端 UI 渲染引擎（HTML/CSS 风格界面）。 | https://github.com/mikke89/RmlUi |
 | **FreeType** | FreeType License | `ProjectSvenDivision` 客户端字体光栅化引擎。 | https://freetype.org/ |
 | **Rajdhani** | SIL OFL 1.1 | `ProjectSvenDivision` 客户端界面无衬线战术字体。 | https://github.com/itfoundry/rajdhani |
-| **FixMyChat** | 开源社区 | `plugins/FixMyChat.as` 基于 FoxPlays 原版适配 Sven Co-op 5.26（修复 `GetCommand()` 缺失、UTF-8 截断与称号防重复），解决纯中文/CJK 聊天被原版引擎吞掉的问题。 | https://github.com/FoxPlays24/FoxPlays-SC-Plugins/tree/main/FixMyChat |
+| **FixMyChat** | 开源社区 | `plugins/FixMyChat.as` 基于 FoxPlays 原版适配 Sven Co-op 5.26（使用 `GetCommand()` 规避 `GetArguments()` 吞 UTF-8 字节、UTF-8 截断与称号防重复），解决纯中文/CJK 聊天被原版引擎吞掉的问题。 | https://github.com/FoxPlays24/FoxPlays-SC-Plugins/tree/main/FixMyChat |
 | **RockTheVote** | 开源社区 | `plugins/RockTheVote/RockTheVote.as` 基于 wootguy 原版新增 **`RockTheRoulette`** 随机地图轮盘投票选项（仅同步改动文件，其余依赖请从原仓库获取）。 | https://github.com/wootguy/RockTheVote |
 
 > **说明**：`ProjectSvenDivision`、`MetaHookSv` 及其客户端依赖均**不包含**在本仓库内，也不由服务端 FastDL 下发；玩家可自行从上述官方 GitHub 仓库下载安装。未安装客户端插件的玩家连接本服时依然能正常游玩，并自动保留原版文字 HUD。

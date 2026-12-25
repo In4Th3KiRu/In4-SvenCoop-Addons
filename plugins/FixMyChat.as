@@ -1,7 +1,7 @@
 // FixMyChat.as — Pure UTF-8 / CJK (Chinese/Japanese/Korean) chat fix for Sven Co-op 5.26
 // Based on FoxPlays' FixMyChat: https://github.com/FoxPlays24/FoxPlays-SC-Plugins/tree/main/FixMyChat
 // Adapted for Sven Co-op 5.26 AngelScript:
-//   - Replaces missing SayParameters::GetCommand() with GetArguments() token join
+//   - Uses SayParameters::GetCommand() instead of GetArguments() (GoldSrc tokenizer strips UTF-8 bytes >= 0x80)
 //   - Respects ShouldHide set by command plugins (!xp/!buy/!sdiv/etc.)
 //   - Truncates safely on UTF-8 boundaries (< 180 bytes) to respect GoldSrc SayText 192B limit
 //   - Zero Metamod dependency | Pure LF | No HUD channels used
@@ -39,7 +39,7 @@ void PluginInit()
     g_Module.ScriptInfo.SetAuthor("FoxPlays (5.26 adapted by In4_Server)");
     g_Module.ScriptInfo.SetContactInfo("https://github.com/FoxPlays24/FoxPlays-SC-Plugins/tree/main/FixMyChat");
     g_Hooks.RegisterHook(Hooks::Player::ClientSay, @ClientSay);
-    g_Game.AlertMessage(at_logged, "[FixMyChat] v1.1 loaded (debug=" + (FMC_DEBUG ? "1" : "0") + ")\n");
+    g_Game.AlertMessage(at_logged, "[FixMyChat] v1.2 loaded (debug=" + (FMC_DEBUG ? "1" : "0") + ")\n");
 }
 
 string TruncateUtf8(const string& in s, uint maxBytes)
@@ -56,16 +56,27 @@ string TruncateUtf8(const string& in s, uint maxBytes)
     return s.SubString(0, cut);
 }
 
-string ExtractChatText(const CCommand@ cmd)
+string StripLineBreaks(const string& in s)
 {
-    if (cmd is null || cmd.ArgC() < 1) return "";
-    string msg = "";
-    for (int i = 0; i < cmd.ArgC(); ++i)
+    string outStr = "";
+    uint len = s.Length();
+    for (uint i = 0; i < len; ++i)
     {
-        if (i > 0) msg += " ";
-        msg += cmd[i];
+        uint8 b = uint8(s[i]);
+        if (b == 0x0A || b == 0x0D) continue;
+        outStr += s.SubString(i, 1);
     }
-    return msg;
+    return outStr;
+}
+
+bool HasOnlyAsciiSpaces(const string& in s)
+{
+    for (uint i = 0; i < s.Length(); ++i)
+    {
+        uint8 b = uint8(s[i]);
+        if (b != 0x20 && b != 0x09) return false;
+    }
+    return true;
 }
 
 bool HasPrintableASCII(const string& in msg)
@@ -122,7 +133,7 @@ HookReturnCode ClientSay(SayParameters@ pParams)
     const string typeTag = isTeam ? "team" : "all";
     const CCommand@ cmd = pParams.GetArguments();
     const int argc = (cmd is null) ? -1 : cmd.ArgC();
-    const string msg = ExtractChatText(cmd);
+    const string msg = StripLineBreaks(pParams.GetCommand());
     const bool hasAscii = HasPrintableASCII(msg);
 
     if (pParams.ShouldHide)
@@ -138,9 +149,9 @@ HookReturnCode ClientSay(SayParameters@ pParams)
         return HOOK_CONTINUE;
     }
 
-    if (msg.IsEmpty())
+    if (msg.IsEmpty() || HasOnlyAsciiSpaces(msg))
     {
-        LogDebug("type=" + typeTag + " hide=0 argc=" + argc + " len=0 action=skip_empty");
+        LogDebug("type=" + typeTag + " hide=0 argc=" + argc + " len=" + msg.Length() + " action=skip_empty");
         return HOOK_CONTINUE;
     }
 
