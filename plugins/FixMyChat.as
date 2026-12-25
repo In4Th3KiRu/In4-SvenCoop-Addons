@@ -8,8 +8,8 @@
 
 const uint FMC_MAX_MSG_BYTES = 180;
 const uint FMC_DEBUG_MAX_BYTES = 32;
-// Set to false after confirming pure-CJK chat behavior on your server.
-const bool FMC_DEBUG = true;
+// Set to true only when diagnosing pure-CJK chat behavior on your server.
+const bool FMC_DEBUG = false;
 
 void LogDebug(const string& in line)
 {

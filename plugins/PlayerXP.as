@@ -2624,31 +2624,67 @@ void PrestigeMenuCallback(CTextMenu@ pMenu, CBasePlayer@ pPlayer, int iSlot, con
 
 // ==================== !xp 聊天指令处理 ====================
 
+string StripChatLineBreaks(const string& in s)
+{
+    uint start = 0;
+    uint len = s.Length();
+    while (start < len)
+    {
+        uint8 b = uint8(s[start]);
+        if (b != 0x20 && b != 0x09 && b != 0x0A && b != 0x0D) break;
+        ++start;
+    }
+    uint end = len;
+    while (end > start)
+    {
+        uint8 b = uint8(s[end - 1]);
+        if (b != 0x20 && b != 0x09 && b != 0x0A && b != 0x0D) break;
+        --end;
+    }
+    string outStr = "";
+    for (uint i = start; i < end; ++i)
+    {
+        uint8 b = uint8(s[i]);
+        if (b == 0x0A || b == 0x0D) continue;
+        outStr += s.SubString(i, 1);
+    }
+    return outStr;
+}
+
+string TruncateChatUtf8(const string& in s, uint maxBytes)
+{
+    uint len = s.Length();
+    if (len <= maxBytes) return s;
+    uint cut = maxBytes;
+    while (cut > 0)
+    {
+        uint8 ch = uint8(s[cut]);
+        if ((ch & 0xC0) != 0x80) break;
+        --cut;
+    }
+    return s.SubString(0, cut);
+}
+
 HookReturnCode OnChat(SayParameters@ args)
 {
     const CCommand@ cmd = args.GetArguments();
-    if (cmd.ArgC() < 1) return HOOK_CONTINUE;
-
-    string head = cmd[0];
+    string head = (cmd !is null && cmd.ArgC() >= 1) ? cmd[0] : "";
     head.ToLowercase();
 
-    // 普通发言时，为已转生玩家自动加上尊贵称号前缀（严格避开所有插件与投票指令）
-    if (head != "!xp" && head != "/xp")
+    string raw = StripChatLineBreaks(args.GetCommand());
+    if (raw.IsEmpty()) return HOOK_CONTINUE;
+    uint8 firstByte = uint8(raw[0]);
+    bool isXpCmd = (firstByte < 0x80) && (head == "!xp" || head == "/xp");
+
+    // 普通发言时，为已转生玩家自动加上尊贵称号前缀（严格避开所有插件与投票指令，保留完整 UTF-8 中文）
+    if (!isXpCmd)
     {
         if (args.ShouldHide) return HOOK_CONTINUE;
-        string raw = "";
-        for (int i = 0; i < cmd.ArgC(); ++i)
-        {
-            if (i > 0) raw += " ";
-            raw += cmd[i];
-        }
-        raw.Trim();
-        if (raw.IsEmpty()) return HOOK_CONTINUE;
         string c0 = raw.SubString(0, 1);
         if (c0 == "!" || c0 == "/" || c0 == ".") return HOOK_CONTINUE;
-        if (head == "rtv" || head == "rockthevote" || head == "nom" || head == "nominate"
+        if (firstByte < 0x80 && (head == "rtv" || head == "rockthevote" || head == "nom" || head == "nominate"
             || head == "maplist" || head == "timeleft" || head == "nextmap" || head == "thetime"
-            || head == "votes" || head == "ff")
+            || head == "votes" || head == "ff"))
             return HOOK_CONTINUE;
 
         CBasePlayer@ sp = args.GetPlayer();
@@ -2657,8 +2693,8 @@ HookReturnCode OnChat(SayParameters@ args)
         if (sd !is null && (sd.prestige>0 || sd.collection>=27) && sd.showTag)
         {
             args.ShouldHide = true;
-            g_PlayerFuncs.ClientPrintAll(HUD_PRINTTALK,
-                (sd.collection>=27?"[黑山之神] ":"")+(sd.prestige>0?PrestigeChatTitle(sd.prestige):"") + " " + string(sp.pev.netname) + ": " + raw + "\n");
+            string chatMsg = (sd.collection>=27?"[黑山之神] ":"")+(sd.prestige>0?PrestigeChatTitle(sd.prestige):"") + " " + string(sp.pev.netname) + ": " + raw;
+            g_PlayerFuncs.ClientPrintAll(HUD_PRINTTALK, TruncateChatUtf8(chatMsg, 180) + "\n");
             return HOOK_HANDLED;
         }
         return HOOK_CONTINUE;
