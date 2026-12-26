@@ -1,8 +1,8 @@
-// In4Bridge.as — Standalone In4 UI Bridge v2 (Vanilla Sven Co-op 5.26, pure LF)
+// In4Bridge.as — Standalone In4 UI Bridge v3 (Vanilla Sven Co-op 5.26, pure LF)
 // Completely isolated from ProjectSvenDivision (\x01SDIV| / .sdiv_hello / $i_sdiv_active):
 //   - Wire prefix:    \x01IN4| (TextMsg / HUD_PRINTCONSOLE, payload <= 168B, UTF-8 safe)
 //   - Handshake cmd:  .in4_hello <0|1> [clientVer]
-//   - Action cmd:     .in4_cmd buy <idx|98|99> | .in4_cmd ult <gunIdx> <0|1|2|9> | .in4_cmd sync <buy|ult>
+//   - Action cmd:     .in4_cmd buy <idx|98|99> | ult <gun> <0|1|2|9> | aw <1|2|3> <arg> | sync <buy|ult|aw|all>
 //   - Activation key: $i_in4_active (1=active, 0=vanilla CTextMenu fallback)
 //   - Zero $s_* CustomKeyvalues (pure $i_* integer IPC with BuyMenu.as and WeaponMastery.as)
 //   - Zero HUD text channels 1~4 occupied
@@ -14,13 +14,16 @@ const uint   IN4_MAX_PAYLOAD     = 168; // 5B prefix + 168B + NUL + dest <= 175B
 const int    IN4_PROTO_VER       = 1;
 const int    IN4_SHOP_VER        = 1;
 const int    IN4_ULT_VER         = 1;
+const int    IN4_AW_VER          = 1;
 const int    IN4_SHOP_ITEM_COUNT = 28;
 const int    IN4_ULT_GUN_COUNT   = 28;
-const string IN4_CAPS            = "buy,ult";
+const int    IN4_AW_GUN_COUNT    = 28;
+const string IN4_CAPS            = "buy,ult,aw";
 const string IN4_STORE_DIR       = "scripts/plugins/store/";
 const float  IN4_DIFF_INTERVAL   = 0.15f;
 const float  IN4_BUY_COOLDOWN    = 0.15f;
 const float  IN4_ULT_COOLDOWN    = 0.15f;
+const float  IN4_AW_COOLDOWN     = 0.15f;
 const float  IN4_SYNC_COOLDOWN   = 0.50f;
 const float  IN4_RL_ACK_COOLDOWN = 0.50f;
 
@@ -43,14 +46,27 @@ const int IN4_ULT_ACK_AUTO_ON = 4;
 const int IN4_ULT_ACK_AUTO_OF = 5;
 const int IN4_ULT_ACK_RL      = 6;
 
+// Awakening ACK codes aligned with client in4_net / ui_aw
+const int IN4_AW_ACK_HUD_ON   = 0;
+const int IN4_AW_ACK_HUD_OFF  = 1;
+const int IN4_AW_ACK_FX_ON    = 2;
+const int IN4_AW_ACK_FX_OFF   = 3;
+const int IN4_AW_ACK_MOD_R1   = 4;
+const int IN4_AW_ACK_MOD_R2   = 5;
+const int IN4_AW_ACK_MOD_R3   = 6;
+const int IN4_AW_ACK_BAD      = 7;
+const int IN4_AW_ACK_RL       = 8;
+
 class In4State
 {
     bool  active      = false;
     int   wireSeq     = 0;
     int   buyReqSeq   = 0;
     int   ultReqSeq   = 0;
+    int   awReqSeq    = 0;
     float nextBuyAt   = 0.0f;
     float nextUltAt   = 0.0f;
+    float nextAwAt    = 0.0f;
     float nextSyncAt  = 0.0f;
     float nextRlAckAt = 0.0f;
 
@@ -74,6 +90,17 @@ class In4State
     int   lastUltAckRaw  = 0;
     int   lastUltOpenSeq = 0;
 
+    // Last-sent !aw snapshot cache (state diff engine)
+    bool  hasAwSent     = false;
+    int   awSeq         = 0;
+    int   lastAwMeta    = -1;
+    int   lastAwRkLo    = -1;
+    int   lastAwRkMid   = -1;
+    int   lastAwRkHi    = -1;
+    int   lastAwAckRaw  = 0;
+    int   lastAwOpenSeq = 0;
+    array<int> lastAwAx(IN4_AW_GUN_COUNT, -1);
+
     void ResetSnapshot()
     {
         hasSent     = false;
@@ -92,12 +119,23 @@ class In4State
         lastUltMeta    = -1;
         lastUltAckRaw  = 0;
         lastUltOpenSeq = 0;
+
+        hasAwSent     = false;
+        lastAwMeta    = -1;
+        lastAwRkLo    = -1;
+        lastAwRkMid   = -1;
+        lastAwRkHi    = -1;
+        lastAwAckRaw  = 0;
+        lastAwOpenSeq = 0;
+        for (uint j = 0; j < lastAwAx.length(); ++j)
+            lastAwAx[j] = -1;
     }
 
     void ResetCooldowns()
     {
         nextBuyAt   = 0.0f;
         nextUltAt   = 0.0f;
+        nextAwAt    = 0.0f;
         nextSyncAt  = 0.0f;
         nextRlAckAt = 0.0f;
     }
@@ -111,7 +149,7 @@ CScheduledFunction@ g_diffTimer   = null;
 void PluginInit()
 {
     g_Module.ScriptInfo.SetAuthor("In4_Server");
-    g_Module.ScriptInfo.SetContactInfo("In4Bridge v2 - Isolated \\x01IN4| UI Bridge (Phase 2: !buy + !ult)");
+    g_Module.ScriptInfo.SetContactInfo("In4Bridge v3 - Isolated \\x01IN4| UI Bridge (!buy + !ult + !aw)");
 
     for (uint i = 1; i < g_in4.length(); ++i)
         @g_in4[i] = In4State();
@@ -135,6 +173,7 @@ void MapInit()
             g_in4[i].ResetCooldowns();
             g_in4[i].buyReqSeq = 0;
             g_in4[i].ultReqSeq = 0;
+            g_in4[i].awReqSeq  = 0;
         }
     }
     @g_diffTimer = g_Scheduler.SetInterval("TickDiff", IN4_DIFF_INTERVAL, g_Scheduler.REPEAT_INFINITE_TIMES);
@@ -269,6 +308,7 @@ void ClearPlayerBridge(CBasePlayer@ p, int id)
         g_in4[id].active    = false;
         g_in4[id].buyReqSeq = 0;
         g_in4[id].ultReqSeq = 0;
+        g_in4[id].awReqSeq  = 0;
         g_in4[id].ResetCooldowns();
         g_in4[id].ResetSnapshot();
     }
@@ -282,6 +322,8 @@ void ClearPlayerBridge(CBasePlayer@ p, int id)
             kv.SetKeyvalue("$i_in4_buy_seq", 0);
             kv.SetKeyvalue("$i_in4_ult_req", 0);
             kv.SetKeyvalue("$i_in4_ult_seq", 0);
+            kv.SetKeyvalue("$i_in4_aw_req",  0);
+            kv.SetKeyvalue("$i_in4_aw_seq",  0);
         }
     }
 }
@@ -317,7 +359,7 @@ void SendWire(CBasePlayer@ p, const string& in payload, bool reliable = true)
 void SendHello(CBasePlayer@ p)
 {
     int permFlags = (g_PlayerFuncs.AdminLevel(p) >= ADMIN_YES) ? 1 : 0;
-    SendWire(p, "HELLO|" + IN4_PROTO_VER + "|" + IN4_SHOP_VER + "|" + IN4_CAPS + "|" + IN4_ULT_VER + "|" + permFlags, true);
+    SendWire(p, "HELLO|" + IN4_PROTO_VER + "|" + IN4_SHOP_VER + "|" + IN4_CAPS + "|" + IN4_ULT_VER + "|" + permFlags + "|" + IN4_AW_VER, true);
 }
 
 // ==================== !buy Diff Emitter ====================
@@ -475,6 +517,142 @@ void PushPendingUltOpen(CBasePlayer@ p, In4State@ st)
     SendWire(p, "OPEN|ult", true);
 }
 
+// ==================== !aw Diff Emitter (AWH ~55B + 2x AWX <= 125B) ====================
+
+string EncodePacked3BitRanks(int lo, int mid, int hi)
+{
+    string outStr = "";
+    for (int j = 0; j < 10; ++j)
+    {
+        int r = (lo >> (j * 3)) & 7;
+        if (r > 5) r = 5;
+        outStr += "" + r;
+    }
+    for (int j = 0; j < 10; ++j)
+    {
+        int r = (mid >> (j * 3)) & 7;
+        if (r > 5) r = 5;
+        outStr += "" + r;
+    }
+    for (int j = 0; j < 8; ++j)
+    {
+        int r = (hi >> (j * 3)) & 7;
+        if (r > 5) r = 5;
+        outStr += "" + r;
+    }
+    return outStr;
+}
+
+void PushAwSnapshot(CBasePlayer@ p, In4State@ st, bool force)
+{
+    if (p is null || st is null) return;
+    CustomKeyvalues@ kv = p.GetCustomKeyvalues();
+    if (kv is null || !kv.HasKeyvalue("$i_wm_aw_meta")) return;
+
+    int meta  = GetKvInt(kv, "$i_wm_aw_meta", 0);
+    int rkLo  = GetKvInt(kv, "$i_wm_aw_rk_lo", 0);
+    int rkMid = GetKvInt(kv, "$i_wm_aw_rk_mid", 0);
+    int rkHi  = GetKvInt(kv, "$i_wm_aw_rk_hi", 0);
+
+    bool headChanged = (!st.hasAwSent)
+                    || meta  != st.lastAwMeta
+                    || rkLo  != st.lastAwRkLo
+                    || rkMid != st.lastAwRkMid
+                    || rkHi  != st.lastAwRkHi;
+
+    bool part0Changed = !st.hasAwSent;
+    bool part1Changed = !st.hasAwSent;
+    array<int> curAx(IN4_AW_GUN_COUNT, 0);
+    for (int j = 0; j < IN4_AW_GUN_COUNT; ++j)
+    {
+        int v = GetKvInt(kv, "$i_wm_ax_" + j, 0);
+        if (v < 0) v = 0;
+        if (v > 9999999) v = 9999999;
+        curAx[j] = v;
+        if (v != st.lastAwAx[j])
+        {
+            if (j < 14) part0Changed = true;
+            else part1Changed = true;
+        }
+    }
+
+    if (!force && !headChanged && !part0Changed && !part1Changed) return;
+
+    if (++st.awSeq > 999999999) st.awSeq = 1;
+    st.hasAwSent = true;
+
+    if (force || headChanged)
+    {
+        st.lastAwMeta  = meta;
+        st.lastAwRkLo  = rkLo;
+        st.lastAwRkMid = rkMid;
+        st.lastAwRkHi  = rkHi;
+
+        int curGun = (meta & 0x3F) - 1;
+        if (curGun < -1 || curGun >= IN4_AW_GUN_COUNT) curGun = -1;
+        int showAw = (meta & 64) != 0 ? 1 : 0;
+        int fxOn   = (meta & 128) != 0 ? 2 : 0;
+        int modeR  = (meta >> 8) & 3;
+        if (modeR < 1 || modeR > 3) modeR = 2;
+        int flags  = showAw | fxOn | (modeR << 2);
+        int coll   = (meta >> 10) & 0x3F;
+        if (coll > IN4_AW_GUN_COUNT) coll = IN4_AW_GUN_COUNT;
+
+        string ranks = EncodePacked3BitRanks(rkLo, rkMid, rkHi);
+        SendWire(p, "AWH|" + st.awSeq + "|" + curGun + "|" + coll + "|" + flags + "|" + ranks, true);
+    }
+
+    if (force || part0Changed)
+    {
+        string list0 = "";
+        for (int j = 0; j < 14; ++j)
+        {
+            st.lastAwAx[j] = curAx[j];
+            if (j > 0) list0 += ",";
+            list0 += "" + curAx[j];
+        }
+        SendWire(p, "AWX|" + st.awSeq + "|0|" + list0, true);
+    }
+
+    if (force || part1Changed)
+    {
+        string list1 = "";
+        for (int j = 14; j < IN4_AW_GUN_COUNT; ++j)
+        {
+            st.lastAwAx[j] = curAx[j];
+            if (j > 14) list1 += ",";
+            list1 += "" + curAx[j];
+        }
+        SendWire(p, "AWX|" + st.awSeq + "|1|" + list1, true);
+    }
+}
+
+void PushPendingAwAck(CBasePlayer@ p, In4State@ st)
+{
+    CustomKeyvalues@ kv = p.GetCustomKeyvalues();
+    if (kv is null) return;
+    int raw = GetKvInt(kv, "$i_wm_aw_ack", 0);
+    if (raw <= 0 || raw == st.lastAwAckRaw) return;
+    st.lastAwAckRaw = raw;
+
+    int ackSeq = raw & 0xFF;
+    int code   = (raw >> 8) & 0xFF;
+    int val    = (raw >> 16) & 0xFF;
+    SendWire(p, "ACK|aw|" + ackSeq + "|" + code + "|" + val, true);
+}
+
+void PushPendingAwOpen(CBasePlayer@ p, In4State@ st)
+{
+    CustomKeyvalues@ kv = p.GetCustomKeyvalues();
+    if (kv is null) return;
+    int openSeq = GetKvInt(kv, "$i_wm_aw_open_seq", 0);
+    if (openSeq <= 0 || openSeq == st.lastAwOpenSeq) return;
+    st.lastAwOpenSeq = openSeq;
+
+    PushAwSnapshot(p, st, true);
+    SendWire(p, "OPEN|aw", true);
+}
+
 void TickDiff()
 {
     for (int i = 1; i <= g_Engine.maxClients; ++i)
@@ -488,6 +666,9 @@ void TickDiff()
         PushPendingUltOpen(p, st);
         PushUltSnapshot(p, st, false);
         PushPendingUltAck(p, st);
+        PushPendingAwOpen(p, st);
+        PushAwSnapshot(p, st, false);
+        PushPendingAwAck(p, st);
     }
 }
 
@@ -512,10 +693,13 @@ void ApplyState(CBasePlayer@ p, bool enable, bool persist)
         st.lastAckRaw     = GetKvInt(kv, "$i_buy_ack", 0);
         st.lastUltOpenSeq = GetKvInt(kv, "$i_wm_open_seq", 0);
         st.lastUltAckRaw  = GetKvInt(kv, "$i_wm_ult_ack", 0);
+        st.lastAwOpenSeq  = GetKvInt(kv, "$i_wm_aw_open_seq", 0);
+        st.lastAwAckRaw   = GetKvInt(kv, "$i_wm_aw_ack", 0);
         if (!enable)
         {
             kv.SetKeyvalue("$i_in4_buy_req", 0);
             kv.SetKeyvalue("$i_in4_ult_req", 0);
+            kv.SetKeyvalue("$i_in4_aw_req",  0);
         }
     }
 
@@ -526,6 +710,7 @@ void ApplyState(CBasePlayer@ p, bool enable, bool persist)
         SendHello(p);
         PushBuySnapshot(p, st, true);
         PushUltSnapshot(p, st, true);
+        PushAwSnapshot(p, st, true);
     }
 }
 
@@ -586,6 +771,7 @@ void OnCmdAction(const CCommand@ args)
     if (st.nextSyncAt  > g_Engine.time + IN4_SYNC_COOLDOWN + 2.0f)   st.nextSyncAt  = 0.0f;
     if (st.nextBuyAt   > g_Engine.time + IN4_BUY_COOLDOWN + 2.0f)    st.nextBuyAt   = 0.0f;
     if (st.nextUltAt   > g_Engine.time + IN4_ULT_COOLDOWN + 2.0f)    st.nextUltAt   = 0.0f;
+    if (st.nextAwAt    > g_Engine.time + IN4_AW_COOLDOWN + 2.0f)     st.nextAwAt    = 0.0f;
     if (st.nextRlAckAt > g_Engine.time + IN4_RL_ACK_COOLDOWN + 2.0f) st.nextRlAckAt = 0.0f;
 
     if (scope == "sync")
@@ -598,6 +784,7 @@ void OnCmdAction(const CCommand@ args)
             SendHello(p);
             if (target == "buy" || target == "all") PushBuySnapshot(p, st, true);
             if (target == "ult" || target == "all") PushUltSnapshot(p, st, true);
+            if (target == "aw"  || target == "all") PushAwSnapshot(p, st, true);
         }
         return;
     }
@@ -656,6 +843,35 @@ void OnCmdAction(const CCommand@ args)
         if (++st.ultReqSeq > 999999999) st.ultReqSeq = 1;
         kv.SetKeyvalue("$i_in4_ult_req", gunIdx | (slot << 8));
         kv.SetKeyvalue("$i_in4_ult_seq", st.ultReqSeq);
+        return;
+    }
+
+    if (scope == "aw")
+    {
+        int action = ParseStrictInt(args.Arg(2), 3);
+        int argVal = (args.ArgC() >= 4) ? ParseStrictInt(args.Arg(3), 3) : 0;
+        bool valid = (action == 1) || (action == 2) || (action == 3 && argVal >= 1 && argVal <= 3);
+        if (!valid)
+        {
+            SendWire(p, "ACK|aw|0|" + IN4_AW_ACK_BAD + "|0", true);
+            return;
+        }
+        if (g_Engine.time < st.nextAwAt)
+        {
+            if (g_Engine.time >= st.nextRlAckAt)
+            {
+                st.nextRlAckAt = g_Engine.time + IN4_RL_ACK_COOLDOWN;
+                SendWire(p, "ACK|aw|0|" + IN4_AW_ACK_RL + "|0", true);
+            }
+            return;
+        }
+        st.nextAwAt = g_Engine.time + IN4_AW_COOLDOWN;
+
+        CustomKeyvalues@ kv = p.GetCustomKeyvalues();
+        if (kv is null) return;
+        if (++st.awReqSeq > 999999999) st.awReqSeq = 1;
+        kv.SetKeyvalue("$i_in4_aw_req", action | (argVal << 8));
+        kv.SetKeyvalue("$i_in4_aw_seq", st.awReqSeq);
     }
 }
 
@@ -684,12 +900,12 @@ HookReturnCode OnChat(SayParameters@ args)
     if (sub == "off")
     {
         ApplyState(p, false, true);
-        Tell(p, "已关闭图形化菜单桥接，!buy / !ult 已切回经典文字菜单。");
+        Tell(p, "已关闭图形化菜单桥接，!buy / !ult / !aw 已切回经典文字菜单。");
     }
     else if (sub == "on")
     {
         ApplyState(p, true, true);
-        Tell(p, "已激活 In4 UI 桥接 (v2: buy, ult)，按 O 键打开图形化主目录。");
+        Tell(p, "已激活 In4 UI 桥接 (v3: buy, ult, aw)，按 O 键打开图形化主目录。");
     }
     else if (sub == "sync" || sub == "reload")
     {
@@ -700,13 +916,14 @@ HookReturnCode OnChat(SayParameters@ args)
             SendHello(p);
             PushBuySnapshot(p, g_in4[id], true);
             PushUltSnapshot(p, g_in4[id], true);
+            PushAwSnapshot(p, g_in4[id], true);
         }
-        Tell(p, "已重新同步 In4 UI 握手、商店与大招状态快照。");
+        Tell(p, "已重新同步 In4 UI 握手、商店、大招与觉醒状态快照。");
     }
     else
     {
-        string state = g_in4[id].active ? "已激活 (v2: buy, ult)" : "未开启 (经典菜单)";
-        Tell(p, "图形 UI 状态: " + state + " | 用法: !in4 on / off / sync | 临时经典菜单: !buy fallback / !ult fallback");
+        string state = g_in4[id].active ? "已激活 (v3: buy, ult, aw)" : "未开启 (经典菜单)";
+        Tell(p, "图形 UI 状态: " + state + " | 用法: !in4 on / off / sync | 临时经典菜单: !buy / !ult / !aw fallback");
     }
     return HOOK_HANDLED;
 }

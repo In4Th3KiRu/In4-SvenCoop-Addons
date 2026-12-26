@@ -49,7 +49,7 @@
 |---|---|
 | `SdivBridge.as` | **ProjectSvenDivision Open Bridge v2（`v0.9.21+`）** 中心握手插件，原版 Sven Co-op 5.26 零 Metamod 依赖；`!sdiv on/off/reload/status` 按 SteamID 记住偏好，支持 `.sdiv_hello 0/1` 与 `.sdiv_opt`，激活时下发 5 个全境 2 原生 `WBLK` 面板（`in4_xp` / `in4_streak` / `in4_feed` / `in4_hit` / `in4_boss`）。 |
 | `SdivEmit.as` | 无状态 `#include` Open Bridge v2 发包库（无 Hook、无命令、零 `$s_*` 字符串键值），提供 `WDEF`/`WBLK`/`WOPT`/`WSET`/`WCLR`/`MOBHP`/`BUFF` 原语并兼容原有 `SendXp`/`SendStreak`/`SendKill`/`SendAction`/`SendHit`/`SendBoss`/`SendBossRank` 调用；未启用玩家零额外网络包。 |
-| `In4Bridge.as` | **v2 独立图形 UI 桥接插件**（搭配客户端 [in4-menu-ui](https://github.com/In4Th3KiRu/in4-menu-ui) `v2.0.2+` 使用，与 `ProjectSvenDivision` 完全隔离）：使用独立 `\x01IN4|` 前缀与纯 `$i_*` IPC，提供 `!in4 on/off/sync/status`，支持 `!buy` 黑山商店与 `!ult` 28 武器大招终端可视化交互，完整保留原版 `CTextMenu` 双轨回退。 |
+| `In4Bridge.as` | **v3 独立图形 UI 桥接插件**（搭配客户端 [in4-menu-ui](https://github.com/In4Th3KiRu/in4-menu-ui) `v2.1.0+` 使用，与 `ProjectSvenDivision` 完全隔离）：使用独立 `\x01IN4|` 前缀与纯 `$i_*` IPC，提供 `!in4 on/off/sync/status`，支持 `!buy` 黑山商店、`!ult` 28 武器大招终端与 `!aw` 觉醒进度与设置，完整保留原版 `CTextMenu` 双轨回退。 |
 
 ### 玩法与体验增强组
 | 文件 | 核心功能与指令 |

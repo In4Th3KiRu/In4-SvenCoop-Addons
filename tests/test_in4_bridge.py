@@ -64,6 +64,7 @@ class In4BridgeContracts(unittest.TestCase):
         self.assertIn("g_in4[i].ResetCooldowns();", self.bridge)
         self.assertIn("st.nextBuyAt   > g_Engine.time", self.bridge)
         self.assertIn("st.nextUltAt   > g_Engine.time", self.bridge)
+        self.assertIn("st.nextAwAt    > g_Engine.time", self.bridge)
         self.assertIn("MSG_ONE", self.bridge)
         self.assertIn("HUD_PRINTCONSOLE", self.bridge)
         self.assertIn("FL_FAKECLIENT", self.bridge)
@@ -143,16 +144,33 @@ class In4BridgeContracts(unittest.TestCase):
 
         for key in ("$i_wm_lim_lo", "$i_wm_lim_hi", "$i_wm_pik_lo", "$i_wm_pik_hi",
                     "$i_wm_ult_meta", "$i_wm_ult_ack", "$i_wm_open_seq",
-                    "$i_in4_ult_req", "$i_in4_ult_seq"):
+                    "$i_in4_ult_req", "$i_in4_ult_seq",
+                    "$i_wm_aw_meta", "$i_wm_aw_rk_lo", "$i_wm_aw_rk_mid", "$i_wm_aw_rk_hi",
+                    "$i_wm_aw_ack", "$i_wm_aw_open_seq",
+                    "$i_in4_aw_req", "$i_in4_aw_seq"):
             self.assertIn(f'"{key}"', wm_src)
             self.assertIn(f'"{key}"', self.bridge)
         self.assertIn('key=="fallback"', wm_src)
         self.assertIsNone(re.search(r'"\$s_', wm_src))
 
+        # Verify 1:1 parity for aw_v1.json vs WeaponMastery.as (28 guns x 5 stages + crowns + gates)
+        aw_cat = json.loads(read_lf(CLIENT_REPO / "catalog" / "aw_v1.json"))
+        self.assertEqual(aw_cat["aw_ver"], 1)
+        crowns = wm_arr("crowns")
+        gates = wm_arr("gates")
+        milestones = wm_arr("milestones")
+        self.assertEqual(aw_cat["gates"], gates)
+        self.assertEqual(len(aw_cat["guns"]), 28)
+        for j, g in enumerate(aw_cat["guns"]):
+            self.assertEqual(g["idx"], j)
+            self.assertEqual(g["tag"], tags[j])
+            self.assertEqual(g["crown"], crowns[j])
+            self.assertEqual(g["stages"], milestones[j].split("|"))
+
         # Verify LF & isolation in client C++ files
         for rel in ("src/in4_state.h", "src/in4_input.cpp", "src/plugin_main.cpp",
                     "src/in4_net.cpp", "src/in4_config.cpp", "src/shd_theme.cpp",
-                    "src/ui_home.cpp", "src/ui_buy.cpp", "src/ui_ult.cpp"):
+                    "src/ui_home.cpp", "src/ui_buy.cpp", "src/ui_ult.cpp", "src/ui_aw.cpp"):
             src = read_lf(CLIENT_REPO / rel)
             code = "\n".join(ln for ln in src.splitlines() if not ln.lstrip().startswith("//"))
             self.assertNotIn("SDIV", code, f"Unexpected SDIV ref in {rel}")

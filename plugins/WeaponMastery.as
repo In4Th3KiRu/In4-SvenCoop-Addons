@@ -164,6 +164,7 @@ class Profile
     bool autoU=false, testU=false, freeU=false, dirtyU=false;
     int in4UltReqSeq=0, in4UltAckSeq=0, in4UltOpenSeq=0;
     float in4UltNextSync=0;
+    int in4AwReqSeq=0, in4AwAckSeq=0, in4AwOpenSeq=0;
     float fortU=0, pulseU=0, procU=0, startU=0, boostU=0, guardU=0, lastStandU=0;
     Vector originU;
     int modeFX=0;
@@ -4956,6 +4957,27 @@ void AwChat(CBasePlayer@ p,const CCommand@ cmd)
         }
         return;
     }
+    if(key=="fallback" || key=="menu" || key=="classic")
+    {
+        if(j>=0)
+        {
+            Tell(p,tags[j]+" "+Rank(d,j)+"觉 "+d.ax[j]+" · "+crowns[j]);
+            for(int a=1;a<=5;++a) Tell(p,"["+gates[a]+"] "+StageName(j,a));
+        }
+        Tell(p,"五觉收藏 "+d.collection+" | !aw info/all/hud/fx | !wm r1/r2/r3/cast");
+        return;
+    }
+    if(key=="" && IsIn4UltActive(p))
+    {
+        SyncIn4AwSnapshot(p,d);
+        CustomKeyvalues@ kv=p.GetCustomKeyvalues();
+        if(kv !is null)
+        {
+            d.in4AwOpenSeq=(d.in4AwOpenSeq>=999999999)?1:(d.in4AwOpenSeq+1);
+            kv.SetKeyvalue("$i_wm_aw_open_seq",d.in4AwOpenSeq);
+        }
+        return;
+    }
     if(key=="" || key=="info")
     {
         if(j>=0)
@@ -5222,6 +5244,52 @@ void PushIn4UltAck(CBasePlayer@ p, Profile@ d, int code, int gunIdx, int slot)
     kv.SetKeyvalue("$i_wm_ult_ack", packed);
 }
 
+void SyncIn4AwSnapshot(CBasePlayer@ p, Profile@ d)
+{
+    if (p is null || d is null) return;
+    CustomKeyvalues@ kv = p.GetCustomKeyvalues();
+    if (kv is null) return;
+    int rkLo = 0, rkMid = 0, rkHi = 0;
+    for (int j = 0; j < GUNS; ++j)
+    {
+        int r = Rank(d, j);
+        if (r < 0) r = 0;
+        if (r > 5) r = 5;
+        if (j < 10) rkLo |= (r << (j * 3));
+        else if (j < 20) rkMid |= (r << ((j - 10) * 3));
+        else rkHi |= (r << ((j - 20) * 3));
+
+        int ax = d.ax[j];
+        if (ax < 0) ax = 0;
+        if (ax > 9999999) ax = 9999999;
+        kv.SetKeyvalue("$i_wm_ax_" + j, ax);
+    }
+    int cur = EquippedId(p);
+    if (cur < -1 || cur >= GUNS) cur = -1;
+    int coll = d.collection;
+    if (coll < 0) coll = 0;
+    if (coll > GUNS) coll = GUNS;
+    int modeR = d.modeR;
+    if (modeR < 1 || modeR > 3) modeR = 2;
+    int meta = (cur + 1) | (d.showAw ? 64 : 0) | (d.fx ? 128 : 0) | (modeR << 8) | (coll << 10);
+    kv.SetKeyvalue("$i_wm_aw_rk_lo",  rkLo);
+    kv.SetKeyvalue("$i_wm_aw_rk_mid", rkMid);
+    kv.SetKeyvalue("$i_wm_aw_rk_hi",  rkHi);
+    kv.SetKeyvalue("$i_wm_aw_meta",   meta);
+}
+
+void PushIn4AwAck(CBasePlayer@ p, Profile@ d, int code, int val)
+{
+    if (p is null || d is null) return;
+    CustomKeyvalues@ kv = p.GetCustomKeyvalues();
+    if (kv is null) return;
+    d.in4AwAckSeq = (d.in4AwAckSeq % 255) + 1;
+    int c = (code < 0) ? 0 : ((code > 255) ? 255 : code);
+    int v = (val < 0) ? 0 : ((val > 255) ? 255 : val);
+    int packed = (d.in4AwAckSeq & 0xFF) | (c << 8) | (v << 16);
+    kv.SetKeyvalue("$i_wm_aw_ack", packed);
+}
+
 void In4UltPollAll()
 {
     for (int i = 1; i <= g_Engine.maxClients; ++i)
@@ -5236,59 +5304,108 @@ void In4UltPollAll()
         {
             d.in4UltNextSync = g_Engine.time + 0.35f;
             SyncIn4UltSnapshot(p, d);
+            SyncIn4AwSnapshot(p, d);
         }
 
         CustomKeyvalues@ kv = p.GetCustomKeyvalues();
-        if (kv is null || !kv.HasKeyvalue("$i_in4_ult_seq") || !kv.HasKeyvalue("$i_in4_ult_req"))
-            continue;
-        int seq = kv.GetKeyvalue("$i_in4_ult_seq").GetInteger();
-        if (seq <= 0 || seq == d.in4UltReqSeq) continue;
-        d.in4UltReqSeq = seq;
+        if (kv is null) continue;
 
-        int req = kv.GetKeyvalue("$i_in4_ult_req").GetInteger();
-        kv.SetKeyvalue("$i_in4_ult_req", 0);
-        int gunIdx = req & 0x3F;
-        int slot   = (req >> 8) & 0xF;
-
-        if (slot == 9)
+        if (kv.HasKeyvalue("$i_in4_ult_seq") && kv.HasKeyvalue("$i_in4_ult_req"))
         {
-            if (d.activeUntil > g_Engine.time)
+            int seq = kv.GetKeyvalue("$i_in4_ult_seq").GetInteger();
+            if (seq > 0 && seq != d.in4UltReqSeq)
             {
-                Tell(p, "技能结束后可以切换自动装备");
-                PushIn4UltAck(p, d, 2, 0, 0);
-            }
-            else
-            {
-                d.autoU = !d.autoU;
-                d.dirtyU = true;
-                d.refresh = 0;
-                Tell(p, d.autoU ? "自动装备开启" : "自动装备关闭");
-                SyncIn4UltSnapshot(p, d);
-                PushIn4UltAck(p, d, d.autoU ? 4 : 5, 0, 0);
+                d.in4UltReqSeq = seq;
+                int req = kv.GetKeyvalue("$i_in4_ult_req").GetInteger();
+                kv.SetKeyvalue("$i_in4_ult_req", 0);
+                int gunIdx = req & 0x3F;
+                int slot   = (req >> 8) & 0xF;
+
+                if (slot == 9)
+                {
+                    if (d.activeUntil > g_Engine.time)
+                    {
+                        Tell(p, "技能结束后可以切换自动装备");
+                        PushIn4UltAck(p, d, 2, 0, 0);
+                    }
+                    else
+                    {
+                        d.autoU = !d.autoU;
+                        d.dirtyU = true;
+                        d.refresh = 0;
+                        Tell(p, d.autoU ? "自动装备开启" : "自动装备关闭");
+                        SyncIn4UltSnapshot(p, d);
+                        PushIn4UltAck(p, d, d.autoU ? 4 : 5, 0, 0);
+                    }
+                }
+                else if (gunIdx >= 0 && gunIdx < GUNS && slot >= 0 && slot <= 2)
+                {
+                    if (slot > LimitU(d, gunIdx))
+                    {
+                        Tell(p, "需要满级 / 三觉 / 五觉");
+                        PushIn4UltAck(p, d, 1, gunIdx, slot);
+                    }
+                    else if (d.activeUntil > g_Engine.time)
+                    {
+                        Tell(p, "技能结束后可以换招");
+                        PushIn4UltAck(p, d, 2, gunIdx, slot);
+                    }
+                    else
+                    {
+                        ChooseU(p, d, gunIdx, slot);
+                        SyncIn4UltSnapshot(p, d);
+                        PushIn4UltAck(p, d, 0, gunIdx, slot);
+                    }
+                }
+                else
+                {
+                    PushIn4UltAck(p, d, 3, 0, 0);
+                }
             }
         }
-        else if (gunIdx >= 0 && gunIdx < GUNS && slot >= 0 && slot <= 2)
+
+        if (kv.HasKeyvalue("$i_in4_aw_seq") && kv.HasKeyvalue("$i_in4_aw_req"))
         {
-            if (slot > LimitU(d, gunIdx))
+            int awSeqIn = kv.GetKeyvalue("$i_in4_aw_seq").GetInteger();
+            if (awSeqIn > 0 && awSeqIn != d.in4AwReqSeq)
             {
-                Tell(p, "需要满级 / 三觉 / 五觉");
-                PushIn4UltAck(p, d, 1, gunIdx, slot);
+                d.in4AwReqSeq = awSeqIn;
+                int awReq = kv.GetKeyvalue("$i_in4_aw_req").GetInteger();
+                kv.SetKeyvalue("$i_in4_aw_req", 0);
+                int action = awReq & 0xF;
+                int argVal = (awReq >> 8) & 0xF;
+
+                if (action == 1)
+                {
+                    d.showAw = !d.showAw;
+                    d.dirty = true;
+                    d.refresh = 0;
+                    Tell(p, "觉醒面板 " + (d.showAw ? "开" : "关"));
+                    SyncIn4AwSnapshot(p, d);
+                    PushIn4AwAck(p, d, d.showAw ? 0 : 1, d.showAw ? 1 : 0);
+                }
+                else if (action == 2)
+                {
+                    d.fx = !d.fx;
+                    d.dirty = true;
+                    d.refresh = 0;
+                    Tell(p, "个人弹道 " + (d.fx ? "开" : "关"));
+                    SyncIn4AwSnapshot(p, d);
+                    PushIn4AwAck(p, d, d.fx ? 2 : 3, d.fx ? 1 : 0);
+                }
+                else if (action == 3 && argVal >= 1 && argVal <= 3)
+                {
+                    d.modeR = argVal;
+                    d.dirty = true;
+                    Tell(p, "大招触发模式: " + (d.modeR == 1 ? "单击R" : (d.modeR == 2 ? "双击R(默认)" : "长按R")));
+                    SyncIn4AwSnapshot(p, d);
+                    PushIn4AwAck(p, d, 3 + d.modeR, d.modeR);
+                }
+                else
+                {
+                    PushIn4AwAck(p, d, 7, 0);
+                }
             }
-            else if (d.activeUntil > g_Engine.time)
-            {
-                Tell(p, "技能结束后可以换招");
-                PushIn4UltAck(p, d, 2, gunIdx, slot);
-            }
-            else
-            {
-                ChooseU(p, d, gunIdx, slot);
-                SyncIn4UltSnapshot(p, d);
-                PushIn4UltAck(p, d, 0, gunIdx, slot);
-            }
-        }
-        else
-        {
-            PushIn4UltAck(p, d, 3, 0, 0);
         }
     }
 }
