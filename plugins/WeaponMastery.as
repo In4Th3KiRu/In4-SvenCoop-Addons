@@ -162,6 +162,8 @@ class Profile
     array<int> picks(28,0);
     int lastRevolverU=-1, tier=0, fragU=0, roundsU=0, menuGun=-1, uRev=0;
     bool autoU=false, testU=false, freeU=false, dirtyU=false;
+    int in4UltReqSeq=0, in4UltAckSeq=0, in4UltOpenSeq=0;
+    float in4UltNextSync=0;
     float fortU=0, pulseU=0, procU=0, startU=0, boostU=0, guardU=0, lastStandU=0;
     Vector originU;
     int modeFX=0;
@@ -1187,6 +1189,7 @@ void DrawFeed(CBasePlayer@ p, Profile@ data)
 
 void HudTick()
 {
+    In4UltPollAll();
     for (int i = 1; i <= g_Engine.maxClients; ++i)
     {
         CBasePlayer@ p = g_PlayerFuncs.FindPlayerByIndex(i);
@@ -5160,6 +5163,136 @@ void UltMenu(EHandle owner,int seq,int choice,int j)
     }
     if(m.Register()) m.Open(25,0,p);
 }
+// ==================== In4Bridge v1 !ult 纯整型 IPC（无 $s_*，保留 CTextMenu 回退） ====================
+
+bool IsIn4UltActive(CBasePlayer@ p)
+{
+    if (p is null || !p.IsConnected() || (p.pev.flags & FL_FAKECLIENT) != 0)
+        return false;
+    CustomKeyvalues@ kv = p.GetCustomKeyvalues();
+    if (kv is null || !kv.HasKeyvalue("$i_in4_active"))
+        return false;
+    return kv.GetKeyvalue("$i_in4_active").GetInteger() != 0;
+}
+
+void SyncIn4UltSnapshot(CBasePlayer@ p, Profile@ d)
+{
+    if (p is null || d is null) return;
+    CustomKeyvalues@ kv = p.GetCustomKeyvalues();
+    if (kv is null) return;
+    int limLo = 0, limHi = 0, pikLo = 0, pikHi = 0;
+    for (int j = 0; j < 14; ++j)
+    {
+        int lim = LimitU(d, j) + 1;
+        if (lim < 0) lim = 0; if (lim > 3) lim = 3;
+        int pik = PickU(d, j);
+        if (pik < 0) pik = 0; if (pik > 2) pik = 2;
+        limLo |= (lim << (j * 2));
+        pikLo |= (pik << (j * 2));
+    }
+    for (int j = 14; j < GUNS; ++j)
+    {
+        int lim = LimitU(d, j) + 1;
+        if (lim < 0) lim = 0; if (lim > 3) lim = 3;
+        int pik = PickU(d, j);
+        if (pik < 0) pik = 0; if (pik > 2) pik = 2;
+        limHi |= (lim << ((j - 14) * 2));
+        pikHi |= (pik << ((j - 14) * 2));
+    }
+    int cur = EquippedId(p);
+    if (cur < -1 || cur >= GUNS) cur = -1;
+    int meta = (cur + 1) | (d.autoU ? 64 : 0) | (d.activeUntil > g_Engine.time ? 128 : 0) | (d.freeU ? 256 : 0);
+    kv.SetKeyvalue("$i_wm_lim_lo",   limLo);
+    kv.SetKeyvalue("$i_wm_lim_hi",   limHi);
+    kv.SetKeyvalue("$i_wm_pik_lo",   pikLo);
+    kv.SetKeyvalue("$i_wm_pik_hi",   pikHi);
+    kv.SetKeyvalue("$i_wm_ult_meta", meta);
+}
+
+void PushIn4UltAck(CBasePlayer@ p, Profile@ d, int code, int gunIdx, int slot)
+{
+    if (p is null || d is null) return;
+    CustomKeyvalues@ kv = p.GetCustomKeyvalues();
+    if (kv is null) return;
+    d.in4UltAckSeq = (d.in4UltAckSeq % 255) + 1;
+    int g = (gunIdx < 0) ? 0 : ((gunIdx > 63) ? 63 : gunIdx);
+    int s = (slot < 0) ? 0 : ((slot > 3) ? 3 : slot);
+    int c = (code < 0) ? 0 : ((code > 255) ? 255 : code);
+    int packed = (d.in4UltAckSeq & 0xFF) | (c << 8) | (g << 16) | (s << 22);
+    kv.SetKeyvalue("$i_wm_ult_ack", packed);
+}
+
+void In4UltPollAll()
+{
+    for (int i = 1; i <= g_Engine.maxClients; ++i)
+    {
+        CBasePlayer@ p = g_PlayerFuncs.FindPlayerByIndex(i);
+        if (!IsIn4UltActive(p)) continue;
+        Profile@ d = PlayerData(p);
+        if (d is null) continue;
+
+        if (d.in4UltNextSync > g_Engine.time + 2.0f) d.in4UltNextSync = 0.0f;
+        if (g_Engine.time >= d.in4UltNextSync)
+        {
+            d.in4UltNextSync = g_Engine.time + 0.35f;
+            SyncIn4UltSnapshot(p, d);
+        }
+
+        CustomKeyvalues@ kv = p.GetCustomKeyvalues();
+        if (kv is null || !kv.HasKeyvalue("$i_in4_ult_seq") || !kv.HasKeyvalue("$i_in4_ult_req"))
+            continue;
+        int seq = kv.GetKeyvalue("$i_in4_ult_seq").GetInteger();
+        if (seq <= 0 || seq == d.in4UltReqSeq) continue;
+        d.in4UltReqSeq = seq;
+
+        int req = kv.GetKeyvalue("$i_in4_ult_req").GetInteger();
+        kv.SetKeyvalue("$i_in4_ult_req", 0);
+        int gunIdx = req & 0x3F;
+        int slot   = (req >> 8) & 0xF;
+
+        if (slot == 9)
+        {
+            if (d.activeUntil > g_Engine.time)
+            {
+                Tell(p, "技能结束后可以切换自动装备");
+                PushIn4UltAck(p, d, 2, 0, 0);
+            }
+            else
+            {
+                d.autoU = !d.autoU;
+                d.dirtyU = true;
+                d.refresh = 0;
+                Tell(p, d.autoU ? "自动装备开启" : "自动装备关闭");
+                SyncIn4UltSnapshot(p, d);
+                PushIn4UltAck(p, d, d.autoU ? 4 : 5, 0, 0);
+            }
+        }
+        else if (gunIdx >= 0 && gunIdx < GUNS && slot >= 0 && slot <= 2)
+        {
+            if (slot > LimitU(d, gunIdx))
+            {
+                Tell(p, "需要满级 / 三觉 / 五觉");
+                PushIn4UltAck(p, d, 1, gunIdx, slot);
+            }
+            else if (d.activeUntil > g_Engine.time)
+            {
+                Tell(p, "技能结束后可以换招");
+                PushIn4UltAck(p, d, 2, gunIdx, slot);
+            }
+            else
+            {
+                ChooseU(p, d, gunIdx, slot);
+                SyncIn4UltSnapshot(p, d);
+                PushIn4UltAck(p, d, 0, gunIdx, slot);
+            }
+        }
+        else
+        {
+            PushIn4UltAck(p, d, 3, 0, 0);
+        }
+    }
+}
+
 void UltChat(CBasePlayer@ p,const CCommand@ cmd)
 {
     if(p is null || !p.IsConnected()) return;
@@ -5167,6 +5300,23 @@ void UltChat(CBasePlayer@ p,const CCommand@ cmd)
     if(d is null) return;
     int j=EquippedId(p),id=p.entindex();
     string key=cmd[0]=="!fx"?"fx":(cmd.ArgC()>1?cmd[1]:"");
+    if(cmd[0]=="!ult" && (key=="fallback" || key=="menu" || key=="classic"))
+    {
+        int seq=++awSeq[id];
+        g_Scheduler.SetTimeout("UltMenu",0.06f,EHandle(p),seq,-1,j);
+        return;
+    }
+    if(cmd[0]=="!ult" && key=="" && IsIn4UltActive(p))
+    {
+        SyncIn4UltSnapshot(p,d);
+        CustomKeyvalues@ kv=p.GetCustomKeyvalues();
+        if(kv !is null)
+        {
+            d.in4UltOpenSeq=(d.in4UltOpenSeq>=999999999)?1:(d.in4UltOpenSeq+1);
+            kv.SetKeyvalue("$i_wm_open_seq",d.in4UltOpenSeq);
+        }
+        return;
+    }
     if(key=="" || key=="fx" || key=="info")
     {
         int seq=++awSeq[id];

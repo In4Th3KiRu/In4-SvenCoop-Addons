@@ -48,6 +48,11 @@ class Wallet
     float  maxArmor = 100.0f;
     int    pxpRev = 0;
     float  nextBountySync = 0.0f;
+    // In4Bridge v1 图形化商店状态同步（纯 $i_* 整型 IPC）
+    int    in4ReqSeq = 0;
+    int    in4AckSeq = 0;
+    int    in4OpenSeq = 0;
+    float  nextIn4Sync = 0.0f;
 }
 
 array<ShopItem@> g_items;
@@ -61,6 +66,7 @@ CTextMenu@ g_menuHeavy  = null;
 CTextMenu@ g_menuGear   = null;
 CScheduledFunction@ g_saveTimer  = null;
 CScheduledFunction@ g_bonusTimer = null;
+CScheduledFunction@ g_in4Timer   = null;
 
 void PluginInit()
 {
@@ -91,6 +97,10 @@ void Cleanup()
     if (g_bonusTimer !is null && !g_bonusTimer.HasBeenRemoved())
         g_Scheduler.RemoveTimer(g_bonusTimer);
     @g_bonusTimer = null;
+
+    if (g_in4Timer !is null && !g_in4Timer.HasBeenRemoved())
+        g_Scheduler.RemoveTimer(g_in4Timer);
+    @g_in4Timer = null;
 
     SaveAll();
     for (uint i = 1; i < g_wallets.length(); ++i)
@@ -127,8 +137,9 @@ void MapInit()
     g_SoundSystem.PrecacheSound("buttons/button10.wav");
 
     BuildMenus();
-    @g_saveTimer  = g_Scheduler.SetInterval("SaveAll",         SAVE_INTERVAL, g_Scheduler.REPEAT_INFINITE_TIMES);
-    @g_bonusTimer = g_Scheduler.SetInterval("PollPendingGold", 1.0f,          g_Scheduler.REPEAT_INFINITE_TIMES);
+    @g_saveTimer  = g_Scheduler.SetInterval("SaveAll",           SAVE_INTERVAL, g_Scheduler.REPEAT_INFINITE_TIMES);
+    @g_bonusTimer = g_Scheduler.SetInterval("PollPendingGold",   1.0f,          g_Scheduler.REPEAT_INFINITE_TIMES);
+    @g_in4Timer   = g_Scheduler.SetInterval("PollIn4BuyRequests",0.1f,          g_Scheduler.REPEAT_INFINITE_TIMES);
 }
 
 void InitShopItems()
@@ -460,6 +471,120 @@ void ShowMoneyHUD(CBasePlayer@ p, Wallet@ w, bool forceCreate = false)
     {
         g_PlayerFuncs.HudUpdateNum(p, MONEY_HUD_CH, float(w.money));
     }
+    SyncIn4BuySnapshot(p, w);
+}
+
+// ==================== In4Bridge v1 纯整型 IPC（无 $s_*，保留 CTextMenu 双轨回退） ====================
+
+bool IsIn4Active(CBasePlayer@ p)
+{
+    if (p is null || !p.IsConnected() || (p.pev.flags & FL_FAKECLIENT) != 0)
+        return false;
+    CustomKeyvalues@ kv = p.GetCustomKeyvalues();
+    if (kv is null || !kv.HasKeyvalue("$i_in4_active"))
+        return false;
+    return kv.GetKeyvalue("$i_in4_active").GetInteger() != 0;
+}
+
+int ItemIndexById(const string& in id)
+{
+    if (id.IsEmpty()) return 0;
+    for (uint i = 0; i < g_items.length(); ++i)
+    {
+        if (g_items[i].id == id)
+            return int(i + 1);
+    }
+    return 0;
+}
+
+int EffectiveMaxArmor(CBasePlayer@ p, Wallet@ w)
+{
+    float targetAp = (w !is null && w.maxArmor > 100.0f) ? w.maxArmor : 100.0f;
+    if (p !is null)
+    {
+        CustomKeyvalues@ pkv = p.GetCustomKeyvalues();
+        if (pkv !is null && pkv.HasKeyvalue("$f_pxp_max_ap"))
+        {
+            float liveAp = pkv.GetKeyvalue("$f_pxp_max_ap").GetFloat();
+            if (liveAp > targetAp) targetAp = liveAp;
+        }
+    }
+    return int(targetAp + 0.5f);
+}
+
+void SyncIn4BuySnapshot(CBasePlayer@ p, Wallet@ w)
+{
+    if (p is null || w is null) return;
+    CustomKeyvalues@ kv = p.GetCustomKeyvalues();
+    if (kv is null) return;
+    int lastIdx = ItemIndexById(w.lastBuyId);
+    int flags = (w.hasBounty ? 1 : 0) | (lastIdx > 0 ? 2 : 0);
+    kv.SetKeyvalue("$i_buy_money", w.money);
+    kv.SetKeyvalue("$i_buy_flags", flags);
+    kv.SetKeyvalue("$i_buy_ap",    EffectiveMaxArmor(p, w));
+    kv.SetKeyvalue("$i_buy_last",  lastIdx);
+}
+
+void PushIn4BuyAck(CBasePlayer@ p, Wallet@ w, int code, int itemIdx)
+{
+    if (p is null || w is null) return;
+    CustomKeyvalues@ kv = p.GetCustomKeyvalues();
+    if (kv is null) return;
+    w.in4AckSeq = (w.in4AckSeq % 255) + 1;
+    int safeCode = (code < 0) ? 0 : ((code > 255) ? 255 : code);
+    int safeIdx  = (itemIdx < 0) ? 0 : ((itemIdx > 255) ? 255 : itemIdx);
+    int packed = (w.in4AckSeq & 0xFF) | (safeCode << 8) | (safeIdx << 16);
+    kv.SetKeyvalue("$i_buy_ack", packed);
+}
+
+void PollIn4BuyRequests()
+{
+    for (int i = 1; i <= g_Engine.maxClients; ++i)
+    {
+        CBasePlayer@ p = g_PlayerFuncs.FindPlayerByIndex(i);
+        if (!IsIn4Active(p)) continue;
+        Wallet@ w = GetWallet(p);
+        if (w is null) continue;
+
+        if (g_Engine.time >= w.nextIn4Sync)
+        {
+            w.nextIn4Sync = g_Engine.time + 0.5f;
+            SyncBounty(w, false);
+            SyncIn4BuySnapshot(p, w);
+        }
+
+        CustomKeyvalues@ kv = p.GetCustomKeyvalues();
+        if (kv is null || !kv.HasKeyvalue("$i_in4_buy_seq") || !kv.HasKeyvalue("$i_in4_buy_req"))
+            continue;
+
+        int seq = kv.GetKeyvalue("$i_in4_buy_seq").GetInteger();
+        if (seq <= 0 || seq == w.in4ReqSeq) continue;
+        w.in4ReqSeq = seq;
+
+        int req = kv.GetKeyvalue("$i_in4_buy_req").GetInteger();
+        kv.SetKeyvalue("$i_in4_buy_req", 0);
+
+        if (req == 98)
+        {
+            if (w.lastBuyId.IsEmpty())
+                PushIn4BuyAck(p, w, 7, 98); // NO_LAST
+            else
+                ExecuteBuyInternal(p, w.lastBuyId, 98, true);
+        }
+        else if (req == 99)
+        {
+            kv.SetKeyvalue("$i_sfe_rtd_req", 1);
+            PushIn4BuyAck(p, w, 6, 99); // RTD_TRIGGERED
+        }
+        else if (req >= 1 && req <= int(g_items.length()))
+        {
+            ExecuteBuyInternal(p, g_items[req - 1].id, req, true);
+        }
+        else
+        {
+            PushIn4BuyAck(p, w, 4, req); // INVALID_ITEM
+        }
+    }
 }
 
 void InitPlayerHUDDelayed(EHandle hPlr)
@@ -687,10 +812,17 @@ void GiveShopItem(CBasePlayer@ p, Wallet@ w, ShopItem@ it)
 
 void ExecuteBuy(CBasePlayer@ p, const string& in itemId)
 {
+    ExecuteBuyInternal(p, itemId, 0, false);
+}
+
+void ExecuteBuyInternal(CBasePlayer@ p, const string& in itemId, int reqIdx, bool fromIn4)
+{
     if (p is null || !p.IsConnected()) return;
+    Wallet@ w = GetWallet(p);
     if (!p.IsAlive())
     {
         Tell(p, "死亡状态下无法购买装备，请复活后再买！");
+        if (fromIn4 && w !is null) PushIn4BuyAck(p, w, 2, reqIdx);
         return;
     }
 
@@ -698,16 +830,17 @@ void ExecuteBuy(CBasePlayer@ p, const string& in itemId)
     if (it is null)
     {
         Tell(p, "未找到商品 \"" + itemId + "\"，输入 !buy 打开商店菜单。");
+        if (fromIn4 && w !is null) PushIn4BuyAck(p, w, 4, reqIdx);
         return;
     }
 
-    Wallet@ w = GetWallet(p);
     if (w is null)
     {
         Tell(p, "尚未取得有效 SteamID，暂时无法消费。");
         return;
     }
 
+    int ackIdx = (reqIdx > 0) ? reqIdx : ItemIndexById(it.id);
     SyncBounty(w, true);
     int finalPrice = w.hasBounty ? ((it.price * 80) / 100) : it.price;
 
@@ -715,6 +848,8 @@ void ExecuteBuy(CBasePlayer@ p, const string& in itemId)
     {
         g_SoundSystem.EmitSoundDyn(p.edict(), CHAN_ITEM, "buttons/button10.wav", 0.75f, ATTN_NORM, 0, PITCH_NORM);
         Tell(p, "金币不足！购买 " + it.name + " 需要 $" + finalPrice + "，你当前仅有 $" + w.money + "。");
+        SyncIn4BuySnapshot(p, w);
+        if (fromIn4) PushIn4BuyAck(p, w, 1, ackIdx);
         return;
     }
 
@@ -725,6 +860,7 @@ void ExecuteBuy(CBasePlayer@ p, const string& in itemId)
 
     GiveShopItem(p, w, it);
     ShowMoneyHUD(p, w, false);
+    if (fromIn4) PushIn4BuyAck(p, w, 0, ackIdx);
     g_SoundSystem.EmitSoundDyn(p.edict(), CHAN_ITEM, "items/gunpickup2.wav", 0.80f, ATTN_NORM, 0, PITCH_NORM);
     string disc = w.hasBounty ? " [赏金8折]" : "";
     Tell(p, "已购买 " + it.name + disc + " (-$" + finalPrice + ")，剩余金币: $" + w.money);
@@ -828,9 +964,34 @@ HookReturnCode OnChat(SayParameters@ args)
     if (head == "!buy" || head == "/buy")
     {
         if (cmd.ArgC() == 1)
+        {
+            if (IsIn4Active(p))
+            {
+                Wallet@ w = GetWallet(p);
+                if (w !is null)
+                {
+                    SyncBounty(w, true);
+                    SyncIn4BuySnapshot(p, w);
+                    CustomKeyvalues@ kv = p.GetCustomKeyvalues();
+                    if (kv !is null)
+                    {
+                        w.in4OpenSeq = (w.in4OpenSeq >= 999999999) ? 1 : (w.in4OpenSeq + 1);
+                        kv.SetKeyvalue("$i_buy_open_seq", w.in4OpenSeq);
+                    }
+                    return HOOK_HANDLED;
+                }
+            }
             g_Scheduler.SetTimeout("OpenMenuDelayed", 0.05f, EHandle(p), 0);
+        }
         else
-            g_Scheduler.SetTimeout("DelayedBuy", 0.05f, EHandle(p), cmd[1]);
+        {
+            string arg1 = cmd[1];
+            arg1.ToLowercase();
+            if (arg1 == "fallback" || arg1 == "menu" || arg1 == "classic")
+                g_Scheduler.SetTimeout("OpenMenuDelayed", 0.05f, EHandle(p), 0);
+            else
+                g_Scheduler.SetTimeout("DelayedBuy", 0.05f, EHandle(p), cmd[1]);
+        }
         return HOOK_HANDLED;
     }
 
