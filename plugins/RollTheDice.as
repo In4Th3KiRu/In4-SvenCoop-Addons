@@ -11,6 +11,9 @@ const float  DEFAULT_CD    = 45.0f;  // 默认冷却 45 秒
 const float  FAST_SPEED    = 324.0f; // 与 FastMove 默认 20% 移速一致，效果结束后精准还原
 const float  ATTN_NEARBY   = 0.50f;  // 较大听距，保证附近队友清晰听到触发音效
 const float  ATTN_BIG      = 0.25f;  // 大奖/红包/爆炸/天雷更大听距
+const string BOT_RTD_REQ_FILE = "scripts/plugins/store/bot_rtd_req.txt";
+const string BOT_RTD_RES_FILE = "scripts/plugins/store/bot_rtd_res.txt";
+const int    BOT_RTD_CHECK_TICKS = 2; // 每 0.4s 轮询一次 QQ 机器人强制骰子请求
 
 // 20 个效果 ID
 const int RTD_NONE       = 0;
@@ -66,6 +69,9 @@ int   g_expSpr       = 0;
 float g_cooldown     = DEFAULT_CD;
 bool  g_rtdEnabled   = true;
 bool  g_internalHit  = false;
+int   g_botRtdTickCount = 0;
+string g_lastBotRtdId = "";
+string g_lastEffectDetail = "";
 
 void PluginInit()
 {
@@ -488,6 +494,13 @@ void RunBlackHolePulse(CBasePlayer@ p)
 
 void RTDTick()
 {
+    ++g_botRtdTickCount;
+    if (g_botRtdTickCount >= BOT_RTD_CHECK_TICKS)
+    {
+        g_botRtdTickCount = 0;
+        CheckBotRtdQueue();
+    }
+
     const float now = g_Engine.time;
     for (int i = 1; i <= g_Engine.maxClients; ++i)
     {
@@ -605,8 +618,135 @@ void SpawnSafeHeadcrabs(CBasePlayer@ p)
     }
 }
 
+string GetEffectName(int ev)
+{
+    switch (ev)
+    {
+        case RTD_GOD:       return "绝对无敌";
+        case RTD_GHOST:     return "幽灵隐身";
+        case RTD_THORNS:    return "高压反伤盾";
+        case RTD_MOON:      return "登月弹簧腿";
+        case RTD_INFCLIP:   return "无限弹匣";
+        case RTD_BLACKHOLE: return "准星黑洞";
+        case RTD_VAMP:      return "狂暴嗜血";
+        case RTD_GOLD:      return "天降横财";
+        case RTD_XP:        return "顿悟时刻";
+        case RTD_FULLKIT:   return "满状态补给";
+        case RTD_REDPACKET: return "欧皇发红包";
+        case RTD_HEADCRABS: return "猎头蟹大礼包";
+        case RTD_TIMEBOMB:  return "人体定时炸弹";
+        case RTD_DRUNK:     return "醉酒模式";
+        case RTD_FIREBUTT:  return "火烧屁股";
+        case RTD_FLASHBANG: return "吃自己闪光弹";
+        case RTD_HEAVY:     return "铅球绑腿";
+        case RTD_SWAP:      return "随机换位恶作剧";
+        case RTD_JACKPOT:   return "超级大满贯";
+        case RTD_THUNDER:   return "晴天霹雳";
+    }
+    return "未知效果";
+}
+
+string CleanBotField(const string& in s)
+{
+    string outStr = s;
+    outStr.Replace("\r", "");
+    outStr.Replace("\n", "");
+    outStr.Replace("|", "/");
+    return outStr;
+}
+
+void WriteBotRtdResult(const string& in reqId, const string& in status, int ev, const string& in effectName, const string& in playerName, const string& in detail)
+{
+    File@ wf = g_FileSystem.OpenFile(BOT_RTD_RES_FILE, OpenFile::WRITE);
+    if (wf is null || !wf.IsOpen()) return;
+    wf.Write("RES|" + CleanBotField(reqId) + "|" + CleanBotField(status) + "|" + ev + "|"
+        + CleanBotField(effectName) + "|" + CleanBotField(playerName) + "|" + CleanBotField(detail) + "\n");
+    wf.Close();
+}
+
+CBasePlayer@ FindPlayerBySteamId(const string& in targetSteamId)
+{
+    for (int i = 1; i <= g_Engine.maxClients; ++i)
+    {
+        CBasePlayer@ p = g_PlayerFuncs.FindPlayerByIndex(i);
+        if (p is null || !p.IsConnected()) continue;
+        if (g_EngineFuncs.GetPlayerAuthId(p.edict()) == targetSteamId)
+            return p;
+    }
+    return null;
+}
+
+void CheckBotRtdQueue()
+{
+    File@ f = g_FileSystem.OpenFile(BOT_RTD_REQ_FILE, OpenFile::READ);
+    if (f is null || !f.IsOpen()) return;
+
+    array<string> lines;
+    while (!f.EOFReached())
+    {
+        string line;
+        f.ReadLine(line);
+        line.Trim();
+        if (!line.IsEmpty())
+            lines.insertLast(line);
+    }
+    f.Close();
+
+    if (lines.length() == 0) return;
+
+    // 立即清空队列文件，防止重入或崩溃后重复触发
+    File@ cf = g_FileSystem.OpenFile(BOT_RTD_REQ_FILE, OpenFile::WRITE);
+    if (cf !is null && cf.IsOpen())
+        cf.Close();
+
+    for (uint i = 0; i < lines.length(); ++i)
+    {
+        array<string>@ parts = lines[i].Split("|");
+        if (parts.length() < 3 || parts[0] != "REQ") continue;
+        string reqId = parts[1];
+        string steamId = parts[2];
+        if (reqId.IsEmpty() || steamId.IsEmpty() || reqId == g_lastBotRtdId) continue;
+        g_lastBotRtdId = reqId;
+
+        if (!g_rtdEnabled)
+        {
+            WriteBotRtdResult(reqId, "disabled", 0, "", "", "");
+            continue;
+        }
+
+        CBasePlayer@ target = FindPlayerBySteamId(steamId);
+        if (target is null || !target.IsConnected())
+        {
+            WriteBotRtdResult(reqId, "offline", 0, "", "", "");
+            continue;
+        }
+
+        string pName = string(target.pev.netname);
+        if (!target.IsAlive())
+        {
+            WriteBotRtdResult(reqId, "dead", 0, "", pName, "");
+            continue;
+        }
+
+        RTDState@ st = GetState(target);
+        if (st is null)
+        {
+            WriteBotRtdResult(reqId, "offline", 0, "", pName, "");
+            continue;
+        }
+
+        // QQ群投票强制触发：无视个人冷却，不修改其原冷却计时，先清除旧效果
+        ClearEffect(target, true);
+        int rolled = PickWeightedEffect();
+        Broadcast("[QQ群投票] " + pName + " 被群友强制掷了一次幸运骰子！");
+        ExecuteEffect(target, st, rolled);
+        WriteBotRtdResult(reqId, "ok", rolled, GetEffectName(rolled), pName, g_lastEffectDetail);
+    }
+}
+
 void ExecuteEffect(CBasePlayer@ p, RTDState@ st, int ev)
 {
+    g_lastEffectDetail = "";
     const float now = g_Engine.time;
     const string name = string(p.pev.netname);
 
@@ -672,6 +812,7 @@ void ExecuteEffect(CBasePlayer@ p, RTDState@ st, int ev)
     {
         int gold = Math.RandomLong(10, 50) * 100;
         AddPlayerBonus(p, "$i_sfe_gold", gold);
+        g_lastEffectDetail = "+$" + gold + " 金币";
         PlayNearbySFX(p, "caramel.wav");
         DrawRing(p.pev.origin, 255, 215, 50, 100.0f);
         Broadcast(name + " 摇出了【8. 天降横财】！瞬间进账 +$" + gold + " 金币！");
@@ -680,6 +821,7 @@ void ExecuteEffect(CBasePlayer@ p, RTDState@ st, int ev)
     {
         int xp = Math.RandomLong(15, 40) * 100;
         AddPlayerBonus(p, "$i_sfe_xp", xp);
+        g_lastEffectDetail = "+" + xp + " 经验值";
         PlayNearbySFX(p, "yuanshen.wav");
         DrawRing(p.pev.origin, 110, 230, 255, 100.0f);
         Broadcast(name + " 摇出了【9. 顿悟时刻】！瞬间暴涨 +" + xp + " 经验值！");
@@ -711,6 +853,7 @@ void ExecuteEffect(CBasePlayer@ p, RTDState@ st, int ev)
             ++count;
         }
         PlayNearbySFX(p, "van.wav", ATTN_BIG);
+        g_lastEffectDetail = "全服 " + count + " 人各得 +$1000";
         Broadcast(name + " 摇出了【11. 欧皇发红包】！全服 " + count + " 位玩家每人喜提 +$1000 金币并回满血！");
     }
     else if (ev == RTD_HEADCRABS)
@@ -779,6 +922,7 @@ void ExecuteEffect(CBasePlayer@ p, RTDState@ st, int ev)
             DrawRing(posT, 120, 255, 220, 90.0f);
             PlayNearbySFX(p, "spawn_tfc.wav");
             PlayNearbySFX(t, "spawn_tfc.wav");
+            g_lastEffectDetail = "与 " + string(t.pev.netname) + " 互换位置";
             Broadcast(name + " 摇出了【18. 随机换位恶作剧】！瞬间和队友 " + string(t.pev.netname) + " 互换了位置！");
         }
         else
@@ -786,6 +930,7 @@ void ExecuteEffect(CBasePlayer@ p, RTDState@ st, int ev)
             p.pev.velocity.z = 520.0f;
             PlayNearbySFX(p, "spawn_tfc.wav");
             DrawRing(p.pev.origin, 120, 255, 220, 90.0f);
+            g_lastEffectDetail = "无其他队友，原地起飞";
             Broadcast(name + " 摇出了【18. 随机换位恶作剧】！场上没其他队友，直接原地起飞！");
         }
     }

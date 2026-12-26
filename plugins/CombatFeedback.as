@@ -564,14 +564,19 @@ void FxEndFight(CBasePlayer@ p,Profile@ d,bool show)
             +"\n爆头"+a.heads+" 精英及以上"+a.elite+" 神话"+a.myth+" XP+"+a.xp+" 觉醒+"+a.ax+" 回复"+a.hp+"/"+a.ap;
         if(show && !fxQuiet && a.count>=20 && FxOn(d,FX_CARD) && d.feed)
         {
-            string s="结算 "+title+grade+" "+a.count+"杀 伤害"+FxShort(a.damage)+"  !record";
-            if(SdivEmit::IsActive(p)) {if(FxPermit(d,3,true,144)) SdivEmit::SendAction(p,"bonus",s);}
+            if(SdivEmit::IsActive(p))
+            {
+                string s="结算 "+title+grade+" "+a.count+"杀 伤害"+FxShort(a.damage)+"  !record";
+                if(FxPermit(d,3,true,144)) SdivEmit::SendAction(p,"bonus",s);
+            }
             else
             {
+                string titleEn=a.gun<0?"All":tags[a.gun];
+                string sEn="Summary "+titleEn+grade+" "+a.count+"K DMG "+FxShort(a.damage)+"  !record";
                 HUDTextParams h;
                 h.channel=FEED_CHANNEL; h.x=-1.0f; h.y=0.70f; h.effect=0;
                 h.r1=255;h.g1=220;h.b1=90;h.holdTime=2.5f;h.fadeoutTime=0.15f;
-                g_PlayerFuncs.HudMessage(p,h,s);
+                g_PlayerFuncs.HudMessage(p,h,sEn);
             }
         }
     }

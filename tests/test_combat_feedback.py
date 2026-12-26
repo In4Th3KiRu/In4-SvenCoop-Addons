@@ -65,8 +65,9 @@ class FeedbackContracts(unittest.TestCase):
             self.assertIn('"' + key + '"', consumer)
         self.assertIn("!feedback && now >= dp.sdivNextDmgAt", XP)
         self.assertIn("SdivEmit::FxTitle(", XP)
-        self.assertIn("SdivEmit::FxTitle(", WM)
+        self.assertIn("SdivEmit::FxTier(", WM)
         self.assertEqual(len(values(source("SdivEmit"), "fxTitles")), 14)
+        self.assertEqual(len(values(WM, "FX_TITLES_EN")), 14)
 
     def test_menu_size_and_lifecycle(self):
         ids = values(FX, "fxPages")

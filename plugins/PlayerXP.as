@@ -1409,6 +1409,130 @@ string MobDisplayName(const string& in cls, int eliteRank)
     return n;
 }
 
+string WeaponShortNameEn(const string& in cls)
+{
+    if (cls == "weapon_crowbar") return "Crowbar";
+    if (cls == "weapon_pipewrench") return "Wrench";
+    if (cls == "weapon_9mmhandgun" || cls == "weapon_glock") return "Glock";
+    if (cls == "weapon_357") return "357";
+    if (cls == "weapon_eagle") return "Eagle";
+    if (cls == "weapon_9mmAR" || cls == "weapon_9mmar" || cls == "weapon_mp5") return "MP5";
+    if (cls == "weapon_uzi") return "UZI";
+    if (cls == "weapon_uziakimbo") return "DualUZI";
+    if (cls == "weapon_m16") return "M16";
+    if (cls == "weapon_shotgun") return "Shotgun";
+    if (cls == "weapon_m249") return "M249";
+    if (cls == "weapon_minigun") return "Minigun";
+    if (cls == "weapon_sniperrifle") return "Sniper";
+    if (cls == "weapon_crossbow") return "Crossbow";
+    if (cls == "weapon_rpg") return "RPG";
+    if (cls == "weapon_gauss") return "Gauss";
+    if (cls == "weapon_egon") return "Egon";
+    if (cls == "weapon_shockrifle") return "Shock";
+    if (cls == "weapon_hornetgun") return "Hornet";
+    if (cls == "weapon_sporelauncher") return "Spore";
+    if (cls == "weapon_handgrenade") return "Grenade";
+    if (cls == "weapon_satchel") return "Satchel";
+    if (cls == "weapon_tripmine") return "Tripmine";
+    if (cls == "weapon_snark") return "Snark";
+    if (cls == "weapon_displacer") return "Displacer";
+    if (cls == "weapon_grapple") return "Grapple";
+    return "";
+}
+
+string MobDisplayNameEn(const string& in cls, int eliteRank)
+{
+    string n = "";
+    if (cls == "monster_zombie") n = "Zombie";
+    else if (cls == "monster_zombie_barney") n = "BarneyZombie";
+    else if (cls == "monster_zombie_soldier") n = "SoldierZombie";
+    else if (cls == "monster_headcrab") n = "Headcrab";
+    else if (cls == "monster_babycrab") n = "Babycrab";
+    else if (cls == "monster_houndeye") n = "Houndeye";
+    else if (cls == "monster_alien_slave") n = "Vortigaunt";
+    else if (cls == "monster_human_grunt" || cls == "monster_human_grunt_ally") n = "Grunt";
+    else if (cls == "monster_hwgrunt") n = "HWGrunt";
+    else if (cls == "monster_human_assassin") n = "Assassin";
+    else if (cls == "monster_male_assassin") n = "MaleAssassin";
+    else if (cls == "monster_alien_grunt") n = "AlienGrunt";
+    else if (cls == "monster_alien_controller") n = "Controller";
+    else if (cls == "monster_shocktrooper") n = "ShockTrooper";
+    else if (cls == "monster_pitdrone") n = "PitDrone";
+    else if (cls == "monster_bullchicken") n = "Bullsquid";
+    else if (cls == "monster_gonome") n = "Gonome";
+    else if (cls == "monster_gargantua") n = "Gargantua";
+    else if (cls == "monster_babygarg") n = "BabyGarg";
+    else if (cls == "monster_barnacle") n = "Barnacle";
+    else if (cls == "monster_ichthyosaur") n = "Ichthyosaur";
+    else if (cls == "monster_apache") n = "Apache";
+    else if (cls == "monster_osprey") n = "Osprey";
+    else if (cls == "monster_turret" || cls == "monster_miniturret" || cls == "monster_sentry") n = "Turret";
+    else if (cls == "monster_bigmomma") n = "Gonarch";
+    else if (cls == "monster_nihilanth") n = "Nihilanth";
+    else if (cls == "monster_tentacle") n = "Tentacle";
+    else if (cls == "monster_voltigore") n = "Voltigore";
+    else if (cls == "monster_babyvoltigore") n = "BabyVoltigore";
+    else if (cls == "monster_kingpin") n = "Kingpin";
+    else if (cls == "monster_stukabat") n = "Stukabat";
+    else if (cls == "monster_pitworm" || cls == "monster_pitworm_up") n = "PitWorm";
+    else if (cls == "monster_geneworm") n = "GeneWorm";
+    else if (cls == "monster_robogrunt") n = "RoboGrunt";
+    else if (cls == "monster_bodyguard") n = "Bodyguard";
+    else if (cls.Length() > 8 && cls.SubString(0, 8) == "monster_") n = cls.SubString(8);
+    else n = cls;
+
+    if (eliteRank == 6) return "[WORLD] " + n;
+    if (eliteRank == 5) return "[MYTHIC] " + n;
+    if (eliteRank == 4) return "[LEGEND] " + n;
+    if (eliteRank == 3) return "[EPIC] " + n;
+    if (eliteRank == 2) return "[RARE] " + n;
+    if (eliteRank == 1) return "[ELITE] " + n;
+    return n;
+}
+
+string KillMethodEn(HitRecord@ r, CBasePlayer@ p, int wmSkill, bool isHeadshot, bool isMelee)
+{
+    string inf = (r !is null) ? r.inflictorCls : "";
+    string wep = (r !is null) ? r.weaponCls : "";
+    int bits = (r !is null) ? r.dmgBits : 0;
+    if (wep.IsEmpty() && p !is null)
+    {
+        CBaseEntity@ gun = p.m_hActiveItem.GetEntity();
+        if (gun !is null) wep = gun.GetClassname();
+    }
+    if (inf == "rpg_rocket") return "RPG";
+    if (inf == "crossbow_bolt") return isHeadshot ? "HS Crossbow" : "Crossbow";
+    if (inf == "grenade" || inf == "monster_satchel" || inf == "monster_tripmine")
+        return (inf == "grenade" && wep == "weapon_m16") ? "M16 GL" : "Blast";
+    if (inf == "displacer_portal" || inf == "displacer_ball") return "Displacer";
+    if (inf == "grapple_tip") return "Grapple";
+    if (inf == "spore" || inf == "sporegrenade") return "Spore";
+    if (inf == "shock_beam") return "Shock";
+    if (inf == "hornet") return "Hornet";
+    if (inf == "monster_snark" || inf == "wm_snark") return "Snark";
+    if (WeaponSkillID(inf) >= 0) wep = inf;
+    string wName = WeaponShortNameEn(wep);
+    if (wep == "weapon_crossbow" && (bits & DMG_BLAST) != 0) return "Crossbow Blast";
+    if (isMelee) return wName.IsEmpty() ? "Melee" : ("Melee " + wName);
+    if (isHeadshot) return wName.IsEmpty() ? "HS" : ("HS " + wName);
+    if ((bits & DMG_BLAST) != 0) return wName.IsEmpty() ? "Blast" : (wName + " Blast");
+    if ((bits & DMG_ENERGYBEAM) != 0) return wName.IsEmpty() ? "Energy" : wName;
+    if ((bits & (DMG_BURN | DMG_SLOWBURN)) != 0) return "Burn";
+    if (wmSkill == 3 && wep == "weapon_m16") return "M16 GL";
+    return wName.IsEmpty() ? "Kill" : wName;
+}
+
+string AsciiOnlyXP(const string& in s)
+{
+    string o = "";
+    for (uint i = 0; i < s.Length(); ++i)
+    {
+        uint8 c = s[i];
+        if (c >= 32 && c <= 126) o += s.SubString(i, 1);
+    }
+    return o;
+}
+
 // 优先读取 LightFarm 写入的真实品质 $i_lf_rank (1~6)，缺失时回退识别发光色:
 // 1绿精英 / 2蓝稀有 / 3紫史诗 / 4橙传说 / 5粉神话 / 6红世界BOSS
 int LightFarmEliteRank(CBaseEntity@ m)
@@ -1879,11 +2003,16 @@ HookReturnCode OnMonsterKilled(CBaseMonster@ m, CBaseEntity@ attacker, int gib)
         if (bonusScore > 0.0f) AddScoreWithFunnel(p, d, bonusScore);
     }
 
-    // 记录最近 6 条击杀明细（怪物名 + 击杀方式 + 经验值）
+    // 记录最近 6 条击杀明细（纯 ASCII 供原版 HudMessage 通道 1 渲染，避免无 MetaHook 问号）
     string mobName = MobDisplayName(m.GetClassname(), eliteRank);
-    string entry = mobName + " [" + method + "] +" + gained + " XP";
+    string mobNameEn = AsciiOnlyXP(MobDisplayNameEn(m.GetClassname(), eliteRank));
+    string methodEn = KillMethodEn(r, p, wmSkill, isHeadshot, isMelee);
+    if (sample >= 0 && method == "M16榴弹") methodEn = "M16 GL";
+    else if (sample >= 0 && method == "手雷击杀") methodEn = "Grenade";
+    else if (sample >= 0 && method == "专精击杀") methodEn = "Mastery";
+    string entry = mobNameEn + " [" + methodEn + "] +" + gained + " XP";
     if (d.chain >= 2)
-        entry += " (连杀×" + FormatMult(StreakMultiplier(d.chain)) + ")";
+        entry += " (x" + FormatMult(StreakMultiplier(d.chain)) + ")";
 
     d.recentKills.insertAt(0, entry);
     if (int(d.recentKills.length()) > MAX_RECENT_LOG)
@@ -1999,26 +2128,26 @@ void DrawPlayerHUD(CBasePlayer@ p, XPProfile@ d)
         bar += "]";
 
         string line1 = FormatLevelTag(d.prestige, d.level)
-            + "  (" + d.xp + "/" + need + " XP · " + pct + "%)";
+            + "  (" + d.xp + "/" + need + " XP | " + pct + "%)";
         if (d.level >= PRESTIGE_STEP + 1)
-            line1 += "  [可转生!xp]";
+            line1 += "  [Prestige !xp]";
         else if (d.coins > 0)
-            line1 += "  [转生币:" + d.coins + " !xp]";
+            line1 += "  [Coin:" + d.coins + " !xp]";
 
         string line2 = bar;
         if (d.pool > 0)
-            line2 += "  漏斗+" + d.pool;
+            line2 += "  Pool +" + d.pool;
         if (chain >= 2)
-            line2 += "  连杀" + chain + "(×" + FormatMult(StreakMultiplier(chain)) + ")";
+            line2 += "  Chain " + chain + " (x" + FormatMult(StreakMultiplier(chain)) + ")";
         else if (d.pool == 0 && d.prestige > 0)
-            line2 += "  转生经验 +" + (d.prestige * 15) + "%";
+            line2 += "  Pres XP +" + (d.prestige * 15) + "%";
 
         hudMsg = line1 + "\n" + line2;
     }
 
     if (showFreshLog)
     {
-        string logBlock = "近期击杀:";
+        string logBlock = "Recent Kills:";
         for (uint i = 0; i < d.recentKills.length(); ++i)
         {
             string entry = "\n" + d.recentKills[i];

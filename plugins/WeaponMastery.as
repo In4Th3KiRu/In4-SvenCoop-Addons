@@ -40,6 +40,12 @@ const array<string> NAMES = {
     "近战", "手枪", "冲锋枪", "M16", "霰弹枪",
     "机枪", "狙击枪", "弩", "火箭/传送", "能量武器", "虫群","抓钩","孢子","手雷","炸药","绊雷","医疗","火焰"
 };
+const array<string> NAMES_EN = {
+    "Melee", "Pistol", "SMG", "M16", "Shotgun",
+    "MG", "Sniper", "Crossbow", "RPG/Portal", "Energy", "Snark", "Grapple", "Spore", "Grenade", "Satchel", "Tripmine", "Medkit", "Flame"
+};
+const array<string> QUALITY_EN = { "Normal", "Elite", "Rare", "Epic", "Legend", "Mythic" };
+const array<string> FX_TITLES_EN = { "", "Warmup", "Killing Spree", "Unstoppable", "Massacre", "Rampage", "Dominating", "War Machine", "Godlike", "Juggernaut", "Reaper", "Black Mesa Doom", "Living Plague", "God of Mesa" };
 const array<string> DETAILS = {
     "撬棍/扳手 每杀血甲各5至50，黑山剑圣 / 雷神降临",
     "Glock 双枪会给你答案 · 沙鹰 手炮 · 左轮 幸运的卢克",
@@ -1010,6 +1016,144 @@ string MobName(const string& in name)
     return "敌怪";
 }
 
+string PerkEn(int k, int lv)
+{
+    const int t = Tier(lv);
+    if (k == 0) return "Heal+" + MeleeHeal(lv) + " Spd+" + lv + "%";
+    if (k == 7) return "Blast R=" + BoltRadius(lv);
+    if (k == 4) return "AP " + Pellets(lv) + " pellets";
+    if (k == 5) return "Bullet Storm";
+    if (k == 6) return "Pierce 30-60 300RPM";
+    if (k == 8) return "RPG+60/2K Portal x3";
+    if (k == 10) return "Pet E40% L30%";
+    if (k == 3) return "Auto + GL";
+    if (k == 1) return "Zero Spread HS+Mag";
+    if (k == 2) return "Aimbot CD-";
+    if (k == 11) return "Lifesteal + Pull";
+    if (k == 12) return "Poison Cloud";
+    if (k == 13) return "Air Strike";
+    if (k == 14) return "Mark Blast";
+    if (k == 15) return "Laser Array";
+    if (k == 16) return "Team Heal/Revive";
+    if (k == 17) return "Burn DoT";
+    return "LowHP<50% DMG+" + Scale(t, 25, 50, 100) + "%";
+}
+
+string MobNameEn(const string& in name)
+{
+    if (name == "monster_zombie") return "Zombie";
+    if (name == "monster_zombie_barney") return "BarneyZombie";
+    if (name == "monster_zombie_soldier") return "SoldierZombie";
+    if (name == "monster_headcrab") return "Headcrab";
+    if (name == "monster_houndeye") return "Houndeye";
+    if (name == "monster_alien_slave") return "Vortigaunt";
+    if (name == "monster_human_grunt") return "Grunt";
+    if (name == "monster_human_assassin") return "Assassin";
+    if (name == "monster_male_assassin") return "MaleAssassin";
+    if (name == "monster_alien_grunt") return "AlienGrunt";
+    if (name == "monster_shocktrooper") return "ShockTrooper";
+    if (name == "monster_pitdrone") return "PitDrone";
+    if (name == "monster_bullchicken") return "Bullsquid";
+    if (name == "monster_gonome") return "Gonome";
+    return "Enemy";
+}
+
+string AsciiOnlyWM(const string& in s)
+{
+    string o = "";
+    for (uint i = 0; i < s.Length(); ++i)
+    {
+        uint8 c = s[i];
+        if (c >= 32 && c <= 126) o += s.SubString(i, 1);
+    }
+    return o;
+}
+
+string NumbersToEn(const string& in s)
+{
+    string o = s;
+    o.Replace("实扣 ", "DMG ");
+    o.Replace("主目标 ", "Main ");
+    return AsciiOnlyWM(o);
+}
+
+string AbilityLineEn(Profile@ d, int k)
+{
+    const int power = Specific(d, k);
+    if (power == 0 || d.uid < 0 || d.lv[k] < MAX_LEVEL) return "";
+    string label = "ULT";
+    if (d.uid >= 0 && d.uid < int(tags.length()))
+    {
+        int slot = (LiveU(d, d.uid) ? d.tier : PickU(d, d.uid)) + 1;
+        label = tags[d.uid] + " U" + slot;
+    }
+    if (Running(d, k) != 0) return label + "  " + TimeLeft(d.activeUntil) + "s  K:" + d.fragU;
+    if (g_Engine.time < d.readyAt[ClockU(d.uid)])
+        return label + "  CD " + TimeLeft(d.readyAt[ClockU(d.uid)]) + "s";
+    if (d.activeUntil > g_Engine.time && d.form >= 0 && d.form != d.uid)
+        return "Other ULT " + TimeLeft(d.activeUntil) + "s";
+    string rHint = d.modeR == 2 ? "[2xR] " : (d.modeR == 3 ? "[HoldR] " : "[R] ");
+    return rHint + label + "  READY";
+}
+
+string FxHintEn(CBasePlayer@ p, Profile@ d, int j)
+{
+    if (j < 0 || !FxOn(d, FX_PASSIVE) || fxQuiet) return "";
+    float now = g_Engine.time;
+    int rank = Rank(d, j);
+    FxState@ x = d.visual;
+    bool live = LiveU(d, j);
+    if (live && d.activeUntil - now <= 3) return "Ending " + TimeLeft(d.activeUntil) + "s";
+    if (j == 0 && live && d.tier == 1) return "Draw " + (5 - d.roundsU) + "/5";
+    if (j == 0 && rank >= 2) return rank == 5 ? "Wave " + (live ? 9 : 5) : "Wave " + (d.shots[0] % 3) + "/3";
+    if (j == 1 && rank == 5) return (p.pev.button & IN_ATTACK2) != 0 ? "Heavy ON" : "RMB Heavy";
+    if (j == 2) return "Stack " + GlockStacks(d, now) + " +" + (FxStacks(d, now) * 3) + "% LS" + (live && d.tier == 1 ? 100 : (rank >= 2 ? 40 : 20)) + "%";
+    if (j == 3 && rank == 5) return "Boost " + (d.shots[j] % 5) + "/5";
+    if (j == 4 && live && d.tier == 0)
+    {
+        int next = d.roundsU + 1;
+        return "Left " + (7 - next) + " Next:" + (next == 6 ? "Exec" : (next == 5 ? "Pull" : (next == 3 ? "Blast" : (next == 1 ? "Pierce" : "Bounce"))));
+    }
+    if (j == 4 && rank >= 4) return "6th " + (d.shots[j] % 6) + "/6";
+    if ((j == 5 || (j == 7 && rank >= 4) || j == 17) && now - d.focusAt <= 1 && d.focus.IsValid())
+    {
+        float duration = High(0, d.focusAt - d.streakStart);
+        float bonus = j == 5 ? Low(rank >= 3 ? 5 : 3, duration * 2) : Low(j == 7 ? 3 : (rank >= 4 ? 10 : 5), duration);
+        return "Ramp " + int(100 + bonus * 100) + "%";
+    }
+    if (j == 6 && rank >= 2) return (p.pev.velocity.Length() > 40 ? "Moving " : "Still ") +
+        string(rank >= 3 && (p.pev.flags & FL_ONGROUND) == 0 ? "Air+" : "");
+    if (j == 8)
+    {
+        int n = rank >= 2 ? 2 : 3;
+        string s = "GL " + d.rifleKills + "/" + n + " R:" + d.explosiveKills + "/" + n;
+        if (live && (d.tier > 0 || rank == 5))
+        { int gate = d.tier == 0 ? 8 : 5; s += " Auto " + (d.shots[8] % gate) + "/" + gate; }
+        return s;
+    }
+    if (j == 9) return "AP " + (rank == 5 ? 24 : (rank >= 1 ? 16 : Pellets(d.lv[4]))) + "p" + (live && d.tier == 2 ? " x2" : "");
+    GunState@ st = slots[p.entindex()];
+    if (j == 10 && st !is null) return "Spin " + st.burst + "/80 ROF " + (100 + 5 * st.burst) + "%" + (rank == 5 && st.burst >= 80 ? " x3" : "");
+    if (j == 11) return live && d.tier == 0 ? "DR 80%" : (rank == 5 ? "DR 70%" : "Spinup");
+    if (j == 12) return x.pierce > 0 ? "Pierce " + x.pierce + " Dist " + x.range : "";
+    if (j == 13) return "R=" + int(BoltRadius(d.lv[7]) * ReachScale(d, j)) + " Splash " + x.splash;
+    if (j == 14 && rank == 5) return "Nuke " + (d.shots[j] % 5) + "/5";
+    if (j == 15 && rank == 5) return "Hole " + (d.shots[j] % 3) + "/3";
+    if (j == 16) return (p.pev.button & IN_ATTACK2) != 0 ? "Charging" : "Beam+ " + x.beam;
+    if (j == 18 && rank == 5) return "Volt " + (d.shots[j] % 10) + "/10";
+    if (j == 20) return x.petRank > 0 && x.petRank < int(QUALITY_EN.length()) ? "TopPet " + QUALITY_EN[x.petRank] : "Pet";
+    if (j == 21 && live && d.tier == 1) return "Devour " + int(Low(20, d.fragU)) + "/20";
+    if (j == 23) return "Nade " + (d.shots[j] % 3) + "/3";
+    if (j == 24 && live && d.tier == 0) return "Marks " + d.marks + "/15 " + (x.nextMark > now ? ("" + TimeLeft(x.nextMark) + "s") : "");
+    if (j == 25) return "Fields " + x.fields;
+    if (j == 27 && x.burn > 0) return "Burn " + x.burn;
+    if (j == 22 && x.clouds > 0) return "Cloud " + x.clouds;
+    if (j == 26) return "Heal " + x.care + " Rev " + x.revives;
+    if ((j == 19 || j == 22 || j == 27) && x.tag == j && now < x.tagUntil)
+        return (j == 19 ? "Chase " : (j == 22 ? "Infect " : "Burn ")) + x.tagCount;
+    return "";
+}
+
 void ClearBatch(Profile@ data)
 {
     data.batch = 0;
@@ -1044,62 +1188,59 @@ void DrawPanel(CBasePlayer@ p, Profile@ data, int k)
     h.fadeinTime = 0.0f;
     h.holdTime = 1.4f;
     h.fadeoutTime = 0.15f;
-    string line = "当前武器无专精  !wm all";
-    if (k >= 0)
+    const bool sdivOn = SdivEmit::IsActive(p);
+    if (sdivOn)
     {
-        const int lv = data.lv[k];
-        string xp = "已满级";
-        if (lv < MAX_LEVEL) xp = "" + data.progress[k] + "/" + Need(lv) + " 击杀";
-        line = NAMES[k] + " Lv." + lv + "  " + xp
-            + "\n基础伤害 " + BasePercent(k, lv) + "%  " + Perk(k, lv);
-        if(k==8) line+="  已攒"+data.rockets;
-    }
-    CBasePlayerWeapon@ equipped = cast<CBasePlayerWeapon@>(p.m_hActiveItem.GetEntity());
-    if (equipped !is null && k>=0)
-    {
-        AmmoLimit@ reserve = AmmoEntry(data,equipped.m_iPrimaryAmmoType);
-        if (reserve !is null)
+        string line = "当前武器无专精  !wm all";
+        if (k >= 0)
         {
-            line+="\n";
-            int cap=data.uid==7 && Rank(data,7)>=1?300:Capacity(equipped,k,data.lv[k]);
-            if(cap>0) line+="弹匣 "+Loaded(equipped)+"/"+cap+" ";
-            line+="备弹 "+Backpack(p,reserve)+"/"+reserve.limit;
+            const int lv = data.lv[k];
+            string xp = "已满级";
+            if (lv < MAX_LEVEL) xp = "" + data.progress[k] + "/" + Need(lv) + " 击杀";
+            line = NAMES[k] + " Lv." + lv + "  " + xp
+                + "\n基础伤害 " + BasePercent(k, lv) + "%  " + Perk(k, lv);
+            if(k==8) line+="  已攒"+data.rockets;
         }
-    }
-    string status = AbilityLine(data, k);
-    if (Running(data,k) == 2 && data.uid==9) line += "  爆炸弹";
-    if (k == 1 && data.feed && g_Engine.time - data.lastHead < 0.85f) line += "  爆头满弹";
-    if(k==10)
-    {
-        int own=0;
-        data.visual.petRank=0;
-        for(uint z=0;z<pets.length();++z) if(pets[z].owner.GetEntity() is p)
-        { ++own; if(pets[z].rank>data.visual.petRank && pets[z].rank<=5) data.visual.petRank=pets[z].rank; }
-        line+="\n召唤 "+own+"/10  全服 "+pets.length()+"/30";
-    }
-    if (!status.IsEmpty()) line += "\n" + status;
-    int j=EquippedId(p);
-    string hint=FxHint(p,data,j);
-    if(data.fx && !fxQuiet && data.visual.digitEnd>g_Engine.time && FxOn(data,FX_DIGITS) && !SdivEmit::IsActive(p))
-        hint+=(hint.IsEmpty()?"":"  ")+data.visual.numbers;
-    if(!hint.IsEmpty()) line+="\n"+hint;
-    if(data.fx && data.feed && !fxQuiet && !SdivEmit::IsActive(p) && LiveChain(data)==0 && data.visual.bannerEnd>g_Engine.time)
-        line+="\n"+SdivEmit::TruncateUtf8(data.visual.banner,75);
-    if(data.showAw && j>=0 && data.lv[groupOf[j]]==100)
-    {
-        int rank=Rank(data,j);
-        string aw=rank==5?crowns[j]+" +"+((data.ax[j]-10000)/1000):(""+data.ax[j]+"/"+gates[rank+1]);
-        line=tags[j]+" "+rank+"觉 "+aw+"\n"+line;
-        int phase=int(g_Engine.time*240)%1080;
-        if(rank==1){h.r1=65;h.g1=245;h.b1=120;}
-        if(rank==2){h.r1=80;h.g1=170;h.b1=255;}
-        if(rank==3 && data.fx && !FxOn(data,FX_STILL)){h.r1=210;h.g1=uint8(Rainbow(phase)/2);h.b1=255;}
-        if(rank==4 && data.fx && !FxOn(data,FX_STILL)){h.r1=255;h.g1=225;h.b1=uint8(Rainbow(phase));}
-        if(rank==5 && data.fx && !FxOn(data,FX_STILL)){h.r1=uint8(Rainbow(phase));h.g1=uint8(Rainbow((phase+720)%1080));h.b1=uint8(Rainbow((phase+360)%1080));}
-    }
-    if(line.Length()>440) line=SdivEmit::TruncateUtf8(line,440);
-    if (SdivEmit::IsActive(p))
-    {
+        CBasePlayerWeapon@ equipped = cast<CBasePlayerWeapon@>(p.m_hActiveItem.GetEntity());
+        if (equipped !is null && k>=0)
+        {
+            AmmoLimit@ reserve = AmmoEntry(data,equipped.m_iPrimaryAmmoType);
+            if (reserve !is null)
+            {
+                line+="\n";
+                int cap=data.uid==7 && Rank(data,7)>=1?300:Capacity(equipped,k,data.lv[k]);
+                if(cap>0) line+="弹匣 "+Loaded(equipped)+"/"+cap+" ";
+                line+="备弹 "+Backpack(p,reserve)+"/"+reserve.limit;
+            }
+        }
+        string status = AbilityLine(data, k);
+        if (Running(data,k) == 2 && data.uid==9) line += "  爆炸弹";
+        if (k == 1 && data.feed && g_Engine.time - data.lastHead < 0.85f) line += "  爆头满弹";
+        if(k==10)
+        {
+            int own=0;
+            data.visual.petRank=0;
+            for(uint z=0;z<pets.length();++z) if(pets[z].owner.GetEntity() is p)
+            { ++own; if(pets[z].rank>data.visual.petRank && pets[z].rank<=5) data.visual.petRank=pets[z].rank; }
+            line+="\n召唤 "+own+"/10  全服 "+pets.length()+"/30";
+        }
+        if (!status.IsEmpty()) line += "\n" + status;
+        int j=EquippedId(p);
+        string hint=FxHint(p,data,j);
+        if(!hint.IsEmpty()) line+="\n"+hint;
+        if(data.showAw && j>=0 && data.lv[groupOf[j]]==100)
+        {
+            int rank=Rank(data,j);
+            string aw=rank==5?crowns[j]+" +"+((data.ax[j]-10000)/1000):(""+data.ax[j]+"/"+gates[rank+1]);
+            line=tags[j]+" "+rank+"觉 "+aw+"\n"+line;
+            int phase=int(g_Engine.time*240)%1080;
+            if(rank==1){h.r1=65;h.g1=245;h.b1=120;}
+            if(rank==2){h.r1=80;h.g1=170;h.b1=255;}
+            if(rank==3 && data.fx && !FxOn(data,FX_STILL)){h.r1=210;h.g1=uint8(Rainbow(phase)/2);h.b1=255;}
+            if(rank==4 && data.fx && !FxOn(data,FX_STILL)){h.r1=255;h.g1=225;h.b1=uint8(Rainbow(phase));}
+            if(rank==5 && data.fx && !FxOn(data,FX_STILL)){h.r1=uint8(Rainbow(phase));h.g1=uint8(Rainbow((phase+720)%1080));h.b1=uint8(Rainbow((phase+360)%1080));}
+        }
+        if(line.Length()>440) line=SdivEmit::TruncateUtf8(line,440);
         if (!data.sdivWasActive)
         {
             g_PlayerFuncs.HudMessage(p, h, " ");
@@ -1119,6 +1260,59 @@ void DrawPanel(CBasePlayer@ p, Profile@ data, int k)
         SdivEmit::ClearPanel(p, "wm_panel");
         data.sdivWasActive = false;
     }
+    // 原版 HudMessage 通道 3：纯 ASCII 英文输出，避免未安装 MetaHookSv/CaptionMod 时显示问号
+    string line = "No Mastery  !wm all";
+    if (k >= 0)
+    {
+        const int lv = data.lv[k];
+        string xp = "MAX";
+        if (lv < MAX_LEVEL) xp = "" + data.progress[k] + "/" + Need(lv) + " kills";
+        line = NAMES_EN[k] + " Lv." + lv + "  " + xp
+            + "\nDMG " + BasePercent(k, lv) + "%  " + PerkEn(k, lv);
+        if (k == 8) line += "  Saved " + data.rockets;
+    }
+    CBasePlayerWeapon@ equipped = cast<CBasePlayerWeapon@>(p.m_hActiveItem.GetEntity());
+    if (equipped !is null && k >= 0)
+    {
+        AmmoLimit@ reserve = AmmoEntry(data, equipped.m_iPrimaryAmmoType);
+        if (reserve !is null)
+        {
+            line += "\n";
+            int cap = (data.uid == 7 && Rank(data, 7) >= 1) ? 300 : Capacity(equipped, k, data.lv[k]);
+            if (cap > 0) line += "Mag " + Loaded(equipped) + "/" + cap + " ";
+            line += "Ammo " + Backpack(p, reserve) + "/" + reserve.limit;
+        }
+    }
+    string status = AbilityLineEn(data, k);
+    if (Running(data, k) == 2 && data.uid == 9) line += "  Explosive";
+    if (k == 1 && data.feed && g_Engine.time - data.lastHead < 0.85f) line += "  HS Refill";
+    if (k == 10)
+    {
+        int own = 0;
+        data.visual.petRank = 0;
+        for (uint z = 0; z < pets.length(); ++z) if (pets[z].owner.GetEntity() is p)
+        { ++own; if (pets[z].rank > data.visual.petRank && pets[z].rank <= 5) data.visual.petRank = pets[z].rank; }
+        line += "\nPets " + own + "/10  Srv " + pets.length() + "/30";
+    }
+    if (!status.IsEmpty()) line += "\n" + status;
+    int j = EquippedId(p);
+    string hint = FxHintEn(p, data, j);
+    if (data.fx && !fxQuiet && data.visual.digitEnd > g_Engine.time && FxOn(data, FX_DIGITS))
+        hint += (hint.IsEmpty() ? "" : "  ") + NumbersToEn(data.visual.numbers);
+    if (!hint.IsEmpty()) line += "\n" + hint;
+    if (data.showAw && j >= 0 && data.lv[groupOf[j]] == 100)
+    {
+        int rank = Rank(data, j);
+        string aw = rank == 5 ? ("MAX +" + ((data.ax[j] - 10000) / 1000)) : ("" + data.ax[j] + "/" + gates[rank + 1]);
+        line = tags[j] + " AW" + rank + " " + aw + "\n" + line;
+        int phase = int(g_Engine.time * 240) % 1080;
+        if (rank == 1) { h.r1 = 65; h.g1 = 245; h.b1 = 120; }
+        if (rank == 2) { h.r1 = 80; h.g1 = 170; h.b1 = 255; }
+        if (rank == 3 && data.fx && !FxOn(data, FX_STILL)) { h.r1 = 210; h.g1 = uint8(Rainbow(phase) / 2); h.b1 = 255; }
+        if (rank == 4 && data.fx && !FxOn(data, FX_STILL)) { h.r1 = 255; h.g1 = 225; h.b1 = uint8(Rainbow(phase)); }
+        if (rank == 5 && data.fx && !FxOn(data, FX_STILL)) { h.r1 = uint8(Rainbow(phase)); h.g1 = uint8(Rainbow((phase + 720) % 1080)); h.b1 = uint8(Rainbow((phase + 360) % 1080)); }
+    }
+    if (line.Length() > 440) line = line.SubString(0, 440);
     g_PlayerFuncs.HudMessage(p, h, line);
 }
 
@@ -1156,36 +1350,60 @@ void DrawFeed(CBasePlayer@ p, Profile@ data)
     if (left <= 3 && data.chain < 10) { h.r1 = 255; h.g1 = 100; h.b1 = 70; }
     string bar = "";
     for (int i = 0; i < 10; ++i) bar += i < left ? "|" : ".";
-    string msg = "" + data.chain + " 连杀  [" + bar + "] " + left + " 秒";
-    FxState@ x=data.visual;
-    if(left<=3) msg+="  即将中断";
-    else if(FxOn(data,FX_STREAK)) msg+="  "+SdivEmit::FxTitle(data.chain);
-    if(!fxQuiet && FxOn(data,FX_SCORE)) msg+="  "+FxGrade(x.fight);
+    string msg = "" + data.chain + " Chain  [" + bar + "] " + left + "s";
+    FxState@ x = data.visual;
+    if (left <= 3) msg += "  EXPIRING";
+    else if (FxOn(data, FX_STREAK))
+    {
+        string tEn = FX_TITLES_EN[SdivEmit::FxTier(data.chain)];
+        if (!tEn.IsEmpty()) msg += "  " + tEn;
+    }
+    if (!fxQuiet && FxOn(data, FX_SCORE)) msg += "  " + FxGrade(x.fight);
     if (data.batch > 0)
     {
-        string details = "击杀 " + MobName(data.lastMob);
-        if (data.batch > 1) details = "击杀 ×" + data.batch + "  专精击杀 " + data.batchCredits;
-        else if (data.lastSkill < 0) details += "  未计入专精";
+        if (SdivEmit::IsActive(p))
+        {
+            string details = "击杀 " + MobName(data.lastMob);
+            if (data.batch > 1) details = "击杀 ×" + data.batch + "  专精击杀 " + data.batchCredits;
+            else if (data.lastSkill < 0) details += "  未计入专精";
+            else
+            {
+                details += "  " + NAMES[data.lastSkill];
+                if (data.lastBonus > 0) details += " 技能 +" + data.lastBonus + "%";
+            }
+            if (data.nadeGain > 0) details += " 榴弹 +" + data.nadeGain;
+            if (data.rounds > 0) details += " 子弹 +" + data.rounds;
+            if (data.healing > 0) details += " 生命 +" + data.healing;
+            if (data.armor > 0) details += " 护甲 +" + data.armor;
+            if (x.bonusCD > 0 && FxOn(data, FX_PASSIVE)) details += " 冷却-" + (x.bonusCD / 10) + "." + (x.bonusCD % 10) + "秒";
+            x.bonusCD = 0;
+            if (details.Length() > 114) details = "击杀 x" + data.batch + " 回弹+" + data.rounds + " 血+" + data.healing + " 甲+" + data.armor;
+            data.lastLine = details;
+            SdivEmit::SendAction(p, "bonus", details);
+            ClearBatch(data);
+            return;
+        }
+        string detailsEn = "Kill " + MobNameEn(data.lastMob);
+        if (data.batch > 1) detailsEn = "Kills x" + data.batch + "  WM " + data.batchCredits;
+        else if (data.lastSkill < 0) detailsEn += "  No WM";
         else
         {
-            details += "  " + NAMES[data.lastSkill];
-            if (data.lastBonus > 0) details += " 技能 +" + data.lastBonus + "%";
+            detailsEn += "  " + NAMES_EN[data.lastSkill];
+            if (data.lastBonus > 0) detailsEn += " +" + data.lastBonus + "%";
         }
-        if (data.nadeGain > 0) details += " 榴弹 +" + data.nadeGain;
-        if (data.rounds > 0) details += " 子弹 +" + data.rounds;
-        if (data.healing > 0) details += " 生命 +" + data.healing;
-        if (data.armor > 0) details += " 护甲 +" + data.armor;
-        if(x.bonusCD>0 && FxOn(data,FX_PASSIVE)) details+=" 冷却-"+(x.bonusCD/10)+"."+(x.bonusCD%10)+"秒";
-        x.bonusCD=0;
-        if(details.Length()>114) details="击杀 x"+data.batch+" 回弹+"+data.rounds+" 血+"+data.healing+" 甲+"+data.armor;
-        data.lastLine = details;
-        if (SdivEmit::IsActive(p))
-            SdivEmit::SendAction(p, "bonus", details);
+        if (data.nadeGain > 0) detailsEn += " GL+" + data.nadeGain;
+        if (data.rounds > 0) detailsEn += " Ammo+" + data.rounds;
+        if (data.healing > 0) detailsEn += " HP+" + data.healing;
+        if (data.armor > 0) detailsEn += " AP+" + data.armor;
+        if (x.bonusCD > 0 && FxOn(data, FX_PASSIVE)) detailsEn += " CD-" + (x.bonusCD / 10) + "." + (x.bonusCD % 10) + "s";
+        x.bonusCD = 0;
+        if (detailsEn.Length() > 114) detailsEn = "Kills x" + data.batch + " Ammo+" + data.rounds + " HP+" + data.healing + " AP+" + data.armor;
+        data.lastLine = detailsEn;
         ClearBatch(data);
     }
     if (SdivEmit::IsActive(p)) return;
-    if(data.fx && !fxQuiet && g_Engine.time<x.bannerEnd) msg+="\n"+SdivEmit::TruncateUtf8(x.banner,105);
-    else if(g_Engine.time<data.feedUntil) msg+="\n"+data.lastLine;
+    if (g_Engine.time < data.feedUntil && !data.lastLine.IsEmpty())
+        msg += "\n" + AsciiOnlyWM(data.lastLine);
     g_PlayerFuncs.HudMessage(p, h, msg);
 }
 

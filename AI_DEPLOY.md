@@ -70,7 +70,8 @@
 | 插件脚本名 | 必须包含 / 依赖 | 备注 |
 |---|---|---|
 | `SdivBridge` | `SdivEmit.as` | 适配 `ProjectSvenDivision v0.9.21+`；无客户端插件的玩家零额外包 |
-| `RollTheDice` | `FarmRecovery.as` | 需自备 `svencoop_addon/sound/rtdfx1/*.wav`（21 个 `22050Hz 16-bit Mono PCM`） |
+| `In4Bridge` | 无 | 独立图形 UI 桥接 `v6`（搭配客户端 `in4-menu-ui v2.6.0+`，与 `SdivBridge` 完全隔离，纯 `$i_*` IPC） |
+| `RollTheDice` | `FarmRecovery.as` | 需自备 `svencoop_addon/sound/rtdfx1/*.wav`（21 个 `22050Hz 16-bit Mono PCM`）；支持 `store/bot_rtd_req.txt` 队列触发 |
 | `KillSoundFX` | 无 | 需自备 `svencoop_addon/sound/killsfx3/*.wav`（实际常量路径是 **`killsfx3/`**：`hitmarker.wav`、`head.wav`、`finisher1.wav`、`finisher2.wav`、`streak1.wav`、`streak2.wav`、`streak3.wav`） |
 | `MonsterHealthBar` | 无 | 需自备 `svencoop_addon/sprites/div_hpbar2.spr`（精灵头朝向须为 `0` / `VP_PARALLEL_UPRIGHT`） |
 | `BotStatsBridge` | 无 | 配合 `server/bot_api_server.py` 读取 `store/bot_live.txt` 等 |
@@ -337,6 +338,7 @@ PY
 3. **`CustomKeyvalues` 规范**：统一用 `kv.HasKeyvalue(key)` + `kv.GetKeyvalue(key).GetInteger()/GetFloat()`，不要写 `.Exists()`；**禁止跨插件写入/读取 `$s_*` 字符串键值**（2026-12-24 实服踩坑会触发 `libc strlen` 段错误）。
 4. **物理属性禁区**：`p.m_flEffectSpeed` 仅允许 `LightFarm.as` 修改；常规移速按 `FastMove` 为 `324.0f`；临时低重力结束须检查 `$i_pxp_lowgrav`。
 5. **换行符与存档**：始终纯 LF；升级存档格式时不要删除旧前缀文件（如 `pxp1_*`、`wm1_*`）。
+6. **原版无 MetaHook 客户端 ASCII HUD 兼容**：Sven Co-op 原版 `HudMessage` 位图字体不支持 UTF-8 中文，因此 `PlayerXP.as`、`ServerFunEvents.as`、`WeaponMastery.as`、`CombatFeedback.as` 已对 `!SdivEmit::IsActive(p)` 分支输出纯英文/ASCII（`SdivEmit::IsActive(p)` 分支保持完整中文）。二次改动 HUD 文案时请维持此分流，避免纯原版玩家看到 `???`。
 
 ---
 

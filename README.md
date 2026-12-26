@@ -27,7 +27,7 @@
 | **FixMyChat** | 开源社区 | `plugins/FixMyChat.as` 基于 FoxPlays 原版适配 Sven Co-op 5.26（使用 `GetCommand()` 规避 `GetArguments()` 吞 UTF-8 字节、UTF-8 截断与称号防重复），解决纯中文/CJK 聊天被原版引擎吞掉的问题。 | https://github.com/FoxPlays24/FoxPlays-SC-Plugins/tree/main/FixMyChat |
 | **RockTheVote** | 开源社区 | `plugins/RockTheVote/RockTheVote.as` 基于 wootguy 原版新增 **`RockTheRoulette`** 随机地图轮盘投票选项（仅同步改动文件，其余依赖请从原仓库获取）。 | https://github.com/wootguy/RockTheVote |
 
-> **说明**：`ProjectSvenDivision`、`MetaHookSv` 及其客户端依赖均**不包含**在本仓库内，也不由服务端 FastDL 下发；玩家可自行从上述官方 GitHub 仓库下载安装。未安装客户端插件的玩家连接本服时依然能正常游玩，并自动保留原版文字 HUD。
+> **说明**：`ProjectSvenDivision`、`MetaHookSv` 及其客户端依赖均**不包含**在本仓库内，也不由服务端 FastDL 下发；玩家可自行从上述官方 GitHub 仓库下载安装。**未安装客户端插件的玩家连接本服时依然能正常游玩**：4 个经典 `HudMessage` 文字通道及战斗结算卡已自动切换为纯英文/ASCII（杜绝原版 GoldSrc 位图字体显示问号），而聊天框与 `CTextMenu` 保持中文不变；已启用 `!sdiv on` 的 `ProjectSvenDivision` 客户端仍接收完整中文 Widget。
 
 ---
 
@@ -36,13 +36,13 @@
 ### 核心玩法联动组
 | 文件 | 核心功能与指令 |
 |---|---|
-| `CombatFeedback.as` | WeaponMastery 包含文件，不能单独注册。`!fx` 特效设置，`!record` 个人纪录。通过 [ProjectSvenDivision](https://github.com/melon5595/ProjectSvenDivision) 的可选增强显示协议发送合并伤害，原版用个人 HUD。 |
-| `WeaponMastery.as` | `!wm` / `!aw` / `!ult`：18 组武器专精、28 把武器五阶觉醒、84 个大招（默认**双击 `R`** 释放，避免影响单击 `R` 换弹；`!ult` 含简洁效果说明），内置极速换弹（停用旧版独立 `FastReload`）。新存档 `wm3_*`（兼容回退 `wm1_*`）。 |
+| `CombatFeedback.as` | WeaponMastery 包含文件，不能单独注册。`!fx` 特效设置，`!record` 个人纪录。通过 [ProjectSvenDivision](https://github.com/melon5595/ProjectSvenDivision) 的可选增强显示协议发送中文合并伤害与结算，原版 `HudMessage` 自动输出纯 ASCII 结算卡。 |
+| `WeaponMastery.as` | `!wm` / `!aw` / `!ult`：18 组武器专精、28 把武器五阶觉醒、84 个大招（默认**双击 `R`** 释放，避免影响单击 `R` 换弹；`!ult` 含简洁效果说明），内置极速换弹（停用旧版独立 `FastReload`）。新存档 `wm3_*`（兼容回退 `wm1_*`）；原版 `HudMessage` 通道 3/4 自动输出纯 ASCII，`SvenDivision` 分支保留中文。 |
 | `FarmRecovery.as` | LightFarm、WeaponMastery、PlayerXP 和 RollTheDice 共用的战斗回复系数，放同目录，不单独注册。 |
 | `LightFarm.as` | 4.2 beta，管理员 `!farm difficulty` 设置个人动态伤害、集火保护、新手保护与战斗压力。精英破甲默认关闭。`!farm`：暗黑词条刷怪（6 档品质含神话与世界 BOSS、50 词条、血月/宝藏怪/悬赏/混沌怪潮），写入 `$i_lf_rank` 统一品质键。 |
-| `PlayerXP.as` | `!xp`：无限等级、每 300 级转生（+15% 永久经验）、血甲上限强化至 300、11 大转生技能、称号与光环；交互后菜单保持打开，仅按 `0` 关闭。新存档 `pxp5_*`（兼容回退 `pxp1_*`）。 |
+| `PlayerXP.as` | `!xp`：无限等级、每 300 级转生（+15% 永久经验）、血甲上限强化至 300、11 大转生技能、称号与光环；交互后菜单保持打开，仅按 `0` 关闭。新存档 `pxp5_*`（兼容回退 `pxp1_*`）；原版 `HudMessage` 通道 1 自动输出纯 ASCII，`SvenDivision` 分支保留中文。 |
 | `BuyMenu.as` | `!buy`：双槽持久化商店（初始 `$200,000`），内置免费 `!rtd` 幸运骰子入口，联动赏金猎人（精英悬赏最高世界 BOSS `+$30,000` + 商店 8 折）与觉醒护甲上限；右下角 `HudNumDisplay` 金币显示。 |
-| `ServerFunEvents.as` | `!event`：精英 / Boss 输出榜（按 SteamID 归属防顶号继承）与 MVP 赏金 + 5~7 分钟全图随机导演事件；经典模式输出榜走右侧 HUD 通道 2。 |
+| `ServerFunEvents.as` | `!event`：精英 / Boss 输出榜（按 SteamID 归属防顶号继承）与 MVP 赏金 + 5~7 分钟全图随机导演事件；经典模式 `HudMessage` 通道 2 自动输出纯 ASCII，`SvenDivision` 分支保留中文。 |
 
 ### 客户端桥接组（可选）
 | 文件 | 核心功能与指令 |
@@ -54,7 +54,7 @@
 ### 玩法与体验增强组
 | 文件 | 核心功能与指令 |
 |---|---|
-| `RollTheDice.as` | `!rtd`：免费幸运骰子（45s 冷却、20 种效果、支持附近队友可闻音效）。 |
+| `RollTheDice.as` | `!rtd`：免费幸运骰子（45s 冷却、20 种效果、支持附近队友可闻音效；可选轮询 `store/bot_rtd_req.txt` 支持外部 API 触发）。 |
 | `KillSoundFX.as` | `!sfx`：个人命中（`CHAN_ITEM`）/ 爆头 / 击杀 / 连杀音效（不占 HUD 文字通道 1~4）。 |
 | `PersonalNightVision.as` | `!nv` / 双击 `F`：个人夜视仪（写入 `$i_lf_nv` 与 `LightFarm` 联动）。 |
 | `MonsterHealthBar.as` | `!hpbar`：怪物头顶 6 等分常显血条（需配套 `sprites/div_hpbar2.spr`）。 |
@@ -79,7 +79,7 @@
 | 文件 | 作用 |
 |---|---|
 | `server/fastdl_server.py` | 内网 HTTP FastDL 资源服（白名单仅放行资源目录，禁止绑定 `0.0.0.0`） |
-| `server/bot_api_server.py` | 只读 JSON 查询 API（支持 `Bearer Token` 鉴权、存档双槽回退与 `bot_live.txt` 60s 过期检测） |
+| `server/bot_api_server.py` | 查询与联动 API（支持 `Bearer Token` 鉴权、存档双槽回退、`bot_live.txt` 60s 过期检测及 `POST /api/rtd/trigger` 远程触发 `!rtd`） |
 | `server/geoip_watcher.py` | 日志监听与进服归属地播报 |
 | `server/server_watchdog.py` | `systemd` 看门狗（进程崩溃自动拉起、支持 `.watchdog_pause` 维护暂停标记、默认保留 `-nomaster`） |
 
@@ -117,7 +117,7 @@ HUD 文字通道分配（GoldSrc 仅 4 个通道 1~4）：
 python -B -m unittest discover -s tests -v
 ```
 
-覆盖 `wm3_`/`wm1_`、`pxp5_`/`pxp1_` 双槽回退规则、经验曲线与 `bot_live.txt` 过期检测。
+覆盖 `wm3_`/`wm1_`、`pxp5_`/`pxp1_` 双槽回退规则、经验曲线、`bot_live.txt` 过期检测、战斗反馈契约（含 `FX_TITLES_EN`）、`In4Bridge` 隔离与 `/api/rtd/trigger` 接口。
 
 ---
 

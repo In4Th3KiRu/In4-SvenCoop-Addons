@@ -3,7 +3,9 @@ import glob
 import json
 import os
 import re
+import secrets
 import subprocess
+import threading
 import time
 import urllib.parse
 from datetime import datetime
@@ -363,6 +365,88 @@ def resolve_name(key, bst, log_idx):
     return key_to_steamid(key)
 
 LIVE_SNAPSHOT_MAX_AGE = 60.0  # bot_live.txt 每 3s 刷新，超过 60s 视为快照过期
+BOT_RTD_REQ_FILE = "bot_rtd_req.txt"
+BOT_RTD_RES_FILE = "bot_rtd_res.txt"
+BOT_RTD_TIMEOUT_SEC = 6.0
+BOT_RTD_POLL_SEC = 0.15
+STEAMID_STRICT_RE = re.compile(r"^STEAM_\d+:[01]:\d+$")
+_rtd_lock = threading.Lock()
+
+
+def _safe_unlink(path):
+    try:
+        os.unlink(path)
+    except OSError:
+        pass
+
+
+def trigger_bot_rtd(steamid, timeout_sec=BOT_RTD_TIMEOUT_SEC, poll_sec=BOT_RTD_POLL_SEC):
+    sid = str(steamid or "").strip()
+    if not STEAMID_STRICT_RE.match(sid):
+        return 400, {"ok": False, "status": "invalid_steamid", "error": "Invalid SteamID"}
+    if not is_svends_alive():
+        return 200, {"ok": False, "status": "server_offline", "error": "游戏服务器未运行"}
+
+    req_path = os.path.join(STORE_DIR, BOT_RTD_REQ_FILE)
+    res_path = os.path.join(STORE_DIR, BOT_RTD_RES_FILE)
+    tmp_path = os.path.join(STORE_DIR, f".{BOT_RTD_REQ_FILE}.{os.getpid()}.tmp")
+
+    acquired = _rtd_lock.acquire(timeout=max(2.0, timeout_sec + 2.0))
+    if not acquired:
+        return 200, {"ok": False, "status": "busy", "error": "上一条骰子指令仍在处理中"}
+
+    req_id = f"{int(time.time() * 1000)}_{os.getpid()}_{secrets.token_hex(3)}"
+    try:
+        os.makedirs(STORE_DIR, exist_ok=True)
+        _safe_unlink(res_path)
+        with open(tmp_path, "w", encoding="utf-8", newline="\n") as f:
+            f.write(f"REQ|{req_id}|{sid}\n")
+        os.replace(tmp_path, req_path)
+
+        deadline = time.monotonic() + max(0.2, float(timeout_sec))
+        while time.monotonic() < deadline:
+            if os.path.isfile(res_path):
+                try:
+                    with open(res_path, "r", encoding="utf-8", errors="ignore") as rf:
+                        line = rf.readline().rstrip("\r\n")
+                except OSError:
+                    line = ""
+                if line:
+                    parts = line.split("|", 6)
+                    if len(parts) >= 3 and parts[0] == "RES" and parts[1] == req_id:
+                        _safe_unlink(res_path)
+                        status = parts[2]
+                        ev_raw = parts[3] if len(parts) > 3 else "0"
+                        effect_name = parts[4] if len(parts) > 4 else ""
+                        player_name = parts[5] if len(parts) > 5 else ""
+                        detail = parts[6] if len(parts) > 6 else ""
+                        return 200, {
+                            "ok": status == "ok",
+                            "status": status,
+                            "req_id": req_id,
+                            "effect_id": int(ev_raw) if ev_raw.isdigit() else 0,
+                            "effect_name": effect_name,
+                            "player_name": player_name,
+                            "detail": detail,
+                        }
+            time.sleep(max(0.02, float(poll_sec)))
+
+        # 超时清理尚未消费的请求，防止换图/重启后迟到触发
+        try:
+            should_remove = False
+            if os.path.isfile(req_path):
+                with open(req_path, "r", encoding="utf-8", errors="ignore") as rf:
+                    should_remove = req_id in rf.read()
+            if should_remove:
+                _safe_unlink(req_path)
+        except OSError:
+            pass
+        return 200, {"ok": False, "status": "timeout", "req_id": req_id, "error": "游戏服务器响应超时"}
+    except Exception as exc:
+        _safe_unlink(tmp_path)
+        return 500, {"ok": False, "status": "error", "error": str(exc)}
+    finally:
+        _rtd_lock.release()
 
 def build_status():
     hostname, has_pw = read_server_cfg()
@@ -601,6 +685,38 @@ class BotAPIHandler(BaseHTTPRequestHandler):
             self.send_json(200, build_player(q))
         else:
             self.send_json(404, {"error": "Not found"})
+
+    def do_POST(self):
+        parsed = urllib.parse.urlsplit(self.path)
+        path = parsed.path.rstrip("/") or "/"
+
+        if not self.check_auth():
+            return
+
+        if path != "/api/rtd/trigger":
+            self.send_json(404, {"error": "Not found"})
+            return
+
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            length = -1
+        if length < 0 or length > 4096:
+            self.send_json(400, {"ok": False, "status": "bad_request", "error": "Invalid Content-Length"})
+            return
+
+        raw = self.rfile.read(length) if length > 0 else b"{}"
+        try:
+            payload = json.loads(raw.decode("utf-8"))
+        except Exception:
+            self.send_json(400, {"ok": False, "status": "bad_json", "error": "Invalid JSON"})
+            return
+        if not isinstance(payload, dict):
+            self.send_json(400, {"ok": False, "status": "bad_json", "error": "Expected JSON object"})
+            return
+
+        code, body = trigger_bot_rtd(payload.get("steamid", ""))
+        self.send_json(code, body)
 
     def log_message(self, fmt, *args):
         pass

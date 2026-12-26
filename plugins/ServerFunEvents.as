@@ -35,6 +35,7 @@ class BossDamageTrack
 {
     EHandle victim;
     string  displayName;
+    string  displayNameAscii;
     int     tier = 0; // 1=普通Boss/高血怪, 2=紫史诗精英, 3=橙传说精英, 4=神话, 5=世界BOSS
     float   maxHp = 0.0f;
     float   totalDmg = 0.0f;
@@ -300,22 +301,68 @@ string MobShortName(const string& in cls)
     return cls;
 }
 
-int EvaluateTrackTier(CBaseEntity@ m, string& out label)
+string MobShortNameEn(const string& in cls)
+{
+    if (cls == "monster_gargantua") return "Gargantua";
+    if (cls == "monster_babygarg") return "BabyGarg";
+    if (cls == "monster_apache") return "Apache";
+    if (cls == "monster_osprey") return "Osprey";
+    if (cls == "monster_bigmomma") return "Gonarch";
+    if (cls == "monster_nihilanth") return "Nihilanth";
+    if (cls == "monster_tentacle") return "Tentacle";
+    if (cls == "monster_kingpin") return "Kingpin";
+    if (cls == "monster_pitworm" || cls == "monster_pitworm_up") return "PitWorm";
+    if (cls == "monster_geneworm") return "GeneWorm";
+    if (cls == "monster_voltigore") return "Voltigore";
+    if (cls == "monster_hwgrunt") return "HWGrunt";
+    if (cls == "monster_human_grunt") return "Grunt";
+    if (cls == "monster_alien_grunt") return "AlienGrunt";
+    if (cls == "monster_gonome") return "Gonome";
+    if (cls == "monster_shocktrooper") return "ShockTrooper";
+    if (cls == "monster_zombie") return "Zombie";
+    if (cls == "monster_zombie_soldier") return "SoldierZombie";
+    if (cls == "monster_zombie_barney") return "BarneyZombie";
+    if (cls == "monster_bullchicken") return "Bullsquid";
+    if (cls == "monster_alien_slave") return "Vortigaunt";
+    if (cls == "monster_alien_controller") return "Controller";
+    if (cls == "monster_human_assassin") return "Assassin";
+    if (cls == "monster_male_assassin") return "MaleAssassin";
+    if (cls == "monster_pitdrone") return "PitDrone";
+    if (cls == "monster_robogrunt") return "RoboGrunt";
+    if (cls.Length() > 8 && cls.SubString(0, 8) == "monster_") return cls.SubString(8);
+    return cls;
+}
+
+string AsciiOnlySFE(const string& in s, const string& in fallback = "")
+{
+    string o = "";
+    for (uint i = 0; i < s.Length(); ++i)
+    {
+        uint8 c = s[i];
+        if (c >= 32 && c <= 126) o += s.SubString(i, 1);
+    }
+    while (o.Length() > 0 && o[0] == 32) o = o.SubString(1);
+    while (o.Length() > 0 && o[o.Length() - 1] == 32) o = o.SubString(0, o.Length() - 1);
+    return o.IsEmpty() ? fallback : o;
+}
+
+int EvaluateTrackTier(CBaseEntity@ m, string& out label, string& out labelAscii)
 {
     const int rank = DetectLightFarmRank(m);
     const string cls = m.GetClassname();
     const float mh = (m.pev.max_health > m.pev.health) ? m.pev.max_health : m.pev.health;
     const string baseName = MobShortName(cls);
+    const string baseEn = AsciiOnlySFE(MobShortNameEn(cls), "Boss");
 
-    if (rank == 6) { label = "世界BOSS·" + baseName; return 5; }
-    if (rank == 5) { label = "神话·" + baseName; return 4; }
-    if (rank == 4) { label = "传说·" + baseName; return 3; }
-    if (rank == 3) { label = "史诗·" + baseName; return 2; }
+    if (rank == 6) { label = "世界BOSS·" + baseName; labelAscii = "[WORLD] " + baseEn; return 5; }
+    if (rank == 5) { label = "神话·" + baseName; labelAscii = "[MYTHIC] " + baseEn; return 4; }
+    if (rank == 4) { label = "传说·" + baseName; labelAscii = "[LEGEND] " + baseEn; return 3; }
+    if (rank == 3) { label = "史诗·" + baseName; labelAscii = "[EPIC] " + baseEn; return 2; }
     if (IsOfficialBossClass(cls) || mh >= BOSS_MIN_HP)
     {
-        if (rank == 2) label = "稀有Boss·" + baseName;
-        else if (rank == 1) label = "精英Boss·" + baseName;
-        else label = "Boss·" + baseName;
+        if (rank == 2) { label = "稀有Boss·" + baseName; labelAscii = "[RARE] " + baseEn; }
+        else if (rank == 1) { label = "精英Boss·" + baseName; labelAscii = "[ELITE] " + baseEn; }
+        else { label = "Boss·" + baseName; labelAscii = "[BOSS] " + baseEn; }
         return 1;
     }
     return 0;
@@ -337,13 +384,14 @@ HookReturnCode OnMonsterDamage(DamageInfo@ hit)
     BossDamageTrack@ tr = g_tracks[idx];
     if (tr is null || tr.victim.GetEntity() !is m)
     {
-        string label;
-        int tier = EvaluateTrackTier(m, label);
+        string label, labelAscii;
+        int tier = EvaluateTrackTier(m, label, labelAscii);
         if (tier == 0) return HOOK_CONTINUE;
 
         @tr = BossDamageTrack();
         tr.victim = EHandle(m);
         tr.displayName = label;
+        tr.displayNameAscii = labelAscii;
         tr.tier = tier;
         tr.maxHp = (m.pev.max_health > m.pev.health) ? m.pev.max_health : m.pev.health;
         @g_tracks[idx] = tr;
@@ -476,8 +524,8 @@ HookReturnCode OnMonsterKilled(CBaseMonster@ m, CBaseEntity@ attacker, int gib)
         }
     }
 
-    // 输出榜走右侧 HUD 通道 2（y=0.14 与左侧 XP 条平齐），不刷聊天框
-    string boardMsg = "[输出榜] " + tr.displayName + "\n总伤 " + int(tr.totalDmg + 0.5f);
+    // 输出榜走右侧 HUD 通道 2（纯 ASCII 避免原版客户端问号；SdivEmit 分支仍用中文 tr.displayName）
+    string boardMsg = "[DPS] " + tr.displayNameAscii + "\nTotal " + int(tr.totalDmg + 0.5f);
     uint showCount = (ranked.length() < 3) ? ranked.length() : 3;
     for (uint k = 0; k < showCount; ++k)
     {
@@ -485,12 +533,12 @@ HookReturnCode OnMonsterKilled(CBaseMonster@ m, CBaseEntity@ attacker, int gib)
         float dmg = e.dmg;
         int pct10 = int((dmg * 1000.0f / tr.totalDmg) + 0.5f);
         string pctStr = "" + (pct10 / 10) + "." + (pct10 % 10) + "%";
-        string pName = e.name;
+        string pName = AsciiOnlySFE(e.name, "Player");
         string line;
         if (int(k) == mvpRank)
             line = "\n#" + (k + 1) + " [MVP] " + pName + "\n  " + int(dmg + 0.5f) + " (" + pctStr + ") +$" + mvpGold + "/+" + mvpXP + "XP";
         else if (mvpRank < 0 || int(k) < mvpRank)
-            line = "\n#" + (k + 1) + " " + pName + "(离线) " + int(dmg + 0.5f) + " (" + pctStr + ")";
+            line = "\n#" + (k + 1) + " " + pName + "(Off) " + int(dmg + 0.5f) + " (" + pctStr + ")";
         else
             line = "\n#" + (k + 1) + " " + pName + " " + int(dmg + 0.5f) + " (" + pctStr + ")";
         if (boardMsg.Length() + line.Length() > 450) break;
@@ -498,8 +546,8 @@ HookReturnCode OnMonsterKilled(CBaseMonster@ m, CBaseEntity@ attacker, int gib)
     }
     if (mvpRank >= 3 && mvp !is null)
     {
-        string passName = string(mvp.pev.netname);
-        string extra = "\n[顺延MVP] " + passName + " +$" + mvpGold + "/+" + mvpXP + "XP";
+        string passName = AsciiOnlySFE(string(mvp.pev.netname), "Player");
+        string extra = "\n[MVP->] " + passName + " +$" + mvpGold + "/+" + mvpXP + "XP";
         if (boardMsg.Length() + extra.Length() <= 450) boardMsg += extra;
     }
 
