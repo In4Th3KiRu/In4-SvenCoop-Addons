@@ -117,6 +117,8 @@ class XPProfile
     float resumeTint=0;
     int auraStyle = 0;      // 人物外观光环 (0=关, 1=淡金, 2=冰蓝, 3=翡翠, 4=紫罗兰, 5=圣白)
     bool showTag = true;    // 聊天转生尊贵前缀开关
+    int in4XpReqSeq = 0, in4XpAckSeq = 0, in4XpOpenSeq = 0;
+    float in4XpNextSync = 0.0f;
     int revision = 0;
     bool dirty = false;
     bool warned = false;
@@ -2086,6 +2088,148 @@ void ClearHudChannel(CBasePlayer@ p, int channel)
     g_PlayerFuncs.HudMessage(p, h, " ");
 }
 
+void SyncIn4XpSnapshot(CBasePlayer@ p, XPProfile@ d)
+{
+    if (p is null || d is null) return;
+    CustomKeyvalues@ kv = p.GetCustomKeyvalues();
+    if (kv is null) return;
+    int flags = (d.showTag ? 1 : 0) | (d.showBar ? 2 : 0) | (d.showLog ? 4 : 0);
+    kv.SetKeyvalue("$i_pxp_pres",  d.prestige);
+    kv.SetKeyvalue("$i_pxp_lv",    d.level);
+    kv.SetKeyvalue("$i_pxp_xp",    d.xp);
+    kv.SetKeyvalue("$i_pxp_need",  NeedXP(d.level));
+    kv.SetKeyvalue("$i_pxp_pool",  d.pool);
+    kv.SetKeyvalue("$i_pxp_coins", d.coins);
+    kv.SetKeyvalue("$i_pxp_kills", d.totalKills);
+    kv.SetKeyvalue("$i_pxp_umsk",  d.unlockedMask);
+    kv.SetKeyvalue("$i_pxp_emsk",  d.enabledMask);
+    kv.SetKeyvalue("$i_pxp_hp",    d.hpTier);
+    kv.SetKeyvalue("$i_pxp_ap",    d.apTier);
+    kv.SetKeyvalue("$i_pxp_flags", flags);
+    kv.SetKeyvalue("$i_pxp_aura",  d.auraStyle);
+    kv.SetKeyvalue("$i_pxp_gear",  d.gearStyle);
+}
+
+void PushIn4XpAck(CBasePlayer@ p, XPProfile@ d, int code, int val)
+{
+    if (p is null || d is null) return;
+    CustomKeyvalues@ kv = p.GetCustomKeyvalues();
+    if (kv is null) return;
+    d.in4XpAckSeq = (d.in4XpAckSeq % 255) + 1;
+    kv.SetKeyvalue("$i_pxp_ack", (d.in4XpAckSeq & 0xFF) | ((code & 0xFF) << 8) | ((val & 0xFF) << 16));
+}
+
+void In4XpPollPlayer(CBasePlayer@ p, XPProfile@ d, float now)
+{
+    CustomKeyvalues@ kv = p.GetCustomKeyvalues();
+    if (kv is null || !kv.HasKeyvalue("$i_in4_active") || kv.GetKeyvalue("$i_in4_active").GetInteger() == 0)
+        return;
+    if (d.in4XpNextSync > now + 2.0f) d.in4XpNextSync = 0.0f;
+    if (now >= d.in4XpNextSync)
+    {
+        d.in4XpNextSync = now + 0.35f;
+        SyncIn4XpSnapshot(p, d);
+    }
+    if (!kv.HasKeyvalue("$i_in4_xp_seq") || !kv.HasKeyvalue("$i_in4_xp_req")) return;
+    int seq = kv.GetKeyvalue("$i_in4_xp_seq").GetInteger();
+    if (seq <= 0 || seq == d.in4XpReqSeq) return;
+    d.in4XpReqSeq = seq;
+    int req = kv.GetKeyvalue("$i_in4_xp_req").GetInteger();
+    kv.SetKeyvalue("$i_in4_xp_req", 0);
+    int act = req & 0xF;
+    int arg = (req >> 8) & 0xF;
+
+    if (act == 1)
+    {
+        if (d.level < PRESTIGE_STEP + 1) { PushIn4XpAck(p, d, 1, 0); return; }
+        DoPrestige(p, d);
+        SyncIn4XpSnapshot(p, d);
+        PushIn4XpAck(p, d, 0, d.prestige);
+    }
+    else if (act == 2)
+    {
+        if (d.hpTier >= MAX_STAT_TIER) PushIn4XpAck(p, d, 7, 0);
+        else if (d.coins < 1) PushIn4XpAck(p, d, 6, 0);
+        else
+        {
+            --d.coins; ++d.hpTier; d.dirty = true; SaveProfile(d);
+            ApplyPlayerPassives(p, d, false);
+            if (p.IsAlive()) { float mh = GetMaxHP(d); p.pev.health = (p.pev.health + 25.0f > mh) ? mh : (p.pev.health + 25.0f); }
+            g_SoundSystem.EmitSoundDyn(p.edict(), CHAN_STATIC, "buttons/bell1.wav", 0.80f, ATTN_NORM, 0, 120);
+            DrawPlayerHUD(p, d); SyncIn4XpSnapshot(p, d); PushIn4XpAck(p, d, 2, d.hpTier);
+        }
+    }
+    else if (act == 3)
+    {
+        if (d.apTier >= MAX_STAT_TIER) PushIn4XpAck(p, d, 7, 1);
+        else if (d.coins < 1) PushIn4XpAck(p, d, 6, 0);
+        else
+        {
+            --d.coins; ++d.apTier; d.dirty = true; SaveProfile(d);
+            ApplyPlayerPassives(p, d, false);
+            if (p.IsAlive()) { float ma = GetMaxAP(d); p.pev.armorvalue = (p.pev.armorvalue + 25.0f > ma) ? ma : (p.pev.armorvalue + 25.0f); }
+            g_SoundSystem.EmitSoundDyn(p.edict(), CHAN_STATIC, "buttons/bell1.wav", 0.80f, ATTN_NORM, 0, 125);
+            DrawPlayerHUD(p, d); SyncIn4XpSnapshot(p, d); PushIn4XpAck(p, d, 3, d.apTier);
+        }
+    }
+    else if (act == 4 && arg >= 0 && arg < SKILL_COUNT)
+    {
+        int bit = 1 << arg;
+        if ((d.unlockedMask & bit) != 0) PushIn4XpAck(p, d, 5, arg);
+        else if (d.coins < 1) PushIn4XpAck(p, d, 6, arg);
+        else
+        {
+            --d.coins; d.unlockedMask |= bit; d.enabledMask |= bit; d.dirty = true; SaveProfile(d);
+            if (arg == SK_LOWGRAV) ApplyPlayerPassives(p, d, false);
+            g_SoundSystem.EmitSoundDyn(p.edict(), CHAN_STATIC, "buttons/bell1.wav", 0.85f, ATTN_NORM, 0, 115);
+            DrawPlayerHUD(p, d); SyncIn4XpSnapshot(p, d); PushIn4XpAck(p, d, 4, arg);
+        }
+    }
+    else if (act == 5 && arg >= 0 && arg < SKILL_COUNT)
+    {
+        int bit = 1 << arg;
+        if ((d.unlockedMask & bit) == 0) PushIn4XpAck(p, d, 10, arg);
+        else
+        {
+            d.enabledMask ^= bit; d.dirty = true; SaveProfile(d);
+            if (arg == SK_LOWGRAV) ApplyPlayerPassives(p, d, false);
+            SyncIn4XpSnapshot(p, d); PushIn4XpAck(p, d, 5, arg);
+        }
+    }
+    else if (act == 6)
+    {
+        if (d.prestige < 1) { PushIn4XpAck(p, d, 8, 0); return; }
+        d.showTag = !d.showTag; SyncIn4XpSnapshot(p, d); PushIn4XpAck(p, d, 9, 0);
+    }
+    else if (act == 7)
+    {
+        d.showBar = !d.showBar;
+        if (!d.showBar && !d.showLog) ClearHudChannel(p, HUD_CH_LEVEL); else DrawPlayerHUD(p, d);
+        SyncIn4XpSnapshot(p, d); PushIn4XpAck(p, d, 9, 1);
+    }
+    else if (act == 8)
+    {
+        d.showLog = !d.showLog;
+        if (!d.showBar && !d.showLog) ClearHudChannel(p, HUD_CH_LEVEL); else DrawPlayerHUD(p, d);
+        SyncIn4XpSnapshot(p, d); PushIn4XpAck(p, d, 9, 2);
+    }
+    else if (act == 9 && arg >= 0 && arg <= 2)
+    {
+        d.gearStyle = arg; d.dirty = true; SaveProfile(d);
+        SyncIn4XpSnapshot(p, d); PushIn4XpAck(p, d, 9, 3);
+    }
+    else if (act == 10 && arg >= 0 && arg <= 6)
+    {
+        if (arg > 0 && d.prestige < 1) { PushIn4XpAck(p, d, 8, 1); return; }
+        d.auraStyle = arg; d.dirty = true; SaveProfile(d); d.nextTint = 0;
+        SyncIn4XpSnapshot(p, d); PushIn4XpAck(p, d, 9, 4);
+    }
+    else
+    {
+        PushIn4XpAck(p, d, 10, 0);
+    }
+}
+
 void HudTick()
 {
     const float now = g_Engine.time;
@@ -2142,6 +2286,7 @@ void HudTick()
         }
         if (now >= d.nextHudRefresh)
             DrawPlayerHUD(p, d);
+        In4XpPollPlayer(p, d, now);
     }
 }
 
@@ -2713,12 +2858,25 @@ HookReturnCode OnChat(SayParameters@ args)
 
     if (cmd.ArgC() == 1)
     {
+        CustomKeyvalues@ kv = p.GetCustomKeyvalues();
+        if (kv !is null && kv.HasKeyvalue("$i_in4_active") && kv.GetKeyvalue("$i_in4_active").GetInteger() != 0)
+        {
+            SyncIn4XpSnapshot(p, d);
+            d.in4XpOpenSeq = (d.in4XpOpenSeq >= 999999999) ? 1 : (d.in4XpOpenSeq + 1);
+            kv.SetKeyvalue("$i_pxp_open_seq", d.in4XpOpenSeq);
+            return HOOK_HANDLED;
+        }
         g_Scheduler.SetTimeout("OpenMainMenuDelayed", 0.05f, EHandle(p));
         return HOOK_HANDLED;
     }
 
     string sub = cmd[1];
     sub.ToLowercase();
+    if (sub == "fallback" || sub == "menu" || sub == "classic")
+    {
+        g_Scheduler.SetTimeout("OpenMainMenuDelayed", 0.05f, EHandle(p));
+        return HOOK_HANDLED;
+    }
     if(sub=="version" || sub=="gear")
     {
         if(sub=="gear" && cmd.ArgC()==3 && cmd[2]=="test")

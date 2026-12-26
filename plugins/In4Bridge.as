@@ -1,10 +1,10 @@
-// In4Bridge.as — Standalone In4 UI Bridge v3 (Vanilla Sven Co-op 5.26, pure LF)
+// In4Bridge.as — Standalone In4 UI Bridge v5 (Vanilla Sven Co-op 5.26, pure LF)
 // Completely isolated from ProjectSvenDivision (\x01SDIV| / .sdiv_hello / $i_sdiv_active):
 //   - Wire prefix:    \x01IN4| (TextMsg / HUD_PRINTCONSOLE, payload <= 168B, UTF-8 safe)
 //   - Handshake cmd:  .in4_hello <0|1> [clientVer]
-//   - Action cmd:     .in4_cmd buy <idx|98|99> | ult <gun> <0|1|2|9> | aw <1|2|3> <arg> | sync <buy|ult|aw|all>
+//   - Action cmd:     .in4_cmd buy|ult|aw|wm|xp|sync ...
 //   - Activation key: $i_in4_active (1=active, 0=vanilla CTextMenu fallback)
-//   - Zero $s_* CustomKeyvalues (pure $i_* integer IPC with BuyMenu.as and WeaponMastery.as)
+//   - Zero $s_* CustomKeyvalues (pure $i_* integer IPC with BuyMenu, WeaponMastery, PlayerXP)
 //   - Zero HUD text channels 1~4 occupied
 //   - Players who never activate receive ZERO \x01IN4| packets.
 // Load order: independent of damage chain; place after PlayerXP.
@@ -15,19 +15,27 @@ const int    IN4_PROTO_VER       = 1;
 const int    IN4_SHOP_VER        = 1;
 const int    IN4_ULT_VER         = 1;
 const int    IN4_AW_VER          = 1;
+const int    IN4_WM_VER          = 1;
+const int    IN4_XP_VER          = 1;
+const int    IN4_FARM_VER        = 1;
 const int    IN4_SHOP_ITEM_COUNT = 28;
 const int    IN4_ULT_GUN_COUNT   = 28;
 const int    IN4_AW_GUN_COUNT    = 28;
-const string IN4_CAPS            = "buy,ult,aw";
+const int    IN4_WM_SKILL_COUNT  = 18;
+const int    IN4_XP_SKILL_COUNT  = 11;
+const string IN4_CAPS            = "buy,ult,aw,wm,xp,farm";
 const string IN4_STORE_DIR       = "scripts/plugins/store/";
 const float  IN4_DIFF_INTERVAL   = 0.15f;
 const float  IN4_BUY_COOLDOWN    = 0.15f;
 const float  IN4_ULT_COOLDOWN    = 0.15f;
 const float  IN4_AW_COOLDOWN     = 0.15f;
+const float  IN4_WM_COOLDOWN     = 0.15f;
+const float  IN4_XP_COOLDOWN     = 0.15f;
+const float  IN4_FARM_COOLDOWN   = 0.15f;
 const float  IN4_SYNC_COOLDOWN   = 0.50f;
 const float  IN4_RL_ACK_COOLDOWN = 0.50f;
 
-// Buy ACK codes aligned with client in4_net / ui_buy
+// Buy ACK codes
 const int IN4_ACK_OK          = 0;
 const int IN4_ACK_NO_MONEY    = 1;
 const int IN4_ACK_DEAD        = 2;
@@ -37,7 +45,7 @@ const int IN4_ACK_RATE_LIMIT  = 5;
 const int IN4_ACK_RTD         = 6;
 const int IN4_ACK_NO_LAST     = 7;
 
-// Ult ACK codes aligned with client in4_net / ui_ult
+// Ult ACK codes
 const int IN4_ULT_ACK_OK      = 0;
 const int IN4_ULT_ACK_LOCKED  = 1;
 const int IN4_ULT_ACK_BUSY    = 2;
@@ -46,16 +54,21 @@ const int IN4_ULT_ACK_AUTO_ON = 4;
 const int IN4_ULT_ACK_AUTO_OF = 5;
 const int IN4_ULT_ACK_RL      = 6;
 
-// Awakening ACK codes aligned with client in4_net / ui_aw
-const int IN4_AW_ACK_HUD_ON   = 0;
-const int IN4_AW_ACK_HUD_OFF  = 1;
-const int IN4_AW_ACK_FX_ON    = 2;
-const int IN4_AW_ACK_FX_OFF   = 3;
-const int IN4_AW_ACK_MOD_R1   = 4;
-const int IN4_AW_ACK_MOD_R2   = 5;
-const int IN4_AW_ACK_MOD_R3   = 6;
+// Awakening ACK codes
 const int IN4_AW_ACK_BAD      = 7;
 const int IN4_AW_ACK_RL       = 8;
+
+// WM / FX / Record ACK codes
+const int IN4_WM_ACK_BAD      = 10;
+const int IN4_WM_ACK_RL       = 11;
+
+// XP ACK codes
+const int IN4_XP_ACK_BAD      = 10;
+const int IN4_XP_ACK_RL       = 11;
+
+// Farm Admin ACK codes
+const int IN4_FM_ACK_BAD      = 9;
+const int IN4_FM_ACK_RL       = 10;
 
 class In4State
 {
@@ -64,13 +77,19 @@ class In4State
     int   buyReqSeq   = 0;
     int   ultReqSeq   = 0;
     int   awReqSeq    = 0;
+    int   wmReqSeq    = 0;
+    int   xpReqSeq    = 0;
+    int   farmReqSeq  = 0;
     float nextBuyAt   = 0.0f;
     float nextUltAt   = 0.0f;
     float nextAwAt    = 0.0f;
+    float nextWmAt    = 0.0f;
+    float nextXpAt    = 0.0f;
+    float nextFarmAt  = 0.0f;
     float nextSyncAt  = 0.0f;
     float nextRlAckAt = 0.0f;
 
-    // Last-sent !buy snapshot cache (state diff engine)
+    // Last-sent !buy snapshot cache
     bool  hasSent     = false;
     int   lastMoney   = -1;
     int   lastFlags   = -1;
@@ -79,7 +98,7 @@ class In4State
     int   lastAckRaw  = 0;
     int   lastOpenSeq = 0;
 
-    // Last-sent !ult snapshot cache (state diff engine)
+    // Last-sent !ult snapshot cache
     bool  hasUltSent     = false;
     int   ultSeq         = 0;
     int   lastUltLimLo   = -1;
@@ -90,7 +109,7 @@ class In4State
     int   lastUltAckRaw  = 0;
     int   lastUltOpenSeq = 0;
 
-    // Last-sent !aw snapshot cache (state diff engine)
+    // Last-sent !aw snapshot cache
     bool  hasAwSent     = false;
     int   awSeq         = 0;
     int   lastAwMeta    = -1;
@@ -101,43 +120,62 @@ class In4State
     int   lastAwOpenSeq = 0;
     array<int> lastAwAx(IN4_AW_GUN_COUNT, -1);
 
+    // Last-sent !wm / !fx / !record snapshot cache
+    bool  hasWmSent     = false;
+    int   wmSeq         = 0;
+    int   lastWmMeta    = -1;
+    int   lastWmFxMask  = -1;
+    int   lastWmAckRaw  = 0;
+    int   lastWmOpenSeq = 0;
+    array<int> lastWmSk(IN4_WM_SKILL_COUNT, -1);
+    array<int> lastWmRec(8, -1);
+    array<int> lastWmKl(IN4_AW_GUN_COUNT, -1);
+
+    // Last-sent !xp snapshot cache
+    bool  hasXpSent     = false;
+    int   xpSeq         = 0;
+    int   lastXpAckRaw  = 0;
+    int   lastXpOpenSeq = 0;
+    array<int> lastXp1(7, -1);
+    array<int> lastXp2(7, -1);
+
+    // Last-sent admin !farm snapshot cache
+    bool  hasFarmSent   = false;
+    int   farmSeq       = 0;
+    int   lastFarmAck   = 0;
+    array<int> lastFm1(5, -1);
+    array<int> lastFm2(4, -1);
+
     void ResetSnapshot()
     {
-        hasSent     = false;
-        lastMoney   = -1;
-        lastFlags   = -1;
-        lastAp      = -1;
-        lastBuyIdx  = -1;
-        lastAckRaw  = 0;
-        lastOpenSeq = 0;
+        hasSent = false; lastMoney = -1; lastFlags = -1; lastAp = -1; lastBuyIdx = -1;
+        lastAckRaw = 0; lastOpenSeq = 0;
 
-        hasUltSent     = false;
-        lastUltLimLo   = -1;
-        lastUltLimHi   = -1;
-        lastUltPikLo   = -1;
-        lastUltPikHi   = -1;
-        lastUltMeta    = -1;
-        lastUltAckRaw  = 0;
-        lastUltOpenSeq = 0;
+        hasUltSent = false; lastUltLimLo = -1; lastUltLimHi = -1; lastUltPikLo = -1; lastUltPikHi = -1;
+        lastUltMeta = -1; lastUltAckRaw = 0; lastUltOpenSeq = 0;
 
-        hasAwSent     = false;
-        lastAwMeta    = -1;
-        lastAwRkLo    = -1;
-        lastAwRkMid   = -1;
-        lastAwRkHi    = -1;
-        lastAwAckRaw  = 0;
-        lastAwOpenSeq = 0;
-        for (uint j = 0; j < lastAwAx.length(); ++j)
-            lastAwAx[j] = -1;
+        hasAwSent = false; lastAwMeta = -1; lastAwRkLo = -1; lastAwRkMid = -1; lastAwRkHi = -1;
+        lastAwAckRaw = 0; lastAwOpenSeq = 0;
+        for (uint j = 0; j < lastAwAx.length(); ++j) lastAwAx[j] = -1;
+
+        hasWmSent = false; lastWmMeta = -1; lastWmFxMask = -1; lastWmAckRaw = 0; lastWmOpenSeq = 0;
+        for (uint i = 0; i < lastWmSk.length(); ++i) lastWmSk[i] = -1;
+        for (uint i = 0; i < lastWmRec.length(); ++i) lastWmRec[i] = -1;
+        for (uint i = 0; i < lastWmKl.length(); ++i) lastWmKl[i] = -1;
+
+        hasXpSent = false; lastXpAckRaw = 0; lastXpOpenSeq = 0;
+        for (uint i = 0; i < lastXp1.length(); ++i) lastXp1[i] = -1;
+        for (uint i = 0; i < lastXp2.length(); ++i) lastXp2[i] = -1;
+
+        hasFarmSent = false; lastFarmAck = 0;
+        for (uint i = 0; i < lastFm1.length(); ++i) lastFm1[i] = -1;
+        for (uint i = 0; i < lastFm2.length(); ++i) lastFm2[i] = -1;
     }
 
     void ResetCooldowns()
     {
-        nextBuyAt   = 0.0f;
-        nextUltAt   = 0.0f;
-        nextAwAt    = 0.0f;
-        nextSyncAt  = 0.0f;
-        nextRlAckAt = 0.0f;
+        nextBuyAt = 0.0f; nextUltAt = 0.0f; nextAwAt = 0.0f; nextWmAt = 0.0f;
+        nextXpAt = 0.0f; nextFarmAt = 0.0f; nextSyncAt = 0.0f; nextRlAckAt = 0.0f;
     }
 }
 
@@ -149,7 +187,7 @@ CScheduledFunction@ g_diffTimer   = null;
 void PluginInit()
 {
     g_Module.ScriptInfo.SetAuthor("In4_Server");
-    g_Module.ScriptInfo.SetContactInfo("In4Bridge v3 - Isolated \\x01IN4| UI Bridge (!buy + !ult + !aw)");
+    g_Module.ScriptInfo.SetContactInfo("In4Bridge v6 - Isolated \\x01IN4| UI Bridge (!buy+!ult+!aw+!wm+!xp+!farm)");
 
     for (uint i = 1; i < g_in4.length(); ++i)
         @g_in4[i] = In4State();
@@ -174,6 +212,9 @@ void MapInit()
             g_in4[i].buyReqSeq = 0;
             g_in4[i].ultReqSeq = 0;
             g_in4[i].awReqSeq  = 0;
+            g_in4[i].wmReqSeq  = 0;
+            g_in4[i].xpReqSeq  = 0;
+            g_in4[i].farmReqSeq = 0;
         }
     }
     @g_diffTimer = g_Scheduler.SetInterval("TickDiff", IN4_DIFF_INTERVAL, g_Scheduler.REPEAT_INFINITE_TIMES);
@@ -305,10 +346,9 @@ void ClearPlayerBridge(CBasePlayer@ p, int id)
 {
     if (id >= 1 && id < int(g_in4.length()) && g_in4[id] !is null)
     {
-        g_in4[id].active    = false;
-        g_in4[id].buyReqSeq = 0;
-        g_in4[id].ultReqSeq = 0;
-        g_in4[id].awReqSeq  = 0;
+        g_in4[id].active = false;
+        g_in4[id].buyReqSeq = 0; g_in4[id].ultReqSeq = 0; g_in4[id].awReqSeq = 0;
+        g_in4[id].wmReqSeq = 0; g_in4[id].xpReqSeq = 0; g_in4[id].farmReqSeq = 0;
         g_in4[id].ResetCooldowns();
         g_in4[id].ResetSnapshot();
     }
@@ -318,12 +358,12 @@ void ClearPlayerBridge(CBasePlayer@ p, int id)
         if (kv !is null)
         {
             kv.SetKeyvalue("$i_in4_active",  0);
-            kv.SetKeyvalue("$i_in4_buy_req", 0);
-            kv.SetKeyvalue("$i_in4_buy_seq", 0);
-            kv.SetKeyvalue("$i_in4_ult_req", 0);
-            kv.SetKeyvalue("$i_in4_ult_seq", 0);
-            kv.SetKeyvalue("$i_in4_aw_req",  0);
-            kv.SetKeyvalue("$i_in4_aw_seq",  0);
+            kv.SetKeyvalue("$i_in4_buy_req", 0); kv.SetKeyvalue("$i_in4_buy_seq", 0);
+            kv.SetKeyvalue("$i_in4_ult_req", 0); kv.SetKeyvalue("$i_in4_ult_seq", 0);
+            kv.SetKeyvalue("$i_in4_aw_req",  0); kv.SetKeyvalue("$i_in4_aw_seq",  0);
+            kv.SetKeyvalue("$i_in4_wm_req",  0); kv.SetKeyvalue("$i_in4_wm_seq",  0);
+            kv.SetKeyvalue("$i_in4_xp_req",  0); kv.SetKeyvalue("$i_in4_xp_seq",  0);
+            kv.SetKeyvalue("$i_in4_farm_req", 0); kv.SetKeyvalue("$i_in4_farm_seq", 0);
         }
     }
 }
@@ -359,7 +399,9 @@ void SendWire(CBasePlayer@ p, const string& in payload, bool reliable = true)
 void SendHello(CBasePlayer@ p)
 {
     int permFlags = (g_PlayerFuncs.AdminLevel(p) >= ADMIN_YES) ? 1 : 0;
-    SendWire(p, "HELLO|" + IN4_PROTO_VER + "|" + IN4_SHOP_VER + "|" + IN4_CAPS + "|" + IN4_ULT_VER + "|" + permFlags + "|" + IN4_AW_VER, true);
+    SendWire(p, "HELLO|" + IN4_PROTO_VER + "|" + IN4_SHOP_VER + "|" + IN4_CAPS
+                + "|" + IN4_ULT_VER + "|" + permFlags + "|" + IN4_AW_VER
+                + "|" + IN4_WM_VER + "|" + IN4_XP_VER + "|" + IN4_FARM_VER, true);
 }
 
 // ==================== !buy Diff Emitter ====================
@@ -408,13 +450,8 @@ void PushPendingAck(CBasePlayer@ p, In4State@ st)
     int raw = GetKvInt(kv, "$i_buy_ack", 0);
     if (raw <= 0 || raw == st.lastAckRaw) return;
     st.lastAckRaw = raw;
-
-    int ackSeq  = raw & 0xFF;
-    int code    = (raw >> 8) & 0xFF;
-    int itemIdx = (raw >> 16) & 0xFF;
-    int money   = GetKvInt(kv, "$i_buy_money", 0);
-    if (money < 0) money = 0;
-
+    int ackSeq = raw & 0xFF, code = (raw >> 8) & 0xFF, itemIdx = (raw >> 16) & 0xFF;
+    int money = GetKvInt(kv, "$i_buy_money", 0); if (money < 0) money = 0;
     SendWire(p, "ACK|buy|" + ackSeq + "|" + code + "|" + itemIdx + "|" + money, true);
 }
 
@@ -425,28 +462,17 @@ void PushPendingOpen(CBasePlayer@ p, In4State@ st)
     int openSeq = GetKvInt(kv, "$i_buy_open_seq", 0);
     if (openSeq <= 0 || openSeq == st.lastOpenSeq) return;
     st.lastOpenSeq = openSeq;
-
     PushBuySnapshot(p, st, true);
     SendWire(p, "OPEN|buy", true);
 }
 
-// ==================== !ult Diff Emitter (Single ~74B Packet) ====================
+// ==================== !ult Diff Emitter ====================
 
 string EncodePacked2BitDigits(int lo, int hi, int maxDigit)
 {
     string outStr = "";
-    for (int j = 0; j < 14; ++j)
-    {
-        int v = (lo >> (j * 2)) & 3;
-        if (v > maxDigit) v = maxDigit;
-        outStr += "" + v;
-    }
-    for (int j = 14; j < IN4_ULT_GUN_COUNT; ++j)
-    {
-        int v = (hi >> ((j - 14) * 2)) & 3;
-        if (v > maxDigit) v = maxDigit;
-        outStr += "" + v;
-    }
+    for (int j = 0; j < 14; ++j) { int v = (lo >> (j * 2)) & 3; if (v > maxDigit) v = maxDigit; outStr += "" + v; }
+    for (int j = 14; j < IN4_ULT_GUN_COUNT; ++j) { int v = (hi >> ((j - 14) * 2)) & 3; if (v > maxDigit) v = maxDigit; outStr += "" + v; }
     return outStr;
 }
 
@@ -456,38 +482,21 @@ void PushUltSnapshot(CBasePlayer@ p, In4State@ st, bool force)
     CustomKeyvalues@ kv = p.GetCustomKeyvalues();
     if (kv is null || !kv.HasKeyvalue("$i_wm_ult_meta")) return;
 
-    int limLo = GetKvInt(kv, "$i_wm_lim_lo", 0);
-    int limHi = GetKvInt(kv, "$i_wm_lim_hi", 0);
-    int pikLo = GetKvInt(kv, "$i_wm_pik_lo", 0);
-    int pikHi = GetKvInt(kv, "$i_wm_pik_hi", 0);
+    int limLo = GetKvInt(kv, "$i_wm_lim_lo", 0), limHi = GetKvInt(kv, "$i_wm_lim_hi", 0);
+    int pikLo = GetKvInt(kv, "$i_wm_pik_lo", 0), pikHi = GetKvInt(kv, "$i_wm_pik_hi", 0);
     int meta  = GetKvInt(kv, "$i_wm_ult_meta", 0);
-
-    bool changed = (!st.hasUltSent)
-                || limLo != st.lastUltLimLo
-                || limHi != st.lastUltLimHi
-                || pikLo != st.lastUltPikLo
-                || pikHi != st.lastUltPikHi
-                || meta  != st.lastUltMeta;
-
+    bool changed = (!st.hasUltSent) || limLo != st.lastUltLimLo || limHi != st.lastUltLimHi
+                || pikLo != st.lastUltPikLo || pikHi != st.lastUltPikHi || meta != st.lastUltMeta;
     if (!force && !changed) return;
 
     if (++st.ultSeq > 999999999) st.ultSeq = 1;
-    st.hasUltSent   = true;
-    st.lastUltLimLo = limLo;
-    st.lastUltLimHi = limHi;
-    st.lastUltPikLo = pikLo;
-    st.lastUltPikHi = pikHi;
-    st.lastUltMeta  = meta;
+    st.hasUltSent = true; st.lastUltLimLo = limLo; st.lastUltLimHi = limHi;
+    st.lastUltPikLo = pikLo; st.lastUltPikHi = pikHi; st.lastUltMeta = meta;
 
-    int curGun = (meta & 0x3F) - 1;
-    if (curGun < -1 || curGun >= IN4_ULT_GUN_COUNT) curGun = -1;
-    int flags = ((meta & 64) != 0 ? 1 : 0)
-              | ((meta & 128) != 0 ? 2 : 0)
-              | ((meta & 256) != 0 ? 4 : 0);
-
-    string limStr = EncodePacked2BitDigits(limLo, limHi, 3);
-    string pikStr = EncodePacked2BitDigits(pikLo, pikHi, 2);
-    SendWire(p, "ULT|" + st.ultSeq + "|" + curGun + "|" + flags + "|" + limStr + "|" + pikStr, true);
+    int curGun = (meta & 0x3F) - 1; if (curGun < -1 || curGun >= IN4_ULT_GUN_COUNT) curGun = -1;
+    int flags = ((meta & 64) != 0 ? 1 : 0) | ((meta & 128) != 0 ? 2 : 0) | ((meta & 256) != 0 ? 4 : 0);
+    SendWire(p, "ULT|" + st.ultSeq + "|" + curGun + "|" + flags + "|"
+                + EncodePacked2BitDigits(limLo, limHi, 3) + "|" + EncodePacked2BitDigits(pikLo, pikHi, 2), true);
 }
 
 void PushPendingUltAck(CBasePlayer@ p, In4State@ st)
@@ -497,12 +506,7 @@ void PushPendingUltAck(CBasePlayer@ p, In4State@ st)
     int raw = GetKvInt(kv, "$i_wm_ult_ack", 0);
     if (raw <= 0 || raw == st.lastUltAckRaw) return;
     st.lastUltAckRaw = raw;
-
-    int ackSeq = raw & 0xFF;
-    int code   = (raw >> 8) & 0xFF;
-    int gunIdx = (raw >> 16) & 0x3F;
-    int slot   = (raw >> 22) & 0x3;
-    SendWire(p, "ACK|ult|" + ackSeq + "|" + code + "|" + gunIdx + "|" + slot, true);
+    SendWire(p, "ACK|ult|" + (raw & 0xFF) + "|" + ((raw >> 8) & 0xFF) + "|" + ((raw >> 16) & 0x3F) + "|" + ((raw >> 22) & 3), true);
 }
 
 void PushPendingUltOpen(CBasePlayer@ p, In4State@ st)
@@ -512,34 +516,18 @@ void PushPendingUltOpen(CBasePlayer@ p, In4State@ st)
     int openSeq = GetKvInt(kv, "$i_wm_open_seq", 0);
     if (openSeq <= 0 || openSeq == st.lastUltOpenSeq) return;
     st.lastUltOpenSeq = openSeq;
-
     PushUltSnapshot(p, st, true);
     SendWire(p, "OPEN|ult", true);
 }
 
-// ==================== !aw Diff Emitter (AWH ~55B + 2x AWX <= 125B) ====================
+// ==================== !aw Diff Emitter ====================
 
 string EncodePacked3BitRanks(int lo, int mid, int hi)
 {
     string outStr = "";
-    for (int j = 0; j < 10; ++j)
-    {
-        int r = (lo >> (j * 3)) & 7;
-        if (r > 5) r = 5;
-        outStr += "" + r;
-    }
-    for (int j = 0; j < 10; ++j)
-    {
-        int r = (mid >> (j * 3)) & 7;
-        if (r > 5) r = 5;
-        outStr += "" + r;
-    }
-    for (int j = 0; j < 8; ++j)
-    {
-        int r = (hi >> (j * 3)) & 7;
-        if (r > 5) r = 5;
-        outStr += "" + r;
-    }
+    for (int j = 0; j < 10; ++j) { int r = (lo >> (j * 3)) & 7; if (r > 5) r = 5; outStr += "" + r; }
+    for (int j = 0; j < 10; ++j) { int r = (mid >> (j * 3)) & 7; if (r > 5) r = 5; outStr += "" + r; }
+    for (int j = 0; j < 8; ++j)  { int r = (hi >> (j * 3)) & 7; if (r > 5) r = 5; outStr += "" + r; }
     return outStr;
 }
 
@@ -549,80 +537,40 @@ void PushAwSnapshot(CBasePlayer@ p, In4State@ st, bool force)
     CustomKeyvalues@ kv = p.GetCustomKeyvalues();
     if (kv is null || !kv.HasKeyvalue("$i_wm_aw_meta")) return;
 
-    int meta  = GetKvInt(kv, "$i_wm_aw_meta", 0);
-    int rkLo  = GetKvInt(kv, "$i_wm_aw_rk_lo", 0);
-    int rkMid = GetKvInt(kv, "$i_wm_aw_rk_mid", 0);
-    int rkHi  = GetKvInt(kv, "$i_wm_aw_rk_hi", 0);
-
-    bool headChanged = (!st.hasAwSent)
-                    || meta  != st.lastAwMeta
-                    || rkLo  != st.lastAwRkLo
-                    || rkMid != st.lastAwRkMid
-                    || rkHi  != st.lastAwRkHi;
-
-    bool part0Changed = !st.hasAwSent;
-    bool part1Changed = !st.hasAwSent;
+    int meta = GetKvInt(kv, "$i_wm_aw_meta", 0);
+    int rkLo = GetKvInt(kv, "$i_wm_aw_rk_lo", 0), rkMid = GetKvInt(kv, "$i_wm_aw_rk_mid", 0), rkHi = GetKvInt(kv, "$i_wm_aw_rk_hi", 0);
+    bool headChanged = (!st.hasAwSent) || meta != st.lastAwMeta || rkLo != st.lastAwRkLo || rkMid != st.lastAwRkMid || rkHi != st.lastAwRkHi;
+    bool part0Changed = !st.hasAwSent, part1Changed = !st.hasAwSent;
     array<int> curAx(IN4_AW_GUN_COUNT, 0);
     for (int j = 0; j < IN4_AW_GUN_COUNT; ++j)
     {
-        int v = GetKvInt(kv, "$i_wm_ax_" + j, 0);
-        if (v < 0) v = 0;
-        if (v > 9999999) v = 9999999;
+        int v = GetKvInt(kv, "$i_wm_ax_" + j, 0); if (v < 0) v = 0; if (v > 9999999) v = 9999999;
         curAx[j] = v;
-        if (v != st.lastAwAx[j])
-        {
-            if (j < 14) part0Changed = true;
-            else part1Changed = true;
-        }
+        if (v != st.lastAwAx[j]) { if (j < 14) part0Changed = true; else part1Changed = true; }
     }
-
     if (!force && !headChanged && !part0Changed && !part1Changed) return;
 
     if (++st.awSeq > 999999999) st.awSeq = 1;
     st.hasAwSent = true;
-
     if (force || headChanged)
     {
-        st.lastAwMeta  = meta;
-        st.lastAwRkLo  = rkLo;
-        st.lastAwRkMid = rkMid;
-        st.lastAwRkHi  = rkHi;
-
-        int curGun = (meta & 0x3F) - 1;
-        if (curGun < -1 || curGun >= IN4_AW_GUN_COUNT) curGun = -1;
-        int showAw = (meta & 64) != 0 ? 1 : 0;
-        int fxOn   = (meta & 128) != 0 ? 2 : 0;
-        int modeR  = (meta >> 8) & 3;
-        if (modeR < 1 || modeR > 3) modeR = 2;
-        int flags  = showAw | fxOn | (modeR << 2);
-        int coll   = (meta >> 10) & 0x3F;
-        if (coll > IN4_AW_GUN_COUNT) coll = IN4_AW_GUN_COUNT;
-
-        string ranks = EncodePacked3BitRanks(rkLo, rkMid, rkHi);
-        SendWire(p, "AWH|" + st.awSeq + "|" + curGun + "|" + coll + "|" + flags + "|" + ranks, true);
+        st.lastAwMeta = meta; st.lastAwRkLo = rkLo; st.lastAwRkMid = rkMid; st.lastAwRkHi = rkHi;
+        int curGun = (meta & 0x3F) - 1; if (curGun < -1 || curGun >= IN4_AW_GUN_COUNT) curGun = -1;
+        int modeR = (meta >> 8) & 3; if (modeR < 1 || modeR > 3) modeR = 2;
+        int flags = ((meta & 64) != 0 ? 1 : 0) | ((meta & 128) != 0 ? 2 : 0) | (modeR << 2);
+        int coll = (meta >> 10) & 0x3F; if (coll > IN4_AW_GUN_COUNT) coll = IN4_AW_GUN_COUNT;
+        SendWire(p, "AWH|" + st.awSeq + "|" + curGun + "|" + coll + "|" + flags + "|" + EncodePacked3BitRanks(rkLo, rkMid, rkHi), true);
     }
-
     if (force || part0Changed)
     {
         string list0 = "";
-        for (int j = 0; j < 14; ++j)
-        {
-            st.lastAwAx[j] = curAx[j];
-            if (j > 0) list0 += ",";
-            list0 += "" + curAx[j];
-        }
+        for (int j = 0; j < 14; ++j) { st.lastAwAx[j] = curAx[j]; if (j > 0) list0 += ","; list0 += "" + curAx[j]; }
         SendWire(p, "AWX|" + st.awSeq + "|0|" + list0, true);
     }
-
     if (force || part1Changed)
     {
         string list1 = "";
-        for (int j = 14; j < IN4_AW_GUN_COUNT; ++j)
-        {
-            st.lastAwAx[j] = curAx[j];
-            if (j > 14) list1 += ",";
-            list1 += "" + curAx[j];
-        }
+        for (int j = 14; j < IN4_AW_GUN_COUNT; ++j) { st.lastAwAx[j] = curAx[j]; if (j > 14) list1 += ","; list1 += "" + curAx[j]; }
         SendWire(p, "AWX|" + st.awSeq + "|1|" + list1, true);
     }
 }
@@ -634,11 +582,7 @@ void PushPendingAwAck(CBasePlayer@ p, In4State@ st)
     int raw = GetKvInt(kv, "$i_wm_aw_ack", 0);
     if (raw <= 0 || raw == st.lastAwAckRaw) return;
     st.lastAwAckRaw = raw;
-
-    int ackSeq = raw & 0xFF;
-    int code   = (raw >> 8) & 0xFF;
-    int val    = (raw >> 16) & 0xFF;
-    SendWire(p, "ACK|aw|" + ackSeq + "|" + code + "|" + val, true);
+    SendWire(p, "ACK|aw|" + (raw & 0xFF) + "|" + ((raw >> 8) & 0xFF) + "|" + ((raw >> 16) & 0xFF), true);
 }
 
 void PushPendingAwOpen(CBasePlayer@ p, In4State@ st)
@@ -648,9 +592,214 @@ void PushPendingAwOpen(CBasePlayer@ p, In4State@ st)
     int openSeq = GetKvInt(kv, "$i_wm_aw_open_seq", 0);
     if (openSeq <= 0 || openSeq == st.lastAwOpenSeq) return;
     st.lastAwOpenSeq = openSeq;
-
     PushAwSnapshot(p, st, true);
     SendWire(p, "OPEN|aw", true);
+}
+
+// ==================== !wm / !fx / !record Diff Emitter ====================
+
+void PushWmSnapshot(CBasePlayer@ p, In4State@ st, bool force)
+{
+    if (p is null || st is null) return;
+    CustomKeyvalues@ kv = p.GetCustomKeyvalues();
+    if (kv is null || !kv.HasKeyvalue("$i_wm_meta")) return;
+
+    int meta = GetKvInt(kv, "$i_wm_meta", 0);
+    int fxMask = GetKvInt(kv, "$i_wm_fx_mask", 0); if (fxMask < 0) fxMask = 0; if (fxMask > 524287) fxMask = 524287;
+    bool headChanged = (!st.hasWmSent) || meta != st.lastWmMeta || fxMask != st.lastWmFxMask;
+
+    bool skChanged = !st.hasWmSent;
+    array<int> curSk(IN4_WM_SKILL_COUNT, 0);
+    for (int i = 0; i < IN4_WM_SKILL_COUNT; ++i) { curSk[i] = GetKvInt(kv, "$i_wm_sk_" + i, 0); if (curSk[i] != st.lastWmSk[i]) skChanged = true; }
+
+    array<string> recKeys = { "$i_wm_st_total", "$i_wm_st_cred", "$i_wm_st_chain", "$i_wm_st_best",
+                              "$i_wm_st_multi", "$i_wm_st_single", "$i_wm_st_dps", "$i_wm_st_fast" };
+    bool recChanged = !st.hasWmSent;
+    array<int> curRec(8, 0);
+    for (int i = 0; i < 8; ++i) { int v = GetKvInt(kv, recKeys[i], 0); if (v < 0) v = 0; if (v > 999999999) v = 999999999; curRec[i] = v; if (v != st.lastWmRec[i]) recChanged = true; }
+
+    bool kl0Changed = !st.hasWmSent, kl1Changed = !st.hasWmSent;
+    array<int> curKl(IN4_AW_GUN_COUNT, 0);
+    for (int j = 0; j < IN4_AW_GUN_COUNT; ++j)
+    {
+        int v = GetKvInt(kv, "$i_wm_kl_" + j, 0); if (v < 0) v = 0; if (v > 9999999) v = 9999999;
+        curKl[j] = v;
+        if (v != st.lastWmKl[j]) { if (j < 14) kl0Changed = true; else kl1Changed = true; }
+    }
+    if (!force && !headChanged && !skChanged && !recChanged && !kl0Changed && !kl1Changed) return;
+
+    if (++st.wmSeq > 999999999) st.wmSeq = 1;
+    st.hasWmSent = true;
+    if (force || headChanged)
+    {
+        st.lastWmMeta = meta; st.lastWmFxMask = fxMask;
+        int curGrp = (meta & 0x1F) - 1; if (curGrp < -1 || curGrp >= IN4_WM_SKILL_COUNT) curGrp = -1;
+        int flags = ((meta & 32) != 0 ? 1 : 0) | ((meta & 64) != 0 ? 2 : 0) | ((meta & 128) != 0 ? 4 : 0);
+        int fxMode = (meta >> 8) & 3;
+        int fxCol = (meta >> 10) & 7; if (fxCol > 5) fxCol = 0;
+        int modeFX = (meta >> 13) & 7;
+        SendWire(p, "WMH|" + st.wmSeq + "|" + curGrp + "|" + flags + "|" + fxMode + "|" + fxCol + "|" + fxMask + "|" + modeFX, true);
+    }
+    if (force || skChanged)
+    {
+        string lvStr = "", prStr = "";
+        for (int i = 0; i < IN4_WM_SKILL_COUNT; ++i)
+        {
+            st.lastWmSk[i] = curSk[i];
+            int lv = curSk[i] & 0xFF; if (lv > 100) lv = 100;
+            int pr = (curSk[i] >> 8) & 0xFF; if (pr > 99) pr = 99;
+            if (i > 0) { lvStr += ","; prStr += ","; }
+            lvStr += "" + lv; prStr += "" + pr;
+        }
+        SendWire(p, "WML|" + st.wmSeq + "|" + lvStr, true);
+        SendWire(p, "WMP|" + st.wmSeq + "|" + prStr, true);
+    }
+    if (force || recChanged)
+    {
+        string rStr = "";
+        for (int i = 0; i < 8; ++i) { st.lastWmRec[i] = curRec[i]; if (i > 0) rStr += "|"; rStr += "" + curRec[i]; }
+        SendWire(p, "WMR|" + st.wmSeq + "|" + rStr, true);
+    }
+    if (force || kl0Changed)
+    {
+        string k0 = "";
+        for (int j = 0; j < 14; ++j) { st.lastWmKl[j] = curKl[j]; if (j > 0) k0 += ","; k0 += "" + curKl[j]; }
+        SendWire(p, "WMK|" + st.wmSeq + "|0|" + k0, true);
+    }
+    if (force || kl1Changed)
+    {
+        string k1 = "";
+        for (int j = 14; j < IN4_AW_GUN_COUNT; ++j) { st.lastWmKl[j] = curKl[j]; if (j > 14) k1 += ","; k1 += "" + curKl[j]; }
+        SendWire(p, "WMK|" + st.wmSeq + "|1|" + k1, true);
+    }
+}
+
+void PushPendingWmAck(CBasePlayer@ p, In4State@ st)
+{
+    CustomKeyvalues@ kv = p.GetCustomKeyvalues();
+    if (kv is null) return;
+    int raw = GetKvInt(kv, "$i_wm_ack", 0);
+    if (raw <= 0 || raw == st.lastWmAckRaw) return;
+    st.lastWmAckRaw = raw;
+    SendWire(p, "ACK|wm|" + (raw & 0xFF) + "|" + ((raw >> 8) & 0xFF) + "|" + ((raw >> 16) & 0xFF), true);
+}
+
+void PushPendingWmOpen(CBasePlayer@ p, In4State@ st)
+{
+    CustomKeyvalues@ kv = p.GetCustomKeyvalues();
+    if (kv is null) return;
+    int openRaw = GetKvInt(kv, "$i_wm_open_wm_seq", 0);
+    if (openRaw <= 0 || openRaw == st.lastWmOpenSeq) return;
+    st.lastWmOpenSeq = openRaw;
+    int tab = openRaw & 3;
+    PushWmSnapshot(p, st, true);
+    SendWire(p, tab == 1 ? "OPEN|fx" : (tab == 2 ? "OPEN|record" : "OPEN|wm"), true);
+}
+
+// ==================== !xp Diff Emitter (XP1 + XP2) ====================
+
+void PushXpSnapshot(CBasePlayer@ p, In4State@ st, bool force)
+{
+    if (p is null || st is null) return;
+    CustomKeyvalues@ kv = p.GetCustomKeyvalues();
+    if (kv is null || !kv.HasKeyvalue("$i_pxp_lv")) return;
+
+    array<string> k1 = { "$i_pxp_pres", "$i_pxp_lv", "$i_pxp_xp", "$i_pxp_need", "$i_pxp_pool", "$i_pxp_coins", "$i_pxp_kills" };
+    array<string> k2 = { "$i_pxp_umsk", "$i_pxp_emsk", "$i_pxp_hp", "$i_pxp_ap", "$i_pxp_flags", "$i_pxp_aura", "$i_pxp_gear" };
+
+    bool c1 = !st.hasXpSent, c2 = !st.hasXpSent;
+    array<int> v1(7, 0), v2(7, 0);
+    for (int i = 0; i < 7; ++i)
+    {
+        int a = GetKvInt(kv, k1[i], 0); if (a < 0) a = 0; if (a > 999999999) a = 999999999;
+        v1[i] = a; if (a != st.lastXp1[i]) c1 = true;
+        int b = GetKvInt(kv, k2[i], 0); if (b < 0) b = 0; if (b > 999999999) b = 999999999;
+        v2[i] = b; if (b != st.lastXp2[i]) c2 = true;
+    }
+    if (!force && !c1 && !c2) return;
+
+    if (++st.xpSeq > 999999999) st.xpSeq = 1;
+    st.hasXpSent = true;
+    if (force || c1)
+    {
+        string s = "";
+        for (int i = 0; i < 7; ++i) { st.lastXp1[i] = v1[i]; if (i > 0) s += "|"; s += "" + v1[i]; }
+        SendWire(p, "XP1|" + st.xpSeq + "|" + s, true);
+    }
+    if (force || c2)
+    {
+        string s = "";
+        for (int i = 0; i < 7; ++i) { st.lastXp2[i] = v2[i]; if (i > 0) s += "|"; s += "" + v2[i]; }
+        SendWire(p, "XP2|" + st.xpSeq + "|" + s, true);
+    }
+}
+
+void PushPendingXpAck(CBasePlayer@ p, In4State@ st)
+{
+    CustomKeyvalues@ kv = p.GetCustomKeyvalues();
+    if (kv is null) return;
+    int raw = GetKvInt(kv, "$i_pxp_ack", 0);
+    if (raw <= 0 || raw == st.lastXpAckRaw) return;
+    st.lastXpAckRaw = raw;
+    SendWire(p, "ACK|xp|" + (raw & 0xFF) + "|" + ((raw >> 8) & 0xFF) + "|" + ((raw >> 16) & 0xFF), true);
+}
+
+void PushPendingXpOpen(CBasePlayer@ p, In4State@ st)
+{
+    CustomKeyvalues@ kv = p.GetCustomKeyvalues();
+    if (kv is null) return;
+    int openSeq = GetKvInt(kv, "$i_pxp_open_seq", 0);
+    if (openSeq <= 0 || openSeq == st.lastXpOpenSeq) return;
+    st.lastXpOpenSeq = openSeq;
+    PushXpSnapshot(p, st, true);
+    SendWire(p, "OPEN|xp", true);
+}
+
+void PushFarmSnapshot(CBasePlayer@ p, In4State@ st, bool force)
+{
+    if (p is null || st is null || g_PlayerFuncs.AdminLevel(p) < ADMIN_YES) return;
+    CustomKeyvalues@ kv = p.GetCustomKeyvalues();
+    if (kv is null || !kv.HasKeyvalue("$i_lf_meta")) return;
+
+    array<string> k1 = { "$i_lf_meta", "$i_lf_opt_mask", "$i_lf_tune_mask", "$i_lf_dis_lo", "$i_lf_dis_hi" };
+    array<string> k2 = { "$i_lf_live", "$i_lf_sys", "$i_lf_perf", "$i_lf_ent" };
+    bool c1 = !st.hasFarmSent, c2 = !st.hasFarmSent;
+    array<int> v1(5, 0), v2(4, 0);
+    for (int i = 0; i < 5; ++i) { v1[i] = GetKvInt(kv, k1[i], 0); if (v1[i] != st.lastFm1[i]) c1 = true; }
+    for (int i = 0; i < 4; ++i) { v2[i] = GetKvInt(kv, k2[i], 0); if (v2[i] != st.lastFm2[i]) c2 = true; }
+    if (!force && !c1 && !c2) return;
+
+    if (++st.farmSeq > 999999999) st.farmSeq = 1;
+    st.hasFarmSent = true;
+    if (force || c1)
+    {
+        for (int i = 0; i < 5; ++i) st.lastFm1[i] = v1[i];
+        int meta = v1[0];
+        SendWire(p, "FM1|" + st.farmSeq + "|" + (meta & 3) + "|" + ((meta & 4) != 0 ? 1 : 0)
+                    + "|" + ((meta & 8) != 0 ? 1 : 0) + "|" + ((meta >> 4) & 0xFF)
+                    + "|" + v1[1] + "|" + v1[2] + "|" + v1[3] + "|" + v1[4], true);
+    }
+    if (force || c2)
+    {
+        for (int i = 0; i < 4; ++i) st.lastFm2[i] = v2[i];
+        int lv = v2[0], sy = v2[1], pf = v2[2], en = v2[3];
+        SendWire(p, "FM2|" + st.farmSeq + "|" + (lv & 0x3FF) + "|" + ((lv >> 10) & 0x3FF) + "|" + ((lv >> 20) & 0x3FF)
+                    + "|" + (sy & 0x3FF) + "|" + ((sy >> 10) & 0xFF) + "|" + ((sy >> 18) & 0xFF)
+                    + "|" + ((sy >> 26) & 1) + "|" + ((sy >> 27) & 1)
+                    + "|" + (pf & 0xFF) + "|" + ((pf >> 8) & 0xFF) + "|" + ((pf >> 16) & 0xFF) + "|" + ((pf >> 24) & 0xFF)
+                    + "|" + (en & 0xFFFF) + "|" + ((en >> 16) & 0xFFFF), true);
+    }
+}
+
+void PushPendingFarmAck(CBasePlayer@ p, In4State@ st)
+{
+    if (p is null || st is null || g_PlayerFuncs.AdminLevel(p) < ADMIN_YES) return;
+    CustomKeyvalues@ kv = p.GetCustomKeyvalues();
+    if (kv is null) return;
+    int raw = GetKvInt(kv, "$i_lf_ack", 0);
+    if (raw <= 0 || raw == st.lastFarmAck) return;
+    st.lastFarmAck = raw;
+    SendWire(p, "ACK|farm|" + (raw & 0xFF) + "|" + ((raw >> 8) & 0xFF) + "|" + ((raw >> 16) & 0xFF), true);
 }
 
 void TickDiff()
@@ -660,15 +809,12 @@ void TickDiff()
         CBasePlayer@ p = g_PlayerFuncs.FindPlayerByIndex(i);
         if (!IsActivePlayer(p, i)) continue;
         In4State@ st = g_in4[i];
-        PushPendingOpen(p, st);
-        PushBuySnapshot(p, st, false);
-        PushPendingAck(p, st);
-        PushPendingUltOpen(p, st);
-        PushUltSnapshot(p, st, false);
-        PushPendingUltAck(p, st);
-        PushPendingAwOpen(p, st);
-        PushAwSnapshot(p, st, false);
-        PushPendingAwAck(p, st);
+        PushPendingOpen(p, st);      PushBuySnapshot(p, st, false); PushPendingAck(p, st);
+        PushPendingUltOpen(p, st);   PushUltSnapshot(p, st, false); PushPendingUltAck(p, st);
+        PushPendingAwOpen(p, st);    PushAwSnapshot(p, st, false);  PushPendingAwAck(p, st);
+        PushPendingWmOpen(p, st);    PushWmSnapshot(p, st, false);  PushPendingWmAck(p, st);
+        PushPendingXpOpen(p, st);    PushXpSnapshot(p, st, false);  PushPendingXpAck(p, st);
+        PushFarmSnapshot(p, st, false); PushPendingFarmAck(p, st);
     }
 }
 
@@ -679,8 +825,7 @@ void ApplyState(CBasePlayer@ p, bool enable, bool persist)
     if (id < 1 || id >= int(g_in4.length()) || g_in4[id] is null) return;
     In4State@ st = g_in4[id];
 
-    if (!enable && st.active)
-        SendWire(p, "CLOSE|*", true);
+    if (!enable && st.active) SendWire(p, "CLOSE|*", true);
 
     st.active = enable;
     st.ResetSnapshot();
@@ -695,22 +840,26 @@ void ApplyState(CBasePlayer@ p, bool enable, bool persist)
         st.lastUltAckRaw  = GetKvInt(kv, "$i_wm_ult_ack", 0);
         st.lastAwOpenSeq  = GetKvInt(kv, "$i_wm_aw_open_seq", 0);
         st.lastAwAckRaw   = GetKvInt(kv, "$i_wm_aw_ack", 0);
+        st.lastWmOpenSeq  = GetKvInt(kv, "$i_wm_open_wm_seq", 0);
+        st.lastWmAckRaw   = GetKvInt(kv, "$i_wm_ack", 0);
+        st.lastXpOpenSeq  = GetKvInt(kv, "$i_pxp_open_seq", 0);
+        st.lastXpAckRaw   = GetKvInt(kv, "$i_pxp_ack", 0);
+        st.lastFarmAck    = GetKvInt(kv, "$i_lf_ack", 0);
         if (!enable)
         {
-            kv.SetKeyvalue("$i_in4_buy_req", 0);
-            kv.SetKeyvalue("$i_in4_ult_req", 0);
-            kv.SetKeyvalue("$i_in4_aw_req",  0);
+            kv.SetKeyvalue("$i_in4_buy_req", 0); kv.SetKeyvalue("$i_in4_ult_req", 0);
+            kv.SetKeyvalue("$i_in4_aw_req", 0);  kv.SetKeyvalue("$i_in4_wm_req", 0);
+            kv.SetKeyvalue("$i_in4_xp_req", 0);  kv.SetKeyvalue("$i_in4_farm_req", 0);
         }
     }
 
     if (persist) SavePref(p, enable);
-
     if (enable)
     {
         SendHello(p);
-        PushBuySnapshot(p, st, true);
-        PushUltSnapshot(p, st, true);
-        PushAwSnapshot(p, st, true);
+        PushBuySnapshot(p, st, true); PushUltSnapshot(p, st, true);
+        PushAwSnapshot(p, st, true);  PushWmSnapshot(p, st, true);
+        PushXpSnapshot(p, st, true);  PushFarmSnapshot(p, st, true);
     }
 }
 
@@ -721,12 +870,10 @@ void RestorePrefDelayed(EHandle hPlr, int attempt)
     int pref = LoadPref(p);
     if (pref < 0)
     {
-        if (attempt < 3)
-            g_Scheduler.SetTimeout("RestorePrefDelayed", 2.0f, hPlr, attempt + 1);
+        if (attempt < 3) g_Scheduler.SetTimeout("RestorePrefDelayed", 2.0f, hPlr, attempt + 1);
         return;
     }
-    if (pref == 1)
-        ApplyState(p, true, false);
+    if (pref == 1) ApplyState(p, true, false);
 }
 
 // ==================== Hooks & Client Commands ====================
@@ -760,24 +907,24 @@ void OnCmdAction(const CCommand@ args)
     CBasePlayer@ p = g_ConCommandSystem.GetCurrentPlayer();
     if (p is null || !p.IsConnected() || (p.pev.flags & FL_FAKECLIENT) != 0) return;
     const int id = p.entindex();
-    if (!IsActivePlayer(p, id)) return;
-    if (args.ArgC() < 3) return;
+    if (!IsActivePlayer(p, id) || args.ArgC() < 3) return;
 
     In4State@ st = g_in4[id];
-    string scope = args.Arg(1);
-    scope.ToLowercase();
+    string scope = args.Arg(1); scope.ToLowercase();
 
     // Self-heal cooldown timestamps if map change reset g_Engine.time
     if (st.nextSyncAt  > g_Engine.time + IN4_SYNC_COOLDOWN + 2.0f)   st.nextSyncAt  = 0.0f;
     if (st.nextBuyAt   > g_Engine.time + IN4_BUY_COOLDOWN + 2.0f)    st.nextBuyAt   = 0.0f;
     if (st.nextUltAt   > g_Engine.time + IN4_ULT_COOLDOWN + 2.0f)    st.nextUltAt   = 0.0f;
     if (st.nextAwAt    > g_Engine.time + IN4_AW_COOLDOWN + 2.0f)     st.nextAwAt    = 0.0f;
+    if (st.nextWmAt    > g_Engine.time + IN4_WM_COOLDOWN + 2.0f)     st.nextWmAt    = 0.0f;
+    if (st.nextXpAt    > g_Engine.time + IN4_XP_COOLDOWN + 2.0f)     st.nextXpAt    = 0.0f;
+    if (st.nextFarmAt  > g_Engine.time + IN4_FARM_COOLDOWN + 2.0f)   st.nextFarmAt  = 0.0f;
     if (st.nextRlAckAt > g_Engine.time + IN4_RL_ACK_COOLDOWN + 2.0f) st.nextRlAckAt = 0.0f;
 
     if (scope == "sync")
     {
-        string target = args.Arg(2);
-        target.ToLowercase();
+        string target = args.Arg(2); target.ToLowercase();
         if (g_Engine.time >= st.nextSyncAt)
         {
             st.nextSyncAt = g_Engine.time + IN4_SYNC_COOLDOWN;
@@ -785,35 +932,26 @@ void OnCmdAction(const CCommand@ args)
             if (target == "buy" || target == "all") PushBuySnapshot(p, st, true);
             if (target == "ult" || target == "all") PushUltSnapshot(p, st, true);
             if (target == "aw"  || target == "all") PushAwSnapshot(p, st, true);
+            if (target == "wm"  || target == "all") PushWmSnapshot(p, st, true);
+            if (target == "xp"  || target == "all") PushXpSnapshot(p, st, true);
+            if (target == "farm" || target == "all") PushFarmSnapshot(p, st, true);
         }
         return;
     }
 
+    CustomKeyvalues@ kv = p.GetCustomKeyvalues();
+    if (kv is null) return;
+
     if (scope == "buy")
     {
         int itemIdx = ParseStrictInt(args.Arg(2), 99);
-        bool allowed = (itemIdx >= 1 && itemIdx <= IN4_SHOP_ITEM_COUNT) || itemIdx == 98 || itemIdx == 99;
-        if (!allowed)
-        {
-            SendWire(p, "ACK|buy|0|" + IN4_ACK_BAD_ITEM + "|0|" + (st.lastMoney >= 0 ? st.lastMoney : 0), true);
-            return;
-        }
+        if (!((itemIdx >= 1 && itemIdx <= IN4_SHOP_ITEM_COUNT) || itemIdx == 98 || itemIdx == 99))
+        { SendWire(p, "ACK|buy|0|" + IN4_ACK_BAD_ITEM + "|0|" + (st.lastMoney >= 0 ? st.lastMoney : 0), true); return; }
         if (g_Engine.time < st.nextBuyAt)
-        {
-            if (g_Engine.time >= st.nextRlAckAt)
-            {
-                st.nextRlAckAt = g_Engine.time + IN4_RL_ACK_COOLDOWN;
-                SendWire(p, "ACK|buy|0|" + IN4_ACK_RATE_LIMIT + "|" + itemIdx + "|" + (st.lastMoney >= 0 ? st.lastMoney : 0), true);
-            }
-            return;
-        }
+        { if (g_Engine.time >= st.nextRlAckAt) { st.nextRlAckAt = g_Engine.time + IN4_RL_ACK_COOLDOWN; SendWire(p, "ACK|buy|0|" + IN4_ACK_RATE_LIMIT + "|" + itemIdx + "|" + (st.lastMoney >= 0 ? st.lastMoney : 0), true); } return; }
         st.nextBuyAt = g_Engine.time + IN4_BUY_COOLDOWN;
-
-        CustomKeyvalues@ kv = p.GetCustomKeyvalues();
-        if (kv is null) return;
         if (++st.buyReqSeq > 999999999) st.buyReqSeq = 1;
-        kv.SetKeyvalue("$i_in4_buy_req", itemIdx);
-        kv.SetKeyvalue("$i_in4_buy_seq", st.buyReqSeq);
+        kv.SetKeyvalue("$i_in4_buy_req", itemIdx); kv.SetKeyvalue("$i_in4_buy_seq", st.buyReqSeq);
         return;
     }
 
@@ -821,28 +959,13 @@ void OnCmdAction(const CCommand@ args)
     {
         int gunIdx = ParseStrictInt(args.Arg(2), IN4_ULT_GUN_COUNT - 1);
         int slot   = ParseStrictInt(args.Arg(3), 9);
-        bool validSlot = (slot >= 0 && slot <= 2) || slot == 9;
-        if (gunIdx < 0 || !validSlot)
-        {
-            SendWire(p, "ACK|ult|0|" + IN4_ULT_ACK_BAD + "|0|0", true);
-            return;
-        }
+        if (gunIdx < 0 || !((slot >= 0 && slot <= 2) || slot == 9))
+        { SendWire(p, "ACK|ult|0|" + IN4_ULT_ACK_BAD + "|0|0", true); return; }
         if (g_Engine.time < st.nextUltAt)
-        {
-            if (g_Engine.time >= st.nextRlAckAt)
-            {
-                st.nextRlAckAt = g_Engine.time + IN4_RL_ACK_COOLDOWN;
-                SendWire(p, "ACK|ult|0|" + IN4_ULT_ACK_RL + "|" + gunIdx + "|" + (slot == 9 ? 0 : slot), true);
-            }
-            return;
-        }
+        { if (g_Engine.time >= st.nextRlAckAt) { st.nextRlAckAt = g_Engine.time + IN4_RL_ACK_COOLDOWN; SendWire(p, "ACK|ult|0|" + IN4_ULT_ACK_RL + "|" + gunIdx + "|" + (slot == 9 ? 0 : slot), true); } return; }
         st.nextUltAt = g_Engine.time + IN4_ULT_COOLDOWN;
-
-        CustomKeyvalues@ kv = p.GetCustomKeyvalues();
-        if (kv is null) return;
         if (++st.ultReqSeq > 999999999) st.ultReqSeq = 1;
-        kv.SetKeyvalue("$i_in4_ult_req", gunIdx | (slot << 8));
-        kv.SetKeyvalue("$i_in4_ult_seq", st.ultReqSeq);
+        kv.SetKeyvalue("$i_in4_ult_req", gunIdx | (slot << 8)); kv.SetKeyvalue("$i_in4_ult_seq", st.ultReqSeq);
         return;
     }
 
@@ -850,28 +973,68 @@ void OnCmdAction(const CCommand@ args)
     {
         int action = ParseStrictInt(args.Arg(2), 3);
         int argVal = (args.ArgC() >= 4) ? ParseStrictInt(args.Arg(3), 3) : 0;
-        bool valid = (action == 1) || (action == 2) || (action == 3 && argVal >= 1 && argVal <= 3);
-        if (!valid)
-        {
-            SendWire(p, "ACK|aw|0|" + IN4_AW_ACK_BAD + "|0", true);
-            return;
-        }
+        if (!((action == 1) || (action == 2) || (action == 3 && argVal >= 1 && argVal <= 3)))
+        { SendWire(p, "ACK|aw|0|" + IN4_AW_ACK_BAD + "|0", true); return; }
         if (g_Engine.time < st.nextAwAt)
-        {
-            if (g_Engine.time >= st.nextRlAckAt)
-            {
-                st.nextRlAckAt = g_Engine.time + IN4_RL_ACK_COOLDOWN;
-                SendWire(p, "ACK|aw|0|" + IN4_AW_ACK_RL + "|0", true);
-            }
-            return;
-        }
+        { if (g_Engine.time >= st.nextRlAckAt) { st.nextRlAckAt = g_Engine.time + IN4_RL_ACK_COOLDOWN; SendWire(p, "ACK|aw|0|" + IN4_AW_ACK_RL + "|0", true); } return; }
         st.nextAwAt = g_Engine.time + IN4_AW_COOLDOWN;
-
-        CustomKeyvalues@ kv = p.GetCustomKeyvalues();
-        if (kv is null) return;
         if (++st.awReqSeq > 999999999) st.awReqSeq = 1;
-        kv.SetKeyvalue("$i_in4_aw_req", action | (argVal << 8));
-        kv.SetKeyvalue("$i_in4_aw_seq", st.awReqSeq);
+        kv.SetKeyvalue("$i_in4_aw_req", action | (argVal << 8)); kv.SetKeyvalue("$i_in4_aw_seq", st.awReqSeq);
+        return;
+    }
+
+    if (scope == "wm")
+    {
+        int action = ParseStrictInt(args.Arg(2), 8);
+        int argVal = (args.ArgC() >= 4) ? ParseStrictInt(args.Arg(3), 18) : 0;
+        bool valid = (action >= 1 && action <= 3) || action == 8
+                  || (action == 4 && argVal >= 0 && argVal <= 3)
+                  || (action == 5 && argVal >= 0 && argVal <= 5)
+                  || (action == 6 && argVal >= 0 && argVal <= 18)
+                  || (action == 7 && argVal >= 0 && argVal <= 2);
+        if (!valid) { SendWire(p, "ACK|wm|0|" + IN4_WM_ACK_BAD + "|0", true); return; }
+        if (g_Engine.time < st.nextWmAt)
+        { if (g_Engine.time >= st.nextRlAckAt) { st.nextRlAckAt = g_Engine.time + IN4_RL_ACK_COOLDOWN; SendWire(p, "ACK|wm|0|" + IN4_WM_ACK_RL + "|0", true); } return; }
+        st.nextWmAt = g_Engine.time + IN4_WM_COOLDOWN;
+        if (++st.wmReqSeq > 999999999) st.wmReqSeq = 1;
+        kv.SetKeyvalue("$i_in4_wm_req", action | (argVal << 8)); kv.SetKeyvalue("$i_in4_wm_seq", st.wmReqSeq);
+        return;
+    }
+
+    if (scope == "xp")
+    {
+        int action = ParseStrictInt(args.Arg(2), 10);
+        int argVal = (args.ArgC() >= 4) ? ParseStrictInt(args.Arg(3), 10) : 0;
+        bool valid = (action >= 1 && action <= 3) || (action >= 6 && action <= 8)
+                  || ((action == 4 || action == 5) && argVal >= 0 && argVal < IN4_XP_SKILL_COUNT)
+                  || (action == 9 && argVal >= 0 && argVal <= 2)
+                  || (action == 10 && argVal >= 0 && argVal <= 6);
+        if (!valid) { SendWire(p, "ACK|xp|0|" + IN4_XP_ACK_BAD + "|0", true); return; }
+        if (g_Engine.time < st.nextXpAt)
+        { if (g_Engine.time >= st.nextRlAckAt) { st.nextRlAckAt = g_Engine.time + IN4_RL_ACK_COOLDOWN; SendWire(p, "ACK|xp|0|" + IN4_XP_ACK_RL + "|0", true); } return; }
+        st.nextXpAt = g_Engine.time + IN4_XP_COOLDOWN;
+        if (++st.xpReqSeq > 999999999) st.xpReqSeq = 1;
+        kv.SetKeyvalue("$i_in4_xp_req", action | (argVal << 8)); kv.SetKeyvalue("$i_in4_xp_seq", st.xpReqSeq);
+        return;
+    }
+
+    if (scope == "farm")
+    {
+        if (g_PlayerFuncs.AdminLevel(p) < ADMIN_YES) { SendWire(p, "ACK|farm|0|" + IN4_FM_ACK_BAD + "|0", true); return; }
+        int action = ParseStrictInt(args.Arg(2), 9);
+        int argVal = (args.ArgC() >= 4) ? ParseStrictInt(args.Arg(3), 120) : 0;
+        bool valid = (action == 1 && argVal >= 0 && argVal <= 3)
+                  || (action == 2 && argVal >= 0 && argVal < 15)
+                  || (action == 3 && argVal >= 0 && argVal < 7)
+                  || (action == 4 && argVal >= 80 && argVal <= 120)
+                  || (action == 5 || action == 6 || action == 8 || action == 9)
+                  || (action == 7 && argVal >= 1 && argVal <= 50);
+        if (!valid) { SendWire(p, "ACK|farm|0|" + IN4_FM_ACK_BAD + "|0", true); return; }
+        if (g_Engine.time < st.nextFarmAt)
+        { if (g_Engine.time >= st.nextRlAckAt) { st.nextRlAckAt = g_Engine.time + IN4_RL_ACK_COOLDOWN; SendWire(p, "ACK|farm|0|" + IN4_FM_ACK_RL + "|0", true); } return; }
+        st.nextFarmAt = g_Engine.time + IN4_FARM_COOLDOWN;
+        if (++st.farmReqSeq > 999999999) st.farmReqSeq = 1;
+        kv.SetKeyvalue("$i_in4_farm_req", action | (argVal << 8)); kv.SetKeyvalue("$i_in4_farm_seq", st.farmReqSeq);
     }
 }
 
@@ -884,8 +1047,7 @@ HookReturnCode OnChat(SayParameters@ args)
 {
     const CCommand@ cmd = args.GetArguments();
     if (cmd.ArgC() < 1) return HOOK_CONTINUE;
-    string head = cmd[0];
-    head.ToLowercase();
+    string head = cmd[0]; head.ToLowercase();
     if (head != "!in4" && head != "/in4") return HOOK_CONTINUE;
 
     args.ShouldHide = true;
@@ -894,36 +1056,33 @@ HookReturnCode OnChat(SayParameters@ args)
     const int id = p.entindex();
     if (id < 1 || id >= int(g_in4.length()) || g_in4[id] is null) return HOOK_HANDLED;
 
-    string sub = (cmd.ArgC() >= 2) ? cmd[1] : "status";
-    sub.ToLowercase();
-
+    string sub = (cmd.ArgC() >= 2) ? cmd[1] : "status"; sub.ToLowercase();
     if (sub == "off")
     {
         ApplyState(p, false, true);
-        Tell(p, "已关闭图形化菜单桥接，!buy / !ult / !aw 已切回经典文字菜单。");
+        Tell(p, "已关闭图形化菜单桥接，!buy / !ult / !aw / !wm / !xp 已切回经典文字菜单。");
     }
     else if (sub == "on")
     {
         ApplyState(p, true, true);
-        Tell(p, "已激活 In4 UI 桥接 (v3: buy, ult, aw)，按 O 键打开图形化主目录。");
+        Tell(p, "已激活 In4 UI 桥接 (v5: buy, ult, aw, wm, xp)，按 O 键打开图形化主目录。");
     }
     else if (sub == "sync" || sub == "reload")
     {
-        if (!g_in4[id].active)
-            ApplyState(p, true, true);
+        if (!g_in4[id].active) ApplyState(p, true, true);
         else
         {
             SendHello(p);
-            PushBuySnapshot(p, g_in4[id], true);
-            PushUltSnapshot(p, g_in4[id], true);
-            PushAwSnapshot(p, g_in4[id], true);
+            PushBuySnapshot(p, g_in4[id], true); PushUltSnapshot(p, g_in4[id], true);
+            PushAwSnapshot(p, g_in4[id], true);  PushWmSnapshot(p, g_in4[id], true);
+            PushXpSnapshot(p, g_in4[id], true);
         }
-        Tell(p, "已重新同步 In4 UI 握手、商店、大招与觉醒状态快照。");
+        Tell(p, "已重新同步 In4 UI 全部状态快照。");
     }
     else
     {
-        string state = g_in4[id].active ? "已激活 (v3: buy, ult, aw)" : "未开启 (经典菜单)";
-        Tell(p, "图形 UI 状态: " + state + " | 用法: !in4 on / off / sync | 临时经典菜单: !buy / !ult / !aw fallback");
+        string state = g_in4[id].active ? "已激活 (v5: buy, ult, aw, wm, xp)" : "未开启 (经典菜单)";
+        Tell(p, "图形 UI 状态: " + state + " | 用法: !in4 on / off / sync | 临时经典: !xxx fallback");
     }
     return HOOK_HANDLED;
 }

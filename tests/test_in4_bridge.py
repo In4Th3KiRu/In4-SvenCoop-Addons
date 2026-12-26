@@ -65,6 +65,8 @@ class In4BridgeContracts(unittest.TestCase):
         self.assertIn("st.nextBuyAt   > g_Engine.time", self.bridge)
         self.assertIn("st.nextUltAt   > g_Engine.time", self.bridge)
         self.assertIn("st.nextAwAt    > g_Engine.time", self.bridge)
+        self.assertIn("st.nextWmAt    > g_Engine.time", self.bridge)
+        self.assertIn("st.nextXpAt    > g_Engine.time", self.bridge)
         self.assertIn("MSG_ONE", self.bridge)
         self.assertIn("HUD_PRINTCONSOLE", self.bridge)
         self.assertIn("FL_FAKECLIENT", self.bridge)
@@ -147,11 +149,32 @@ class In4BridgeContracts(unittest.TestCase):
                     "$i_in4_ult_req", "$i_in4_ult_seq",
                     "$i_wm_aw_meta", "$i_wm_aw_rk_lo", "$i_wm_aw_rk_mid", "$i_wm_aw_rk_hi",
                     "$i_wm_aw_ack", "$i_wm_aw_open_seq",
-                    "$i_in4_aw_req", "$i_in4_aw_seq"):
+                    "$i_in4_aw_req", "$i_in4_aw_seq",
+                    "$i_wm_meta", "$i_wm_fx_mask", "$i_wm_ack", "$i_wm_open_wm_seq",
+                    "$i_in4_wm_req", "$i_in4_wm_seq"):
             self.assertIn(f'"{key}"', wm_src)
             self.assertIn(f'"{key}"', self.bridge)
         self.assertIn('key=="fallback"', wm_src)
         self.assertIsNone(re.search(r'"\$s_', wm_src))
+
+        # Verify 1:1 parity for wm_v1.json vs WeaponMastery.as + CombatFeedback.as
+        cf_src = read_lf(ROOT / "plugins" / "CombatFeedback.as")
+        def cf_arr(name):
+            m = re.search(r"const array<[^>]+>\s+" + name + r"\s*=\s*\{(.*?)\};", cf_src, re.S)
+            return json.loads("[" + m.group(1) + "]")
+        wm_cat = json.loads(read_lf(CLIENT_REPO / "catalog" / "wm_v1.json"))
+        self.assertEqual(wm_cat["wm_ver"], 1)
+        self.assertEqual(len(wm_cat["skills"]), 18)
+        wm_names = wm_arr("NAMES")
+        for i, sk in enumerate(wm_cat["skills"]):
+            self.assertEqual(sk["idx"], i)
+            self.assertEqual(sk["name"], wm_names[i])
+        self.assertEqual(wm_cat["fx_labels"], cf_arr("fxLabels"))
+        self.assertEqual(wm_cat["fx_presets"], cf_arr("fxPreset"))
+        self.assertEqual(wm_cat["fx_skins"], cf_arr("fxSkinNames"))
+        self.assertEqual(wm_cat["fx_unlock"], cf_arr("fxUnlock"))
+        self.assertEqual(wm_cat["milestones"], cf_arr("fxMilestones"))
+        self.assertEqual(wm_cat["thresholds"], cf_arr("fxThresholds"))
 
         # Verify 1:1 parity for aw_v1.json vs WeaponMastery.as (28 guns x 5 stages + crowns + gates)
         aw_cat = json.loads(read_lf(CLIENT_REPO / "catalog" / "aw_v1.json"))
@@ -167,10 +190,27 @@ class In4BridgeContracts(unittest.TestCase):
             self.assertEqual(g["crown"], crowns[j])
             self.assertEqual(g["stages"], milestones[j].split("|"))
 
+        # Verify 1:1 parity for xp_v1.json vs PlayerXP.as
+        xp_src = read_lf(ROOT / "plugins" / "PlayerXP.as")
+        def xp_arr(name):
+            m = re.search(r"const array<[^>]+>\s+" + name + r"\s*=\s*\{(.*?)\};", xp_src, re.S)
+            return json.loads("[" + m.group(1) + "]")
+        xp_cat = json.loads(read_lf(CLIENT_REPO / "catalog" / "xp_v1.json"))
+        self.assertEqual(xp_cat["xp_ver"], 1)
+        self.assertEqual([s["short"] for s in xp_cat["skills"]], xp_arr("SKILL_SHORT"))
+        self.assertEqual([s["brief"] for s in xp_cat["skills"]], xp_arr("SKILL_BRIEF"))
+        self.assertEqual(xp_cat["auras"], xp_arr("AURA_NAMES"))
+        for key in ("$i_pxp_pres", "$i_pxp_lv", "$i_pxp_coins", "$i_pxp_umsk", "$i_pxp_emsk",
+                    "$i_pxp_hp", "$i_pxp_ap", "$i_pxp_flags", "$i_pxp_ack", "$i_pxp_open_seq",
+                    "$i_in4_xp_req", "$i_in4_xp_seq"):
+            self.assertIn(f'"{key}"', xp_src)
+            self.assertIn(f'"{key}"', self.bridge)
+        self.assertIsNone(re.search(r'"\$s_', xp_src))
+
         # Verify LF & isolation in client C++ files
         for rel in ("src/in4_state.h", "src/in4_input.cpp", "src/plugin_main.cpp",
                     "src/in4_net.cpp", "src/in4_config.cpp", "src/shd_theme.cpp",
-                    "src/ui_home.cpp", "src/ui_buy.cpp", "src/ui_ult.cpp", "src/ui_aw.cpp"):
+                    "src/ui_home.cpp", "src/ui_buy.cpp", "src/ui_ult.cpp", "src/ui_aw.cpp", "src/ui_wm.cpp", "src/ui_xp.cpp", "src/ui_tools.cpp", "src/ui_maps.cpp", "src/ui_farm.cpp"):
             src = read_lf(CLIENT_REPO / rel)
             code = "\n".join(ln for ln in src.splitlines() if not ln.lstrip().startswith("//"))
             self.assertNotIn("SDIV", code, f"Unexpected SDIV ref in {rel}")

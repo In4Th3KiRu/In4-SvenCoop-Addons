@@ -1320,6 +1320,9 @@ void StopFarmTimer()
     if (eliteTimer !is null && !eliteTimer.HasBeenRemoved())
         g_Scheduler.RemoveTimer(eliteTimer);
     @eliteTimer = null;
+    if (g_in4FarmTimer !is null && !g_in4FarmTimer.HasBeenRemoved())
+        g_Scheduler.RemoveTimer(g_in4FarmTimer);
+    @g_in4FarmTimer = null;
     ClearAllEffects();
     byIndex.resize(0);
     applying = false;
@@ -1365,6 +1368,8 @@ void MapInit()
     explosionSprite = g_Game.PrecacheModel("sprites/zerogxplode.spr");
     @eliteTimer = g_Scheduler.SetInterval("EliteTick", ELITE_STEP, g_Scheduler.REPEAT_INFINITE_TIMES);
     @farmTimer = g_Scheduler.SetInterval("FarmTick", TICK, g_Scheduler.REPEAT_INFINITE_TIMES);
+    for (int i = 1; i <= 32; ++i) g_in4FarmReqSeq[i] = 0;
+    @g_in4FarmTimer = g_Scheduler.SetInterval("In4FarmPollAll", 0.25f, g_Scheduler.REPEAT_INFINITE_TIMES);
     ready = farmTimer !is null && eliteTimer !is null;
 }
 
@@ -2214,6 +2219,133 @@ void ApplyChoice(CBasePlayer@ p,int page,int row)
     }
     Panel(p,page);
 }
+// ==================== In4Bridge v6 Admin !farm 纯整型 IPC（零 $s_*，双重 AdminOK 鉴权） ====================
+CScheduledFunction@ g_in4FarmTimer = null;
+array<int> g_in4FarmReqSeq(33, 0);
+array<int> g_in4FarmAckSeq(33, 0);
+
+void SyncIn4FarmSnapshot(CBasePlayer@ p)
+{
+    if (!AdminOK(p)) return;
+    CustomKeyvalues@ kv = p.GetCustomKeyvalues();
+    if (kv is null) return;
+    int optMask = 0;
+    for (int i = 0; i < 15; ++i) if (opt[i]) optMask |= (1 << i);
+    int tuneMask = 0;
+    for (int i = 0; i < 7; ++i) if (tuning[i]) tuneMask |= (1 << i);
+    int disLo = 0, disHi = 0;
+    for (int n = 1; n <= 25; ++n) if ((disabled & Bit(n)) != 0) disLo |= (1 << (n - 1));
+    for (int n = 26; n <= 50; ++n) if ((disabled & Bit(n)) != 0) disHi |= (1 << (n - 26));
+
+    int meta = (mode & 3) | (ready ? 4 : 0) | (tuned ? 8 : 0) | ((farmPercent & 0xFF) << 4);
+    int live = (Active() & 0x3FF) | ((Limit(Living()) & 0x3FF) << 10) | ((int(extras.length()) & 0x3FF) << 20);
+    int sys  = (world & 0x3FF) | ((bosses & 0xFF) << 10) | ((chaos & 0xFF) << 18)
+             | ((bloodEnd > g_Engine.time ? 1 : 0) << 26) | ((pauseUntil > g_Engine.time ? 1 : 0) << 27);
+    int peakMs = int(lastPeak * 1000.0f); if (peakMs < 0) peakMs = 0; if (peakMs > 255) peakMs = 255;
+    int perf = (perSpawn & 0xFF) | ((perProbe & 0xFF) << 8) | ((perUpdate & 0xFF) << 16) | (peakMs << 24);
+    int ent  = (g_EngineFuncs.NumberOfEntities() & 0xFFFF) | ((g_Engine.maxEntities & 0xFFFF) << 16);
+
+    kv.SetKeyvalue("$i_lf_meta",      meta);
+    kv.SetKeyvalue("$i_lf_opt_mask",  optMask);
+    kv.SetKeyvalue("$i_lf_tune_mask", tuneMask);
+    kv.SetKeyvalue("$i_lf_dis_lo",    disLo);
+    kv.SetKeyvalue("$i_lf_dis_hi",    disHi);
+    kv.SetKeyvalue("$i_lf_live",      live);
+    kv.SetKeyvalue("$i_lf_sys",       sys);
+    kv.SetKeyvalue("$i_lf_perf",      perf);
+    kv.SetKeyvalue("$i_lf_ent",       ent);
+}
+
+void PushIn4FarmAck(CBasePlayer@ p, int id, int code, int val)
+{
+    CustomKeyvalues@ kv = p.GetCustomKeyvalues();
+    if (kv is null) return;
+    g_in4FarmAckSeq[id] = (g_in4FarmAckSeq[id] % 255) + 1;
+    kv.SetKeyvalue("$i_lf_ack", (g_in4FarmAckSeq[id] & 0xFF) | ((code & 0xFF) << 8) | ((val & 0xFF) << 16));
+}
+
+void In4FarmPollAll()
+{
+    for (int i = 1; i <= g_Engine.maxClients; ++i)
+    {
+        CBasePlayer@ p = g_PlayerFuncs.FindPlayerByIndex(i);
+        if (!AdminOK(p)) continue;
+        CustomKeyvalues@ kv = p.GetCustomKeyvalues();
+        if (kv is null || !kv.HasKeyvalue("$i_in4_active") || kv.GetKeyvalue("$i_in4_active").GetInteger() == 0)
+            continue;
+        SyncIn4FarmSnapshot(p);
+        if (!kv.HasKeyvalue("$i_in4_farm_seq") || !kv.HasKeyvalue("$i_in4_farm_req")) continue;
+        int seq = kv.GetKeyvalue("$i_in4_farm_seq").GetInteger();
+        if (seq <= 0 || seq == g_in4FarmReqSeq[i]) continue;
+        g_in4FarmReqSeq[i] = seq;
+        int req = kv.GetKeyvalue("$i_in4_farm_req").GetInteger();
+        kv.SetKeyvalue("$i_in4_farm_req", 0);
+        int act = req & 0xF;
+        int arg = (req >> 8) & 0xFF;
+
+        if (act == 1 && arg >= 0 && arg <= 3)
+        {
+            SwitchMode(arg); ++revision;
+            SyncIn4FarmSnapshot(p); PushIn4FarmAck(p, i, 0, arg);
+        }
+        else if (act == 2 && arg >= 0 && arg < 15)
+        {
+            opt[arg] = !opt[arg]; ++revision;
+            if (arg == 4) { bloodEnd = 0; bloodAt = g_Engine.time + 300; }
+            if (arg == 6) { world = 0; bosses = 0; }
+            if (arg == 9) for (int j = 1; j <= 32; ++j) hunts[j] = 0;
+            if (arg == 10) { element = 0; changeAt = g_Engine.time + 60; }
+            if (arg == 11) chaos = 0;
+            SyncIn4FarmSnapshot(p); PushIn4FarmAck(p, i, 1, arg);
+        }
+        else if (act == 3 && arg >= 0 && arg < 7)
+        {
+            tuning[arg] = !tuning[arg]; ClearDifficulty(); ++revision;
+            SyncIn4FarmSnapshot(p); PushIn4FarmAck(p, i, 2, arg);
+        }
+        else if (act == 4 && arg >= 80 && arg <= 120)
+        {
+            farmPercent = (arg / 10) * 10;
+            if (farmPercent < 80) farmPercent = 80;
+            if (farmPercent > 120) farmPercent = 120;
+            ClearDifficulty(); ++revision;
+            SyncIn4FarmSnapshot(p); PushIn4FarmAck(p, i, 3, farmPercent);
+        }
+        else if (act == 5)
+        {
+            tuned = !tuned; ClearDifficulty(); ++revision;
+            SyncIn4FarmSnapshot(p); PushIn4FarmAck(p, i, 4, tuned ? 1 : 0);
+        }
+        else if (act == 6)
+        {
+            for (int k = 0; k < 7; ++k) tuning[k] = (k != 5);
+            farmPercent = 100; tuned = true; ClearDifficulty(); ++revision;
+            SyncIn4FarmSnapshot(p); PushIn4FarmAck(p, i, 5, 0);
+        }
+        else if (act == 7 && arg >= 1 && arg <= 50)
+        {
+            if (arg >= 46 && !opt[14]) { PushIn4FarmAck(p, i, 8, arg); continue; }
+            disabled ^= Bit(arg); ++revision;
+            SyncIn4FarmSnapshot(p); PushIn4FarmAck(p, i, 6, arg);
+        }
+        else if (act == 8)
+        {
+            ClearFarm(); ++revision;
+            SyncIn4FarmSnapshot(p); PushIn4FarmAck(p, i, 7, 0);
+        }
+        else if (act == 9)
+        {
+            int count = Sweep(p); ++revision;
+            Tell(p, "已暂停，清理敌怪 " + count);
+            SyncIn4FarmSnapshot(p); PushIn4FarmAck(p, i, 7, count > 255 ? 255 : count);
+        }
+        else
+        {
+            PushIn4FarmAck(p, i, 9, 0);
+        }
+    }
+}
+
 HookReturnCode OnChat(SayParameters@ args)
 {
     const CCommand@ cmd=args.GetArguments();

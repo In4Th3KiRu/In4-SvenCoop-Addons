@@ -165,6 +165,7 @@ class Profile
     int in4UltReqSeq=0, in4UltAckSeq=0, in4UltOpenSeq=0;
     float in4UltNextSync=0;
     int in4AwReqSeq=0, in4AwAckSeq=0, in4AwOpenSeq=0;
+    int in4WmReqSeq=0, in4WmAckSeq=0, in4WmOpenSeq=0;
     float fortU=0, pulseU=0, procU=0, startU=0, boostU=0, guardU=0, lastStandU=0;
     Vector originU;
     int modeFX=0;
@@ -1446,10 +1447,28 @@ HookReturnCode OnChat(SayParameters@ args)
     if (data.warned) Tell(p, "存档失败，请管理员检查 store 权限和配额。");
     if (cmd.ArgC() == 1)
     {
+        if (IsIn4UltActive(p))
+        {
+            SyncIn4WmSnapshot(p, data);
+            CustomKeyvalues@ kv = p.GetCustomKeyvalues();
+            if (kv !is null)
+            {
+                data.in4WmOpenSeq = (data.in4WmOpenSeq >= 200000000) ? 1 : (data.in4WmOpenSeq + 1);
+                kv.SetKeyvalue("$i_wm_open_wm_seq", (data.in4WmOpenSeq << 2) | 0);
+            }
+            return HOOK_HANDLED;
+        }
         CBaseEntity@ gun = p.m_hActiveItem.GetEntity();
         int k = gun is null ? -1 : WeaponID(gun.GetClassname());
         if (k >= 0) ShowSkill(p, data, k);
         else Tell(p, "当前武器没有对应专精。输入 !wm all 查看专精列表。");
+    }
+    else if (cmd[1] == "fallback" || cmd[1] == "menu" || cmd[1] == "classic")
+    {
+        CBaseEntity@ gun = p.m_hActiveItem.GetEntity();
+        int k = gun is null ? -1 : WeaponID(gun.GetClassname());
+        if (k >= 0) ShowSkill(p, data, k);
+        else ShowList(p, data);
     }
     else if (cmd[1] == "perks")
     {
@@ -5290,6 +5309,56 @@ void PushIn4AwAck(CBasePlayer@ p, Profile@ d, int code, int val)
     kv.SetKeyvalue("$i_wm_aw_ack", packed);
 }
 
+void SyncIn4WmSnapshot(CBasePlayer@ p, Profile@ d)
+{
+    if (p is null || d is null) return;
+    CustomKeyvalues@ kv = p.GetCustomKeyvalues();
+    if (kv is null) return;
+    int curGun = EquippedId(p);
+    int curGrp = (curGun >= 0 && curGun < GUNS) ? groupOf[curGun] : -1;
+    FxState@ x = d.visual;
+    int mode = x.mode; if (mode < 0) mode = 0; if (mode > 3) mode = 3;
+    int col  = x.color; if (col < 0) col = 0; if (col > 5) col = 5;
+    int mfx  = d.modeFX & 7;
+    int meta = (curGrp + 1) | (d.panel ? 32 : 0) | (d.feed ? 64 : 0) | (d.fx ? 128 : 0)
+             | (mode << 8) | (col << 10) | (mfx << 13);
+    kv.SetKeyvalue("$i_wm_meta", meta);
+    kv.SetKeyvalue("$i_wm_fx_mask", x.mask & 524287);
+
+    for (int i = 0; i < SKILLS; ++i)
+    {
+        int lv = d.lv[i]; if (lv < 0) lv = 0; if (lv > 100) lv = 100;
+        int pr = d.progress[i]; if (pr < 0) pr = 0; if (pr > 99) pr = 99;
+        kv.SetKeyvalue("$i_wm_sk_" + i, lv | (pr << 8));
+    }
+
+    kv.SetKeyvalue("$i_wm_st_total",  d.total);
+    kv.SetKeyvalue("$i_wm_st_cred",   d.credited);
+    kv.SetKeyvalue("$i_wm_st_chain",  LiveChain(d));
+    kv.SetKeyvalue("$i_wm_st_best",   x.best);
+    kv.SetKeyvalue("$i_wm_st_multi",  x.topMulti);
+    kv.SetKeyvalue("$i_wm_st_single", x.single);
+    kv.SetKeyvalue("$i_wm_st_dps",    x.dps);
+    kv.SetKeyvalue("$i_wm_st_fast",   x.fastest);
+
+    for (int j = 0; j < GUNS; ++j)
+    {
+        int kl = x.kills[j]; if (kl < 0) kl = 0; if (kl > 9999999) kl = 9999999;
+        kv.SetKeyvalue("$i_wm_kl_" + j, kl);
+    }
+}
+
+void PushIn4WmAck(CBasePlayer@ p, Profile@ d, int code, int val)
+{
+    if (p is null || d is null) return;
+    CustomKeyvalues@ kv = p.GetCustomKeyvalues();
+    if (kv is null) return;
+    d.in4WmAckSeq = (d.in4WmAckSeq % 255) + 1;
+    int c = (code < 0) ? 0 : ((code > 255) ? 255 : code);
+    int v = (val < 0) ? 0 : ((val > 255) ? 255 : val);
+    kv.SetKeyvalue("$i_wm_ack", (d.in4WmAckSeq & 0xFF) | (c << 8) | (v << 16));
+}
+
 void In4UltPollAll()
 {
     for (int i = 1; i <= g_Engine.maxClients; ++i)
@@ -5305,6 +5374,7 @@ void In4UltPollAll()
             d.in4UltNextSync = g_Engine.time + 0.35f;
             SyncIn4UltSnapshot(p, d);
             SyncIn4AwSnapshot(p, d);
+            SyncIn4WmSnapshot(p, d);
         }
 
         CustomKeyvalues@ kv = p.GetCustomKeyvalues();
@@ -5404,6 +5474,75 @@ void In4UltPollAll()
                 else
                 {
                     PushIn4AwAck(p, d, 7, 0);
+                }
+            }
+        }
+
+        if (kv.HasKeyvalue("$i_in4_wm_seq") && kv.HasKeyvalue("$i_in4_wm_req"))
+        {
+            int wmSeqIn = kv.GetKeyvalue("$i_in4_wm_seq").GetInteger();
+            if (wmSeqIn > 0 && wmSeqIn != d.in4WmReqSeq)
+            {
+                d.in4WmReqSeq = wmSeqIn;
+                int wmReq = kv.GetKeyvalue("$i_in4_wm_req").GetInteger();
+                kv.SetKeyvalue("$i_in4_wm_req", 0);
+                int act = wmReq & 0xF;
+                int arg = (wmReq >> 8) & 0xFF;
+                FxState@ x = d.visual;
+
+                if (act == 1)
+                {
+                    d.panel = !d.panel; d.shown = -2;
+                    SyncIn4WmSnapshot(p, d);
+                    PushIn4WmAck(p, d, d.panel ? 0 : 1, d.panel ? 1 : 0);
+                }
+                else if (act == 2)
+                {
+                    d.feed = !d.feed; ClearBatch(d); d.feedUntil = 0; d.nextFeed = 0;
+                    SyncIn4WmSnapshot(p, d);
+                    PushIn4WmAck(p, d, d.feed ? 2 : 3, d.feed ? 1 : 0);
+                }
+                else if (act == 3)
+                {
+                    d.fx = !d.fx; d.dirty = true; x.dirty = true; d.refresh = 0;
+                    SyncIn4WmSnapshot(p, d); SyncIn4AwSnapshot(p, d);
+                    PushIn4WmAck(p, d, d.fx ? 4 : 5, d.fx ? 1 : 0);
+                }
+                else if (act == 4 && arg >= 0 && arg <= 3)
+                {
+                    x.mode = arg; d.fx = true; d.dirty = true; x.dirty = true; d.refresh = 0;
+                    SyncIn4WmSnapshot(p, d); SyncIn4AwSnapshot(p, d);
+                    PushIn4WmAck(p, d, 6, arg);
+                }
+                else if (act == 5 && arg >= 0 && arg <= 5)
+                {
+                    x.color = arg; x.dirty = true; d.refresh = 0;
+                    if (arg > 0) Tell(p, fxSkinNames[arg] + " 需要五觉后 +" + fxUnlock[arg] + " 点，未达标武器自动回退。");
+                    SyncIn4WmSnapshot(p, d);
+                    PushIn4WmAck(p, d, 7, arg);
+                }
+                else if (act == 6 && arg >= 0 && arg <= 18)
+                {
+                    x.mask ^= (1 << arg); x.dirty = true; d.refresh = 0;
+                    SyncIn4WmSnapshot(p, d);
+                    PushIn4WmAck(p, d, 8, arg);
+                }
+                else if (act == 7 && arg >= 0 && arg <= 2)
+                {
+                    d.modeFX ^= (1 << arg); d.dirtyU = true; x.dirty = true; d.refresh = 0;
+                    SyncIn4WmSnapshot(p, d);
+                    PushIn4WmAck(p, d, 8, 19 + arg);
+                }
+                else if (act == 8)
+                {
+                    x.mask = FX_BASE; x.mode = 1; x.color = 0; d.modeFX = 0; d.fx = true;
+                    d.dirty = true; d.dirtyU = true; x.dirty = true; d.refresh = 0;
+                    SyncIn4WmSnapshot(p, d); SyncIn4AwSnapshot(p, d);
+                    PushIn4WmAck(p, d, 9, 0);
+                }
+                else
+                {
+                    PushIn4WmAck(p, d, 10, 0);
                 }
             }
         }

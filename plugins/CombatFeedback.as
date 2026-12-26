@@ -886,6 +886,17 @@ void FxCommand(CBasePlayer@ p,const CCommand@ cmd)
     string key=cmd.ArgC()>1?cmd[1]:"";
     if(cmd[0]=="!record")
     {
+        if(key=="" && IsIn4UltActive(p))
+        {
+            SyncIn4WmSnapshot(p,d);
+            CustomKeyvalues@ kv=p.GetCustomKeyvalues();
+            if(kv !is null)
+            {
+                d.in4WmOpenSeq=(d.in4WmOpenSeq>=200000000)?1:(d.in4WmOpenSeq+1);
+                kv.SetKeyvalue("$i_wm_open_wm_seq",(d.in4WmOpenSeq<<2)|2);
+            }
+            return;
+        }
         x.nextHelp=g_Engine.time+1;
         Tell(p,"最高连杀 "+x.best+" 多杀 "+x.topMulti+" 单击 "+FxShort(x.single)+" 秒伤 "+FxShort(x.dps)+" 神话 "+(x.fastest>0?""+x.fastest+"ms":"暂无"));
         int j=EquippedId(p);
@@ -910,6 +921,17 @@ void FxCommand(CBasePlayer@ p,const CCommand@ cmd)
         if(key=="reset"){x.mask=FX_BASE; x.mode=1; x.color=0; d.modeFX=0; d.dirtyU=true;}
         d.fx=key!="off"; d.dirty=true; x.dirty=true; d.refresh=0;
         Tell(p,d.fx?"个人特效开启":"个人特效关闭");
+        return;
+    }
+    if(key=="" && IsIn4UltActive(p))
+    {
+        SyncIn4WmSnapshot(p,d);
+        CustomKeyvalues@ kv=p.GetCustomKeyvalues();
+        if(kv !is null)
+        {
+            d.in4WmOpenSeq=(d.in4WmOpenSeq>=200000000)?1:(d.in4WmOpenSeq+1);
+            kv.SetKeyvalue("$i_wm_open_wm_seq",(d.in4WmOpenSeq<<2)|1);
+        }
         return;
     }
     int page=Number(key,4);
