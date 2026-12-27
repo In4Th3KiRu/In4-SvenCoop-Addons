@@ -1,0 +1,4730 @@
+#!/usr/bin/env python3
+"""Tailscale & WireGuard Sven Co-op server status monitor & vote-RTD web dashboard.
+
+Binds strictly to private mesh interfaces (127.0.0.1:8082, 127.0.0.2:8082).
+Never bind 0.0.0.0.
+Reuses local bot_api_server.py (127.0.0.1:8081) with a server-side Bearer token
+so the token is never exposed to browsers and RTD file-queue locking stays centralized.
+"""
+import collections
+import glob
+import hmac
+import json
+import math
+import os
+import re
+import secrets
+import shutil
+import subprocess
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from datetime import datetime
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+BIND_HOST = "127.0.0.1"
+BIND_HOSTS = ("127.0.0.1", "127.0.0.2")
+BIND_PORT = 8082
+BOT_API_BASE = "http://127.0.0.1:8081"
+SVEN_DIR = "/path/to/svends"
+TOKEN_FILE = os.path.join(SVEN_DIR, "bot_api_token.txt")
+COOLDOWN_FILE = os.path.join(SVEN_DIR, "web_rtd_cooldowns.json")
+RTD_STATS_FILE = os.path.join(SVEN_DIR, "web_rtd_stats.json")
+AVATAR_CACHE_DIR = os.path.join(SVEN_DIR, "avatar_cache")
+ADMINS_FILE = os.path.join(SVEN_DIR, "svencoop", "admins.txt")
+ADMIN_TOKEN_FILE = os.path.join(SVEN_DIR, "web_admin_token.txt")
+MAPVOTE_FILE = os.path.join(SVEN_DIR, "svencoop", "mapvote.cfg")
+LOGS_DIR = os.path.join(SVEN_DIR, "svencoop", "logs")
+WATCHDOG_LOG_FILE = os.path.join(SVEN_DIR, "watchdog.log")
+STORE_DIR = os.path.join(SVEN_DIR, "svencoop", "scripts", "plugins", "store")
+WEB_CHAT_IN_FILE = os.path.join(STORE_DIR, "web_chat_in.txt")
+WEB_CHAT_LOG_FILE = os.path.join(STORE_DIR, "web_chat_log.txt")
+BOT_EVENTS_FILE = os.path.join(STORE_DIR, "bot_events.txt")
+WEB_SUPPLY_REQ_FILE = os.path.join(STORE_DIR, "web_supply_req.txt")
+WEB_SUPPLY_CD_FILE = os.path.join(SVEN_DIR, "web_supply_cooldown.json")
+WEB_NOM_REQ_FILE = os.path.join(STORE_DIR, "web_nom_req.txt")
+WEB_NOM_LIST_FILE = os.path.join(STORE_DIR, "web_nom_list.txt")
+WEB_CHAT_HISTORY_FILE = os.path.join(SVEN_DIR, "web_chat_history.json")
+
+SUPPLY_COOLDOWN_SEC = 1800  # 30 minutes global cooldown
+
+CHAT_HISTORY_MAX = 80
+CHAT_RATE_LIMIT_SEC = 2.0
+CHAT_MAX_SENDER_BYTES = 36
+CHAT_MAX_MSG_BYTES = 120
+
+RTD_COOLDOWN_SEC = 180
+AVATAR_TTL_SEC = 3600
+AVATAR_FAIL_TTL_SEC = 600
+AVATAR_MAX_BYTES = 512 * 1024
+AVATAR_TIMEOUT_SEC = 6.0
+STEAMID64_BASE = 76561197960265728
+SAMPLE_INTERVAL_SEC = 2.0
+HISTORY_MAX_POINTS = 30
+RECENT_RTD_MAX = 12
+BOT_API_STATUS_TIMEOUT_SEC = 2.5
+BOT_API_RTD_TIMEOUT_SEC = 10.0
+
+STEAMID_STRICT_RE = re.compile(r"^STEAM_\d+:[01]:\d+$")
+AVATAR_HASH_RE = re.compile(
+    r"https://(?:steamcdn-a\.akamaihd\.net/steamcommunity/public/images/avatars/[0-9a-f]{2}|avatars\.steamstatic\.com)/([0-9a-f]{40})(?:_medium|_full)?\.jpg",
+    re.IGNORECASE,
+)
+AVATAR_ALLOWED_PREFIXES = (
+    "https://avatars.steamstatic.com/",
+    "https://steamcdn-a.akamaihd.net/steamcommunity/public/images/avatars/",
+)
+AVATAR_UA = "Mozilla/5.0 (compatible; SvenCoopStatusWeb/1.0)"
+
+_avatar_lock = threading.Lock()
+_avatar_fail_until = {}
+_avatar_inflight = {}
+
+_admins_lock = threading.Lock()
+_admins_cache = {"mtime": -1.0, "roles": {}}
+
+_maps_lock = threading.Lock()
+_maps_cache = {"ts": 0.0, "data": None}
+MAP_START_RE = re.compile(r'^L\s+(\d{2})/(\d{2})/(\d{4})\s*-\s*(\d{2}:\d{2}:\d{2}):\s*Started map "([^"]+)"')
+
+_activity_lock = threading.Lock()
+_activity_cache = {"ts": 0.0, "data": None}
+JOIN_LEAVE_RE = re.compile(
+    r'^L\s+(\d{2})/(\d{2})/(\d{4})\s*-\s*(\d{2}:\d{2}:\d{2}):\s*"([^"<]+)<\d+><(STEAM_\d+:[01]:\d+)><[^>]*>"\s+(has entered the game|disconnected)'
+)
+WATCHDOG_LINE_RE = re.compile(r"^\[([^\]]+)\]\s*(.+)$")
+
+
+def get_activity_payload(force=False, now_fn=time.time):
+    now = now_fn()
+    with _activity_lock:
+        if not force and _activity_cache["data"] is not None and (now - _activity_cache["ts"]) < 10.0:
+            return _activity_cache["data"]
+
+    roles = get_admin_roles()
+    events = []
+    for lp in sorted(glob.glob(os.path.join(LOGS_DIR, "*.log")))[-10:]:
+        try:
+            with open(lp, "r", encoding="utf-8", errors="ignore") as f:
+                for line in f:
+                    if "has entered the game" not in line and "disconnected" not in line:
+                        continue
+                    m = JOIN_LEAVE_RE.match(line)
+                    if not m:
+                        continue
+                    dd, mm, yyyy, hms, nm, sid, act = m.groups()
+                    events.append({
+                        "time": f"{yyyy}-{mm}-{dd} {hms}",
+                        "type": "join" if "entered" in act else "leave",
+                        "name": nm,
+                        "steamid": sid,
+                        "role": roles.get(sid, ""),
+                    })
+        except OSError:
+            continue
+    events.sort(key=lambda x: x["time"], reverse=True)
+
+    watchdog = []
+    try:
+        with open(WATCHDOG_LOG_FILE, "r", encoding="utf-8", errors="ignore") as f:
+            raw_lines = f.read().splitlines()[-25:]
+        for line in reversed(raw_lines):
+            line = line.strip()
+            if not line:
+                continue
+            mw = WATCHDOG_LINE_RE.match(line)
+            if mw:
+                watchdog.append({"time": mw.group(1), "message": mw.group(2)})
+            else:
+                watchdog.append({"time": "", "message": line})
+    except OSError:
+        pass
+
+    payload = {"events": events[:25], "watchdog": watchdog[:25]}
+    with _activity_lock:
+        _activity_cache["ts"] = now
+        _activity_cache["data"] = payload
+    return payload
+
+
+def classify_map(name):
+    low = (name or "").lower()
+    if low.startswith("hl_c"):
+        return "hl"
+    if low.startswith("of"):
+        return "op"
+    if low.startswith("ba_"):
+        return "ba"
+    return "other"
+
+
+def parse_mapvote_cfg(text):
+    seen = set()
+    maps = []
+    for raw_line in (text or "").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("//") or line.startswith("#"):
+            continue
+        parts = line.split()
+        if len(parts) >= 2 and parts[0].lower() == "addvotemap":
+            m = parts[1].strip()
+        else:
+            m = parts[0].strip()
+        if not m or m in seen or not re.match(r"^[A-Za-z0-9_.\-]+$", m):
+            continue
+        seen.add(m)
+        maps.append({"name": m, "cat": classify_map(m)})
+    return maps
+
+
+def parse_map_history_from_logs(log_paths, recent_limit=15, popular_limit=10):
+    counts = collections.Counter()
+    recent = []
+    for lp in sorted(log_paths)[-30:]:
+        try:
+            with open(lp, "r", encoding="utf-8", errors="ignore") as f:
+                for line in f:
+                    if 'Started map "' not in line:
+                        continue
+                    m = MAP_START_RE.match(line)
+                    if not m:
+                        continue
+                    dd, mm, yyyy, hms, map_name = m.groups()
+                    counts[map_name] += 1
+                    recent.append({"time": f"{yyyy}-{mm}-{dd} {hms}", "map": map_name})
+        except OSError:
+            continue
+    recent.sort(key=lambda x: x["time"], reverse=True)
+    popular = [{"map": k, "count": v} for k, v in counts.most_common(popular_limit)]
+    return recent[:recent_limit], popular
+
+
+_nom_lock = threading.Lock()
+_nom_last_by_ip = {}
+
+
+_admin_auth_lock = threading.Lock()
+_admin_fails_by_ip = collections.defaultdict(list)
+
+
+def load_admin_token():
+    try:
+        with open(ADMIN_TOKEN_FILE, "r", encoding="utf-8") as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
+def verify_admin_request(auth_header, client_ip="local", now_fn=time.time):
+    expected = load_admin_token()
+    if not expected:
+        return 403, "服务器未配置管理口令 (web_admin_token.txt)"
+    now = now_fn()
+    with _admin_auth_lock:
+        fails = [t for t in _admin_fails_by_ip[client_ip] if (now - t) < 60.0]
+        _admin_fails_by_ip[client_ip] = fails
+        if len(fails) >= 5:
+            return 429, "口令错误次数过多，请 1 分钟后再试"
+    prefix = "Bearer "
+    provided = auth_header[len(prefix):].strip() if str(auth_header or "").startswith(prefix) else ""
+    if provided and hmac.compare_digest(provided, expected):
+        with _admin_auth_lock:
+            _admin_fails_by_ip.pop(client_ip, None)
+        return 200, "ok"
+    with _admin_auth_lock:
+        _admin_fails_by_ip[client_ip].append(now)
+    return 401, "管理员口令错误"
+
+
+def get_admin_logs():
+    as_lines = []
+    game_lines = []
+    as_files = sorted(glob.glob(os.path.join(LOGS_DIR, "Angelscript", "*.log")))
+    if as_files:
+        try:
+            with open(as_files[-1], "r", encoding="utf-8", errors="ignore") as f:
+                as_lines = f.read().splitlines()[-60:]
+        except OSError:
+            pass
+    g_files = sorted(glob.glob(os.path.join(LOGS_DIR, "*.log")))
+    if g_files:
+        try:
+            with open(g_files[-1], "r", encoding="utf-8", errors="ignore") as f:
+                game_lines = f.read().splitlines()[-60:]
+        except OSError:
+            pass
+    return {"as_logs": as_lines, "game_logs": game_lines}
+
+
+def modify_admins_file(action, steamid, role="admin", note=""):
+    sid = str(steamid or "").strip()
+    if not STEAMID_STRICT_RE.match(sid):
+        return 400, {"ok": False, "message": "无效的 SteamID 格式"}
+    act = str(action or "").strip().lower()
+    if act not in ("add", "remove"):
+        return 400, {"ok": False, "message": "无效操作"}
+
+    try:
+        with open(ADMINS_FILE, "r", encoding="utf-8", errors="ignore") as f:
+            lines = f.read().splitlines()
+    except OSError:
+        return 500, {"ok": False, "message": "读取 admins.txt 失败"}
+
+    try:
+        shutil.copy2(ADMINS_FILE, f"{ADMINS_FILE}.bak")
+    except OSError:
+        pass
+
+    new_lines = []
+    for raw in lines:
+        s = raw.strip()
+        if s and not s.startswith("//"):
+            head = s.split("//", 1)[0].split("#", 1)[0].strip().split()[0].lstrip("*")
+            if head == sid:
+                continue
+        new_lines.append(raw)
+
+    if act == "add":
+        clean_note = clean_chat_text(note)[:20]
+        prefix = "*" if str(role).lower() == "owner" else ""
+        suffix = f" #{clean_note}" if clean_note else ""
+        new_lines.append(f"{prefix}{sid}{suffix}")
+
+    try:
+        tmp = f"{ADMINS_FILE}.{os.getpid()}.tmp"
+        with open(tmp, "w", encoding="utf-8", newline="\n") as f:
+            f.write("\n".join(new_lines) + "\n")
+        os.replace(tmp, ADMINS_FILE)
+    except OSError:
+        return 500, {"ok": False, "message": "写入 admins.txt 失败"}
+
+    with _admins_lock:
+        _admins_cache["mtime"] = -1.0
+    roles = get_admin_roles()
+    return 200, {"ok": True, "roles": roles, "message": "admins.txt 已更新（游戏内换图或重启后同步权限）"}
+
+
+def queue_admin_announce(message, now_fn=time.time):
+    msg = truncate_utf8_bytes(clean_chat_text(message), CHAT_MAX_MSG_BYTES).strip()
+    if not msg:
+        return 400, {"ok": False, "message": "公告内容不能为空"}
+    req_id = f"{int(now_fn() * 1000)}_{secrets.token_hex(3)}"
+    try:
+        os.makedirs(STORE_DIR, exist_ok=True)
+        pending = ""
+        if os.path.isfile(WEB_CHAT_IN_FILE):
+            with open(WEB_CHAT_IN_FILE, "r", encoding="utf-8", errors="ignore") as f:
+                old = f.read().strip()
+            if old:
+                pending = old + "\n"
+        tmp = f"{WEB_CHAT_IN_FILE}.{os.getpid()}.tmp"
+        with open(tmp, "w", encoding="utf-8", newline="\n") as f:
+            f.write(f"{pending}ANNOUNCE|{req_id}|{msg}\n")
+        os.replace(tmp, WEB_CHAT_IN_FILE)
+    except OSError:
+        return 500, {"ok": False, "message": "写入公告队列失败"}
+    return 200, {"ok": True, "message": "全服公告已发送"}
+
+
+def queue_admin_rtd_cfg(op, val, now_fn=time.time):
+    op_clean = str(op or "").strip().lower()
+    if op_clean == "enabled":
+        v_clean = "1" if str(val) in ("1", "true", "True", "on") else "0"
+    elif op_clean == "cd":
+        try:
+            sec = int(val)
+        except (ValueError, TypeError):
+            return 400, {"ok": False, "message": "冷却秒数必须是 0~300 的整数"}
+        if sec < 0 or sec > 300:
+            return 400, {"ok": False, "message": "冷却范围 0~300 秒"}
+        v_clean = str(sec)
+    else:
+        return 400, {"ok": False, "message": "无效的 RTD 配置项"}
+    req_id = f"{int(now_fn() * 1000)}_{secrets.token_hex(3)}"
+    try:
+        os.makedirs(STORE_DIR, exist_ok=True)
+        pending = ""
+        if os.path.isfile(WEB_SUPPLY_REQ_FILE):
+            with open(WEB_SUPPLY_REQ_FILE, "r", encoding="utf-8", errors="ignore") as f:
+                old = f.read().strip()
+            if old:
+                pending = old + "\n"
+        tmp = f"{WEB_SUPPLY_REQ_FILE}.{os.getpid()}.tmp"
+        with open(tmp, "w", encoding="utf-8", newline="\n") as f:
+            f.write(f"{pending}RTD_CFG|{req_id}|{op_clean}|{v_clean}\n")
+        os.replace(tmp, WEB_SUPPLY_REQ_FILE)
+    except OSError:
+        return 500, {"ok": False, "message": "写入配置队列失败"}
+    return 200, {"ok": True, "message": "RTD 配置指令已下发"}
+
+
+def admin_changelevel(map_name):
+    m = str(map_name or "").strip()
+    if not m or not re.match(r"^[A-Za-z0-9_.\-]+$", m):
+        return 400, {"ok": False, "message": "无效地图名"}
+    pool = {x["name"].lower(): x["name"] for x in (get_maps_payload().get("maps") or [])}
+    canonical = pool.get(m.lower())
+    if not canonical:
+        return 404, {"ok": False, "message": "仅允许切换地图池内的地图"}
+    try:
+        res = subprocess.run(
+            ["screen", "-S", "sven", "-p", "0", "-X", "stuff", f"changelevel {canonical}\r"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=5,
+        )
+        if res.returncode != 0:
+            return 500, {"ok": False, "message": "向游戏控制台发送换图指令失败"}
+    except Exception:
+        return 500, {"ok": False, "message": "执行换图指令失败"}
+    return 200, {"ok": True, "message": f"已下发换图指令：{canonical}"}
+
+
+def admin_restart_watchdog():
+    def _do_restart():
+        time.sleep(0.4)
+        subprocess.run(["sudo", "systemctl", "restart", "svencoop-watchdog"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    threading.Thread(target=_do_restart, daemon=True).start()
+    return 200, {"ok": True, "message": "已下发重启看门狗指令，约 10 秒后恢复"}
+
+
+def get_nominated_maps():
+    try:
+        if not os.path.isfile(WEB_NOM_LIST_FILE):
+            return []
+        with open(WEB_NOM_LIST_FILE, "r", encoding="utf-8", errors="ignore") as f:
+            return [line.strip() for line in f.read().splitlines() if line.strip()]
+    except OSError:
+        return []
+
+
+def queue_web_nomination(map_name, sender="", client_ip="local", now_fn=time.time):
+    m = str(map_name or "").strip()
+    if not m or not re.match(r"^[A-Za-z0-9_.\-]+$", m):
+        return 400, {"ok": False, "status": "invalid_map", "message": "无效的地图名称"}
+    # Only allow maps present in mapvote.cfg
+    pool = {x["name"].lower(): x["name"] for x in (get_maps_payload().get("maps") or [])}
+    canonical = pool.get(m.lower())
+    if not canonical:
+        return 404, {"ok": False, "status": "not_in_pool", "message": "该地图不在服务器地图池中"}
+
+    clean_sender = truncate_utf8_bytes(clean_chat_text(sender), CHAT_MAX_SENDER_BYTES).strip() or "访客"
+    now = now_fn()
+    with _nom_lock:
+        if (now - _nom_last_by_ip.get(client_ip, 0.0)) < 10.0:
+            wait = int(math.ceil(10.0 - (now - _nom_last_by_ip[client_ip])))
+            return 429, {"ok": False, "status": "rate_limited", "message": f"提名太快了，请 {wait} 秒后再试"}
+        req_id = f"{int(now * 1000)}_{secrets.token_hex(3)}"
+        try:
+            os.makedirs(STORE_DIR, exist_ok=True)
+            pending = ""
+            if os.path.isfile(WEB_NOM_REQ_FILE):
+                with open(WEB_NOM_REQ_FILE, "r", encoding="utf-8", errors="ignore") as rf:
+                    old = rf.read().strip()
+                if old:
+                    pending = old + "\n"
+            tmp = f"{WEB_NOM_REQ_FILE}.{os.getpid()}.tmp"
+            with open(tmp, "w", encoding="utf-8", newline="\n") as wf:
+                wf.write(f"{pending}NOM|{req_id}|{canonical}|{clean_sender}\n")
+            os.replace(tmp, WEB_NOM_REQ_FILE)
+        except OSError:
+            return 500, {"ok": False, "status": "write_error", "message": "写入提名队列失败"}
+        _nom_last_by_ip[client_ip] = now
+    return 200, {"ok": True, "status": "queued", "map": canonical, "message": f"已提交提名：{canonical}（游戏内将自动加入 RTV 候选）"}
+
+
+def get_maps_payload(force=False, now_fn=time.time):
+    now = now_fn()
+    with _maps_lock:
+        if not force and _maps_cache["data"] is not None and (now - _maps_cache["ts"]) < 30.0:
+            return _maps_cache["data"]
+    maps = []
+    try:
+        with open(MAPVOTE_FILE, "r", encoding="utf-8", errors="ignore") as f:
+            maps = parse_mapvote_cfg(f.read())
+    except OSError:
+        maps = []
+    log_paths = glob.glob(os.path.join(LOGS_DIR, "*.log"))
+    recent, popular = parse_map_history_from_logs(log_paths)
+    cats = collections.Counter(x["cat"] for x in maps)
+    payload = {
+        "total": len(maps),
+        "categories": {
+            "all": len(maps),
+            "hl": cats.get("hl", 0),
+            "op": cats.get("op", 0),
+            "ba": cats.get("ba", 0),
+            "other": cats.get("other", 0),
+        },
+        "maps": maps,
+        "recent": recent,
+        "popular": popular,
+    }
+    with _maps_lock:
+        _maps_cache["ts"] = now
+        _maps_cache["data"] = payload
+    return payload
+
+
+def parse_admins_txt(text):
+    """Parse Sven Co-op admins.txt into {steamid: 'owner' | 'admin'}."""
+    roles = {}
+    for raw_line in (text or "").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("//"):
+            continue
+        for sep in ("//", "#"):
+            if sep in line:
+                line = line.split(sep, 1)[0].strip()
+        if not line:
+            continue
+        token = line.split()[0].strip()
+        is_owner = token.startswith("*")
+        sid = token[1:].strip() if is_owner else token
+        if not STEAMID_STRICT_RE.match(sid):
+            continue
+        role = "owner" if is_owner else "admin"
+        # Owner takes precedence if listed twice
+        if roles.get(sid) != "owner":
+            roles[sid] = role
+    return roles
+
+
+def get_admin_roles():
+    """Load admins.txt dynamically, refreshing whenever the file mtime changes."""
+    try:
+        mtime = os.path.getmtime(ADMINS_FILE)
+    except OSError:
+        return {}
+    with _admins_lock:
+        if mtime == _admins_cache["mtime"]:
+            return dict(_admins_cache["roles"])
+    try:
+        with open(ADMINS_FILE, "r", encoding="utf-8", errors="ignore") as f:
+            roles = parse_admins_txt(f.read())
+    except OSError:
+        return {}
+    with _admins_lock:
+        _admins_cache["mtime"] = mtime
+        _admins_cache["roles"] = roles
+        return dict(roles)
+
+
+def steamid_to_steam64(steamid):
+    sid = str(steamid or "").strip()
+    if not STEAMID_STRICT_RE.match(sid):
+        return None
+    parts = sid[6:].split(":")
+    try:
+        y = int(parts[1])
+        z = int(parts[2])
+    except (IndexError, ValueError):
+        return None
+    if y not in (0, 1) or z < 0:
+        return None
+    return STEAMID64_BASE + z * 2 + y
+
+
+def is_allowed_avatar_url(url):
+    return isinstance(url, str) and any(url.startswith(p) for p in AVATAR_ALLOWED_PREFIXES)
+
+
+def extract_steam_avatar_urls(text):
+    """Extract candidate Steam CDN avatar URLs, preferring _medium.jpg (64x64)."""
+    if not text:
+        return []
+    candidates = []
+    # Prefer XML <avatarMedium> if present (steamcommunity XML feed)
+    m_xml = re.search(r"<avatarMedium>(?:<!\[CDATA\[)?([^\]<]+)", text, re.IGNORECASE)
+    if m_xml:
+        u = m_xml.group(1).strip()
+        if is_allowed_avatar_url(u):
+            candidates.append(u)
+    for m in AVATAR_HASH_RE.finditer(text):
+        h = m.group(1).lower()
+        prefix = h[:2]
+        for u in (
+            f"https://avatars.steamstatic.com/{h}_medium.jpg",
+            f"https://steamcdn-a.akamaihd.net/steamcommunity/public/images/avatars/{prefix}/{h}_medium.jpg",
+            f"https://steamcdn-a.akamaihd.net/steamcommunity/public/images/avatars/{prefix}/{h}.jpg",
+        ):
+            if u not in candidates:
+                candidates.append(u)
+    return candidates
+
+
+def detect_image_content_type(data):
+    if not data or len(data) < 12:
+        return None
+    if data[:3] == b"\xff\xd8\xff":
+        return "image/jpeg"
+    if data[:8] == b"\x89PNG\r\n\x1a\n":
+        return "image/png"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    return None
+
+
+def _http_fetch_bytes(url, timeout=AVATAR_TIMEOUT_SEC, max_bytes=AVATAR_MAX_BYTES):
+    req = urllib.request.Request(url, headers={"User-Agent": AVATAR_UA})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        data = resp.read(max_bytes + 1)
+        if len(data) > max_bytes:
+            return None
+        return data
+
+
+def _fetch_remote_avatar_bytes(steam64):
+    """Fetch fresh Steam avatar bytes via live lookup sources -> Steam CDN.
+
+    Note: steamid.io serves stale cached snapshots, so prefer steamid.xyz and steamid.pro.
+    """
+    lookup_urls = [
+        f"https://steamid.xyz/{steam64}",
+        f"https://steamid.pro/lookup/{steam64}",
+        f"https://steamcommunity.com/profiles/{steam64}/?xml=1",
+    ]
+    for page_url in lookup_urls:
+        try:
+            raw = _http_fetch_bytes(page_url, timeout=AVATAR_TIMEOUT_SEC, max_bytes=384 * 1024)
+            if not raw:
+                continue
+            text = raw.decode("utf-8", errors="ignore")
+            for img_url in extract_steam_avatar_urls(text):
+                if not is_allowed_avatar_url(img_url):
+                    continue
+                try:
+                    img = _http_fetch_bytes(img_url, timeout=AVATAR_TIMEOUT_SEC, max_bytes=AVATAR_MAX_BYTES)
+                    ctype = detect_image_content_type(img)
+                    if img and ctype:
+                        return img, ctype
+                except Exception:
+                    continue
+        except Exception:
+            continue
+    return None, None
+
+
+def get_cached_steam_avatar(steamid, now_fn=time.time):
+    steam64 = steamid_to_steam64(steamid)
+    if steam64 is None:
+        return 400, None, None
+
+    cache_path = os.path.join(AVATAR_CACHE_DIR, f"{steam64}.img")
+    now = now_fn()
+
+    # 1. Serve fresh disk cache
+    try:
+        if os.path.isfile(cache_path) and (now - os.path.getmtime(cache_path)) < AVATAR_TTL_SEC:
+            with open(cache_path, "rb") as f:
+                data = f.read(AVATAR_MAX_BYTES + 1)
+            ctype = detect_image_content_type(data)
+            if ctype and len(data) <= AVATAR_MAX_BYTES:
+                return 200, data, ctype
+    except OSError:
+        pass
+
+    # 2. Negative cache & single-flight per steam64
+    with _avatar_lock:
+        if _avatar_fail_until.get(steam64, 0.0) > now:
+            return 404, None, None
+        ev = _avatar_inflight.get(steam64)
+        is_fetcher = ev is None
+        if is_fetcher:
+            ev = threading.Event()
+            _avatar_inflight[steam64] = ev
+
+    if not is_fetcher:
+        ev.wait(timeout=AVATAR_TIMEOUT_SEC * 2)
+        try:
+            if os.path.isfile(cache_path):
+                with open(cache_path, "rb") as f:
+                    data = f.read(AVATAR_MAX_BYTES + 1)
+                ctype = detect_image_content_type(data)
+                if ctype and len(data) <= AVATAR_MAX_BYTES:
+                    return 200, data, ctype
+        except OSError:
+            pass
+        return 404, None, None
+
+    try:
+        data, ctype = _fetch_remote_avatar_bytes(steam64)
+        if data and ctype:
+            try:
+                os.makedirs(AVATAR_CACHE_DIR, exist_ok=True)
+                tmp = f"{cache_path}.{os.getpid()}.tmp"
+                with open(tmp, "wb") as f:
+                    f.write(data)
+                os.replace(tmp, cache_path)
+            except OSError:
+                pass
+            with _avatar_lock:
+                _avatar_fail_until.pop(steam64, None)
+            return 200, data, ctype
+
+        # Fall back to stale disk cache if available
+        try:
+            if os.path.isfile(cache_path):
+                with open(cache_path, "rb") as f:
+                    stale = f.read(AVATAR_MAX_BYTES + 1)
+                s_ctype = detect_image_content_type(stale)
+                if s_ctype and len(stale) <= AVATAR_MAX_BYTES:
+                    return 200, stale, s_ctype
+        except OSError:
+            pass
+
+        with _avatar_lock:
+            _avatar_fail_until[steam64] = now_fn() + AVATAR_FAIL_TTL_SEC
+        return 404, None, None
+    finally:
+        with _avatar_lock:
+            _avatar_inflight.pop(steam64, None)
+            ev.set()
+
+# Bypass any system HTTP(S) proxy when talking to Tailscale loopback/peer API
+_LOCAL_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+_metrics_lock = threading.Lock()
+_metrics_state = {
+    "cpu_percent": 0.0,
+    "cpu_cores": os.cpu_count() or 1,
+    "load_avg": [0.0, 0.0, 0.0],
+    "mem_percent": 0.0,
+    "mem_used_bytes": 0,
+    "mem_total_bytes": 0,
+    "disk_percent": 0.0,
+    "disk_used_bytes": 0,
+    "disk_free_bytes": 0,
+    "disk_total_bytes": 0,
+    "uptime_sec": 0,
+    "sampled_at": 0.0,
+    "cpu_history": collections.deque(maxlen=HISTORY_MAX_POINTS),
+    "mem_history": collections.deque(maxlen=HISTORY_MAX_POINTS),
+}
+_prev_cpu_sample = None
+
+_rtd_lock = threading.Lock()
+_rtd_cooldowns = {}
+_rtd_inflight = set()
+_recent_rtd = collections.deque(maxlen=RECENT_RTD_MAX)
+_cooldowns_loaded = False
+_rtd_stats_cache = {"date": "", "players": {}, "total_rolls": 0, "loaded": False}
+
+RTD_GOOD_IDS = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 19}
+RTD_RARE_GOOD = {19}
+RTD_RARE_BAD = {20}
+
+
+def classify_rtd_effect(effect_id):
+    ev = int(effect_id or 0)
+    if ev in RTD_RARE_GOOD:
+        return "rare_good", 3, 0
+    if ev in RTD_RARE_BAD:
+        return "rare_bad", 0, 3
+    if ev in RTD_GOOD_IDS:
+        return "good", 1, 0
+    return "bad", 0, 1
+
+
+def _ensure_rtd_stats_loaded_locked(today):
+    if not _rtd_stats_cache["loaded"]:
+        _rtd_stats_cache["loaded"] = True
+        try:
+            with open(RTD_STATS_FILE, "r", encoding="utf-8") as f:
+                raw = json.load(f)
+            if isinstance(raw, dict) and raw.get("date") == today and isinstance(raw.get("players"), dict):
+                _rtd_stats_cache["date"] = today
+                _rtd_stats_cache["players"] = raw["players"]
+                _rtd_stats_cache["total_rolls"] = int(raw.get("total_rolls") or 0)
+                return
+        except (OSError, ValueError):
+            pass
+    if _rtd_stats_cache["date"] != today:
+        _rtd_stats_cache["date"] = today
+        _rtd_stats_cache["players"] = {}
+        _rtd_stats_cache["total_rolls"] = 0
+
+
+def _save_rtd_stats_locked():
+    parent = os.path.dirname(RTD_STATS_FILE)
+    if parent:
+        try:
+            os.makedirs(parent, exist_ok=True)
+        except OSError:
+            return
+    tmp = f"{RTD_STATS_FILE}.{os.getpid()}.tmp"
+    payload = {
+        "date": _rtd_stats_cache["date"],
+        "total_rolls": _rtd_stats_cache["total_rolls"],
+        "players": _rtd_stats_cache["players"],
+    }
+    try:
+        with open(tmp, "w", encoding="utf-8", newline="\n") as f:
+            json.dump(payload, f, ensure_ascii=False)
+        os.replace(tmp, RTD_STATS_FILE)
+    except OSError:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+
+
+def record_rtd_stat_locked(steamid, player_name, effect_id, now_ts):
+    today = datetime.fromtimestamp(now_ts).strftime("%Y-%m-%d")
+    _ensure_rtd_stats_loaded_locked(today)
+    _, good_pts, bad_pts = classify_rtd_effect(effect_id)
+    rec = _rtd_stats_cache["players"].get(steamid)
+    if not isinstance(rec, dict):
+        rec = {
+            "steamid": steamid,
+            "name": player_name or steamid,
+            "rolls": 0,
+            "good": 0,
+            "bad": 0,
+            "rare_good": 0,
+            "rare_bad": 0,
+            "luck_score": 0,
+            "doom_score": 0,
+        }
+        _rtd_stats_cache["players"][steamid] = rec
+    rec["name"] = player_name or rec["name"]
+    rec["rolls"] += 1
+    if good_pts:
+        rec["good"] += 1
+        rec["luck_score"] += good_pts
+        if effect_id in RTD_RARE_GOOD:
+            rec["rare_good"] += 1
+    if bad_pts:
+        rec["bad"] += 1
+        rec["doom_score"] += bad_pts
+        if effect_id in RTD_RARE_BAD:
+            rec["rare_bad"] += 1
+    _rtd_stats_cache["total_rolls"] += 1
+    _save_rtd_stats_locked()
+
+
+def get_rtd_stats_snapshot(now_ts):
+    today = datetime.fromtimestamp(now_ts).strftime("%Y-%m-%d")
+    with _rtd_lock:
+        _ensure_rtd_stats_loaded_locked(today)
+        items = list(_rtd_stats_cache["players"].values())
+        total = _rtd_stats_cache["total_rolls"]
+    lucky = sorted(
+        [x for x in items if x.get("luck_score", 0) > 0],
+        key=lambda x: (x["luck_score"], x["rare_good"], x["good"]),
+        reverse=True,
+    )[:5]
+    unlucky = sorted(
+        [x for x in items if x.get("doom_score", 0) > 0],
+        key=lambda x: (x["doom_score"], x["rare_bad"], x["bad"]),
+        reverse=True,
+    )[:5]
+    return {"date": today, "total_rolls": total, "lucky_top": lucky, "unlucky_top": unlucky}
+
+_chat_lock = threading.Lock()
+_chat_history = collections.deque(maxlen=CHAT_HISTORY_MAX)
+_chat_seen_keys = set()
+_chat_seen_order = collections.deque(maxlen=400)
+_chat_last_send_by_ip = {}
+_chat_history_loaded = False
+
+
+def clean_chat_text(text):
+    out = re.sub(r"[\x00-\x1f\x7f]+", " ", str(text or ""))
+    return out.replace("|", "/").strip()
+
+
+def truncate_utf8_bytes(text, max_bytes):
+    raw = str(text or "").encode("utf-8")
+    if len(raw) <= max_bytes:
+        return text
+    cut = raw[:max_bytes]
+    while cut and (cut[-1] & 0xC0) == 0x80:
+        cut = cut[:-1]
+    if cut and cut[-1] >= 0xC0:
+        cut = cut[:-1]
+    return cut.decode("utf-8", errors="ignore")
+
+
+def _ensure_chat_loaded_locked():
+    global _chat_history_loaded
+    if _chat_history_loaded:
+        return
+    _chat_history_loaded = True
+    try:
+        with open(WEB_CHAT_HISTORY_FILE, "r", encoding="utf-8") as f:
+            raw = json.load(f)
+        if isinstance(raw, list):
+            for item in raw[-CHAT_HISTORY_MAX:]:
+                if not isinstance(item, dict):
+                    continue
+                _chat_history.append(item)
+                key = str(item.get("key") or "")
+                if key:
+                    _chat_seen_keys.add(key)
+                    _chat_seen_order.append(key)
+    except (OSError, ValueError):
+        pass
+
+
+def _save_chat_locked():
+    parent = os.path.dirname(WEB_CHAT_HISTORY_FILE)
+    if parent:
+        try:
+            os.makedirs(parent, exist_ok=True)
+        except OSError:
+            return
+    tmp = f"{WEB_CHAT_HISTORY_FILE}.{os.getpid()}.tmp"
+    try:
+        with open(tmp, "w", encoding="utf-8", newline="\n") as f:
+            json.dump(list(_chat_history), f, ensure_ascii=False)
+        os.replace(tmp, WEB_CHAT_HISTORY_FILE)
+    except OSError:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+
+
+def _remember_chat_key_locked(key):
+    if len(_chat_seen_order) == _chat_seen_order.maxlen:
+        old = _chat_seen_order.popleft()
+        _chat_seen_keys.discard(old)
+    _chat_seen_order.append(key)
+    _chat_seen_keys.add(key)
+
+
+def sync_game_chat_log(now_fn=time.time):
+    """Ingest new player chat lines written by BotStatsBridge.as (UTF-8 safe)."""
+    try:
+        if not os.path.isfile(WEB_CHAT_LOG_FILE):
+            return
+        with open(WEB_CHAT_LOG_FILE, "r", encoding="utf-8", errors="ignore") as f:
+            lines = f.read().splitlines()
+    except OSError:
+        return
+    if not lines:
+        return
+
+    admin_roles = get_admin_roles()
+    now = now_fn()
+    changed = False
+    with _chat_lock:
+        _ensure_chat_loaded_locked()
+        for line in lines:
+            parts = line.split("|", 6)
+            if len(parts) < 7 or parts[0] != "MSG":
+                continue
+            boot_id, seq, is_team, sid, name, msg = parts[1], parts[2], parts[3], parts[4], parts[5], parts[6]
+            key = f"g:{boot_id}:{seq}"
+            if key in _chat_seen_keys:
+                continue
+            clean_msg = clean_chat_text(msg)
+            if not clean_msg:
+                continue
+            _remember_chat_key_locked(key)
+            _chat_history.append({
+                "key": key,
+                "ts": int(now),
+                "time_text": datetime.fromtimestamp(now).strftime("%H:%M:%S"),
+                "source": "game",
+                "team": is_team == "1",
+                "steamid": sid if STEAMID_STRICT_RE.match(sid) else "",
+                "role": admin_roles.get(sid, ""),
+                "name": clean_chat_text(name) or sid or "玩家",
+                "message": clean_msg,
+            })
+            changed = True
+        if changed:
+            _save_chat_locked()
+
+
+def get_chat_messages(now_fn=time.time):
+    sync_game_chat_log(now_fn=now_fn)
+    with _chat_lock:
+        _ensure_chat_loaded_locked()
+        return list(_chat_history)
+
+
+def send_web_chat_message(sender, message, client_ip="local", now_fn=time.time, is_online=True):
+    clean_msg = truncate_utf8_bytes(clean_chat_text(message), CHAT_MAX_MSG_BYTES).strip()
+    if not clean_msg:
+        return 400, {"ok": False, "status": "empty", "message": "请输入要发送的消息内容"}
+    clean_sender = truncate_utf8_bytes(clean_chat_text(sender), CHAT_MAX_SENDER_BYTES).strip() or "访客"
+
+    if not is_online:
+        return 200, {"ok": False, "status": "server_offline", "message": "游戏服务器当前未运行，暂无法传话"}
+
+    now = now_fn()
+    with _chat_lock:
+        _ensure_chat_loaded_locked()
+        last_ts = _chat_last_send_by_ip.get(client_ip, 0.0)
+        if (now - last_ts) < CHAT_RATE_LIMIT_SEC:
+            wait = round(CHAT_RATE_LIMIT_SEC - (now - last_ts), 1)
+            return 429, {"ok": False, "status": "rate_limited", "message": f"发送太快了，请 {wait} 秒后再试"}
+
+        msg_id = f"{int(now * 1000)}_{secrets.token_hex(3)}"
+        pending = ""
+        try:
+            if os.path.isfile(WEB_CHAT_IN_FILE):
+                with open(WEB_CHAT_IN_FILE, "r", encoding="utf-8", errors="ignore") as f:
+                    old = f.read().strip()
+                if old:
+                    pending = old + "\n"
+        except OSError:
+            pass
+
+        try:
+            os.makedirs(STORE_DIR, exist_ok=True)
+            tmp = f"{WEB_CHAT_IN_FILE}.{os.getpid()}.tmp"
+            with open(tmp, "w", encoding="utf-8", newline="\n") as f:
+                f.write(f"{pending}CHAT|{msg_id}|{clean_sender}|{clean_msg}\n")
+            os.replace(tmp, WEB_CHAT_IN_FILE)
+        except OSError:
+            return 500, {"ok": False, "status": "write_error", "message": "写入服务器消息队列失败"}
+
+        _chat_last_send_by_ip[client_ip] = now
+        key = f"w:{msg_id}"
+        _remember_chat_key_locked(key)
+        entry = {
+            "key": key,
+            "ts": int(now),
+            "time_text": datetime.fromtimestamp(now).strftime("%H:%M:%S"),
+            "source": "web",
+            "team": False,
+            "steamid": "",
+            "role": "",
+            "name": clean_sender,
+            "message": clean_msg,
+        }
+        _chat_history.append(entry)
+        _save_chat_locked()
+
+    return 200, {"ok": True, "status": "queued", "entry": entry, "message": "已发送到游戏服务器"}
+
+
+def load_api_token():
+    try:
+        with open(TOKEN_FILE, "r", encoding="utf-8") as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
+def parse_proc_stat(text):
+    """Return (idle_ticks, total_ticks) from the aggregate 'cpu ' line of /proc/stat."""
+    for line in text.splitlines():
+        if line.startswith("cpu "):
+            parts = line.split()[1:]
+            if len(parts) < 4:
+                return None
+            try:
+                nums = [int(x) for x in parts[:10]]
+            except ValueError:
+                return None
+            idle = nums[3] + (nums[4] if len(nums) > 4 else 0)
+            total = sum(nums)
+            return idle, total
+    return None
+
+
+def compute_cpu_percent(prev_sample, cur_sample):
+    if not prev_sample or not cur_sample:
+        return 0.0
+    prev_idle, prev_total = prev_sample
+    cur_idle, cur_total = cur_sample
+    delta_total = cur_total - prev_total
+    delta_idle = cur_idle - prev_idle
+    if delta_total <= 0:
+        return 0.0
+    busy = max(0, delta_total - max(0, delta_idle))
+    return round(min(100.0, max(0.0, busy * 100.0 / delta_total)), 1)
+
+
+def parse_proc_meminfo(text):
+    """Return (used_bytes, total_bytes, percent) from /proc/meminfo."""
+    vals = {}
+    for line in text.splitlines():
+        parts = line.split()
+        if len(parts) >= 2 and parts[0].endswith(":"):
+            try:
+                vals[parts[0][:-1]] = int(parts[1]) * 1024
+            except ValueError:
+                continue
+    total = vals.get("MemTotal", 0)
+    if total <= 0:
+        return 0, 0, 0.0
+    if "MemAvailable" in vals:
+        avail = vals["MemAvailable"]
+    else:
+        avail = vals.get("MemFree", 0) + vals.get("Buffers", 0) + vals.get("Cached", 0)
+    avail = min(total, max(0, avail))
+    used = total - avail
+    pct = round(used * 100.0 / total, 1)
+    return used, total, pct
+
+
+def parse_proc_uptime(text):
+    """Return integer uptime seconds from /proc/uptime."""
+    try:
+        first = text.strip().split()[0]
+        return max(0, int(float(first)))
+    except (IndexError, ValueError):
+        return 0
+
+
+def format_uptime_cn(seconds):
+    sec = max(0, int(seconds))
+    days, rem = divmod(sec, 86400)
+    hours, rem = divmod(rem, 3600)
+    minutes, _ = divmod(rem, 60)
+    if days > 0:
+        return f"{days}天 {hours}小时 {minutes}分"
+    if hours > 0:
+        return f"{hours}小时 {minutes}分"
+    return f"{minutes}分钟"
+
+
+def read_disk_usage(path="/"):
+    try:
+        usage = shutil.disk_usage(path)
+        total = max(0, int(usage.total))
+        used = max(0, int(usage.used))
+        free = max(0, int(usage.free))
+        pct = round(used * 100.0 / total, 1) if total > 0 else 0.0
+        return used, free, total, pct
+    except OSError:
+        return 0, 0, 0, 0.0
+
+
+def sample_system_metrics():
+    global _prev_cpu_sample
+    cpu_pct = None
+    try:
+        with open("/proc/stat", "r", encoding="utf-8") as f:
+            cur_cpu = parse_proc_stat(f.read())
+        if cur_cpu is not None:
+            if _prev_cpu_sample is not None:
+                cpu_pct = compute_cpu_percent(_prev_cpu_sample, cur_cpu)
+            _prev_cpu_sample = cur_cpu
+    except OSError:
+        pass
+
+    mem_used = mem_total = 0
+    mem_pct = 0.0
+    try:
+        with open("/proc/meminfo", "r", encoding="utf-8") as f:
+            mem_used, mem_total, mem_pct = parse_proc_meminfo(f.read())
+    except OSError:
+        pass
+
+    uptime_sec = 0
+    try:
+        with open("/proc/uptime", "r", encoding="utf-8") as f:
+            uptime_sec = parse_proc_uptime(f.read())
+    except OSError:
+        pass
+
+    try:
+        la = [round(float(x), 2) for x in os.getloadavg()]
+    except (OSError, AttributeError):
+        la = [0.0, 0.0, 0.0]
+
+    disk_path = SVEN_DIR if os.path.isdir(SVEN_DIR) else "/"
+    disk_used, disk_free, disk_total, disk_pct = read_disk_usage(disk_path)
+    now = time.time()
+
+    with _metrics_lock:
+        if cpu_pct is not None:
+            _metrics_state["cpu_percent"] = cpu_pct
+            _metrics_state["cpu_history"].append(cpu_pct)
+        _metrics_state["load_avg"] = la
+        _metrics_state["mem_percent"] = mem_pct
+        _metrics_state["mem_used_bytes"] = mem_used
+        _metrics_state["mem_total_bytes"] = mem_total
+        if mem_total > 0:
+            _metrics_state["mem_history"].append(mem_pct)
+        _metrics_state["disk_percent"] = disk_pct
+        _metrics_state["disk_used_bytes"] = disk_used
+        _metrics_state["disk_free_bytes"] = disk_free
+        _metrics_state["disk_total_bytes"] = disk_total
+        _metrics_state["uptime_sec"] = uptime_sec
+        _metrics_state["sampled_at"] = now
+
+
+def get_system_snapshot():
+    with _metrics_lock:
+        return {
+            "cpu_percent": _metrics_state["cpu_percent"],
+            "cpu_cores": _metrics_state["cpu_cores"],
+            "load_avg": list(_metrics_state["load_avg"]),
+            "mem_percent": _metrics_state["mem_percent"],
+            "mem_used_bytes": _metrics_state["mem_used_bytes"],
+            "mem_total_bytes": _metrics_state["mem_total_bytes"],
+            "disk_percent": _metrics_state["disk_percent"],
+            "disk_used_bytes": _metrics_state["disk_used_bytes"],
+            "disk_free_bytes": _metrics_state["disk_free_bytes"],
+            "disk_total_bytes": _metrics_state["disk_total_bytes"],
+            "uptime_sec": _metrics_state["uptime_sec"],
+            "uptime_text": format_uptime_cn(_metrics_state["uptime_sec"]),
+            "sampled_at": int(_metrics_state["sampled_at"]),
+            "cpu_history": list(_metrics_state["cpu_history"]),
+            "mem_history": list(_metrics_state["mem_history"]),
+        }
+
+
+def _metrics_sampler_loop():
+    sample_system_metrics()
+    time.sleep(0.25)
+    sample_system_metrics()
+    while True:
+        time.sleep(SAMPLE_INTERVAL_SEC)
+        try:
+            sample_system_metrics()
+        except Exception:
+            pass
+
+
+def _ensure_cooldowns_loaded_locked(now=None):
+    global _cooldowns_loaded
+    if _cooldowns_loaded:
+        return
+    _cooldowns_loaded = True
+    cur = time.time() if now is None else now
+    try:
+        with open(COOLDOWN_FILE, "r", encoding="utf-8") as f:
+            raw = json.load(f)
+        if isinstance(raw, dict):
+            for sid, until in raw.items():
+                if isinstance(sid, str) and STEAMID_STRICT_RE.match(sid):
+                    try:
+                        ts = float(until)
+                    except (TypeError, ValueError):
+                        continue
+                    if ts > cur:
+                        _rtd_cooldowns[sid] = ts
+    except (OSError, ValueError):
+        pass
+
+
+def _save_cooldowns_locked(now=None):
+    cur = time.time() if now is None else now
+    active = {sid: round(ts, 2) for sid, ts in _rtd_cooldowns.items() if ts > cur}
+    _rtd_cooldowns.clear()
+    _rtd_cooldowns.update(active)
+    parent = os.path.dirname(COOLDOWN_FILE)
+    if parent:
+        try:
+            os.makedirs(parent, exist_ok=True)
+        except OSError:
+            return
+    tmp_path = f"{COOLDOWN_FILE}.{os.getpid()}.tmp"
+    try:
+        with open(tmp_path, "w", encoding="utf-8", newline="\n") as f:
+            json.dump(active, f, ensure_ascii=False)
+        os.replace(tmp_path, COOLDOWN_FILE)
+    except OSError:
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
+
+
+def get_rtd_cooldown_left(steamid, now=None):
+    cur = time.time() if now is None else now
+    with _rtd_lock:
+        _ensure_cooldowns_loaded_locked(cur)
+        until = _rtd_cooldowns.get(steamid, 0.0)
+        rem = until - cur
+        if rem <= 0:
+            _rtd_cooldowns.pop(steamid, None)
+            return 0, 0.0
+        return int(math.ceil(rem)), until
+
+
+def call_bot_api(method, path, payload=None, timeout=BOT_API_STATUS_TIMEOUT_SEC):
+    url = f"{BOT_API_BASE}{path}"
+    headers = {}
+    token = load_api_token()
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    data = None
+    if payload is not None:
+        data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        headers["Content-Type"] = "application/json; charset=utf-8"
+    req = urllib.request.Request(url, data=data, method=method, headers=headers)
+    with _LOCAL_OPENER.open(req, timeout=timeout) as resp:
+        raw = resp.read().decode("utf-8", errors="replace")
+        return resp.status, json.loads(raw)
+
+
+def format_rtd_failure(status, fallback=""):
+    mapping = {
+        "dead": "该玩家当前已死亡，无法强制掷骰子（未消耗冷却）",
+        "offline": "该玩家已离线或未完全进入游戏（未消耗冷却）",
+        "disabled": "管理员当前已在游戏内暂停 !rtd 功能（未消耗冷却）",
+        "server_offline": "游戏服务器当前未运行（未消耗冷却）",
+        "busy": "上一条骰子指令仍在处理中，请稍后再试（未消耗冷却）",
+        "timeout": "游戏服务器响应超时，请稍后再试（未消耗冷却）",
+        "invalid_steamid": "无效的玩家 SteamID",
+        "api_unavailable": "无法连接游戏内网 API 服务，请稍后重试（未消耗冷却）",
+    }
+    return mapping.get(status, fallback or "触发骰子失败，请稍后重试（未消耗冷却）")
+
+
+def _record_recent_rtd(entry):
+    with _rtd_lock:
+        _recent_rtd.appendleft(entry)
+
+
+def trigger_web_rtd(steamid, now_fn=time.time, voter=""):
+    sid = str(steamid or "").strip()
+    clean_voter = truncate_utf8_bytes(clean_chat_text(voter), CHAT_MAX_SENDER_BYTES).strip()
+    if not STEAMID_STRICT_RE.match(sid):
+        return 400, {
+            "ok": False,
+            "status": "invalid_steamid",
+            "message": "无效的玩家 SteamID",
+        }
+
+    now = now_fn()
+    with _rtd_lock:
+        _ensure_cooldowns_loaded_locked(now)
+        until = _rtd_cooldowns.get(sid, 0.0)
+        rem = until - now
+        if rem > 0:
+            left = int(math.ceil(rem))
+            return 429, {
+                "ok": False,
+                "status": "cooldown",
+                "steamid": sid,
+                "remaining_sec": left,
+                "cooldown_until": round(until, 2),
+                "message": f"roll骰子冷却中，请{left}秒后再试",
+            }
+        if sid in _rtd_inflight:
+            return 409, {
+                "ok": False,
+                "status": "in_flight",
+                "steamid": sid,
+                "message": "该玩家正在掷骰子，请稍候...",
+            }
+        _rtd_inflight.add(sid)
+
+    try:
+        try:
+            _, res = call_bot_api(
+                "POST",
+                "/api/rtd/trigger",
+                payload={"steamid": sid, "source": "web", "voter": clean_voter},
+                timeout=BOT_API_RTD_TIMEOUT_SEC,
+            )
+        except Exception:
+            return 502, {
+                "ok": False,
+                "status": "api_unavailable",
+                "steamid": sid,
+                "message": format_rtd_failure("api_unavailable"),
+            }
+
+        ok = bool(res.get("ok"))
+        status = str(res.get("status") or ("ok" if ok else "error"))
+        player_name = str(res.get("player_name") or "")
+        effect_id = int(res.get("effect_id") or 0) if str(res.get("effect_id") or "0").isdigit() else 0
+        effect_name = str(res.get("effect_name") or "")
+        detail = str(res.get("detail") or "")
+
+        if ok:
+            done_at = now_fn()
+            until_ts = done_at + RTD_COOLDOWN_SEC
+            with _rtd_lock:
+                _rtd_cooldowns[sid] = until_ts
+                _save_cooldowns_locked(done_at)
+                _recent_rtd.appendleft({
+                    "ts": int(done_at),
+                    "time_text": datetime.fromtimestamp(done_at).strftime("%H:%M:%S"),
+                    "steamid": sid,
+                    "player_name": player_name or sid,
+                    "voter": clean_voter,
+                    "effect_id": effect_id,
+                    "effect_name": effect_name,
+                    "detail": detail,
+                })
+                record_rtd_stat_locked(sid, player_name or sid, effect_id, done_at)
+            return 200, {
+                "ok": True,
+                "status": "ok",
+                "steamid": sid,
+                "player_name": player_name,
+                "effect_id": effect_id,
+                "effect_name": effect_name,
+                "detail": detail,
+                "cooldown_sec": RTD_COOLDOWN_SEC,
+                "remaining_sec": RTD_COOLDOWN_SEC,
+                "cooldown_until": round(until_ts, 2),
+                "message": f"已成功为 {player_name or sid} 强制掷出 #{effect_id} {effect_name}",
+            }
+
+        msg = format_rtd_failure(status, str(res.get("error") or ""))
+        return 200, {
+            "ok": False,
+            "status": status,
+            "steamid": sid,
+            "player_name": player_name,
+            "message": msg,
+        }
+    finally:
+        with _rtd_lock:
+            _rtd_inflight.discard(sid)
+
+
+def get_world_events(now_fn=time.time):
+    now = now_fn()
+    empty = {"event": None, "bosses": []}
+    try:
+        if not os.path.isfile(BOT_EVENTS_FILE):
+            return empty
+        if (now - os.path.getmtime(BOT_EVENTS_FILE)) > 30.0:
+            return empty
+        with open(BOT_EVENTS_FILE, "r", encoding="utf-8", errors="ignore") as f:
+            lines = f.read().splitlines()
+    except OSError:
+        return empty
+
+    event_obj = None
+    bosses = []
+    for line in lines:
+        parts = line.split("|")
+        if len(parts) >= 4 and parts[0] == "EVENT":
+            try:
+                event_obj = {
+                    "id": int(parts[1]),
+                    "left_sec": max(0, int(parts[2])),
+                    "name": parts[3],
+                }
+            except ValueError:
+                pass
+        elif len(parts) >= 7 and parts[0] == "BOSS":
+            try:
+                cur_hp = max(0, int(parts[2]))
+                max_hp = max(1, int(parts[3]))
+                bosses.append({
+                    "tier": int(parts[1]),
+                    "hp": cur_hp,
+                    "max_hp": max_hp,
+                    "pct": round(min(100.0, cur_hp * 100.0 / max_hp), 1),
+                    "mvp_name": parts[4],
+                    "mvp_dmg": max(0, int(parts[5])),
+                    "name": parts[6],
+                })
+            except ValueError:
+                pass
+    bosses.sort(key=lambda b: (b["tier"], b["max_hp"]), reverse=True)
+    return {"event": event_obj, "bosses": bosses[:4]}
+
+
+_supply_lock = threading.Lock()
+_supply_until = 0.0
+_supply_loaded = False
+
+
+def get_supply_cooldown_left(now_fn=time.time):
+    global _supply_until, _supply_loaded
+    now = now_fn()
+    with _supply_lock:
+        if not _supply_loaded:
+            _supply_loaded = True
+            try:
+                with open(WEB_SUPPLY_CD_FILE, "r", encoding="utf-8") as f:
+                    _supply_until = float(json.load(f).get("until", 0.0))
+            except (OSError, ValueError, TypeError):
+                _supply_until = 0.0
+        left = int(math.ceil(_supply_until - now))
+        return max(0, left), (_supply_until if left > 0 else 0.0)
+
+
+def trigger_web_supply_drop(sender="", now_fn=time.time, is_online=True):
+    global _supply_until, _supply_loaded
+    clean_sender = truncate_utf8_bytes(clean_chat_text(sender), CHAT_MAX_SENDER_BYTES).strip() or "神秘访客"
+    if not is_online:
+        return 200, {"ok": False, "status": "server_offline", "message": "游戏服务器当前未运行，暂无法投喂补给"}
+    now = now_fn()
+    left, until = get_supply_cooldown_left(now_fn=now_fn)
+    if left > 0:
+        mins, secs = divmod(left, 60)
+        return 429, {
+            "ok": False,
+            "status": "cooldown",
+            "remaining_sec": left,
+            "cooldown_until": round(until, 2),
+            "message": f"全服暖心补给冷却中，请 {mins} 分 {secs} 秒后再试",
+        }
+    req_id = f"{int(now * 1000)}_{secrets.token_hex(3)}"
+    try:
+        os.makedirs(STORE_DIR, exist_ok=True)
+        tmp = f"{WEB_SUPPLY_REQ_FILE}.{os.getpid()}.tmp"
+        with open(tmp, "w", encoding="utf-8", newline="\n") as f:
+            f.write(f"SUPPLY|{req_id}|{clean_sender}\n")
+        os.replace(tmp, WEB_SUPPLY_REQ_FILE)
+    except OSError:
+        return 500, {"ok": False, "status": "write_error", "message": "写入补给队列失败"}
+    with _supply_lock:
+        _supply_loaded = True
+        _supply_until = now + SUPPLY_COOLDOWN_SEC
+        try:
+            tmp_cd = f"{WEB_SUPPLY_CD_FILE}.{os.getpid()}.tmp"
+            with open(tmp_cd, "w", encoding="utf-8", newline="\n") as f:
+                json.dump({"until": round(_supply_until, 2), "last_sender": clean_sender}, f, ensure_ascii=False)
+            os.replace(tmp_cd, WEB_SUPPLY_CD_FILE)
+        except OSError:
+            pass
+    return 200, {
+        "ok": True,
+        "status": "queued",
+        "remaining_sec": SUPPLY_COOLDOWN_SEC,
+        "cooldown_until": round(now + SUPPLY_COOLDOWN_SEC, 2),
+        "message": f"已代表 {clean_sender} 向全服空投暖心补给（回满血 + $500 金币）！",
+    }
+
+
+def build_overview(now_fn=time.time):
+    now = now_fn()
+    system = get_system_snapshot()
+
+    game_error = ""
+    game = {
+        "online": False,
+        "hostname": "My Sven Co-op Server",
+        "address": "127.0.0.1:27015",
+        "game": "Sven Co-op 5.26",
+        "map": "-",
+        "max_players": 8,
+        "player_count": 0,
+        "players": [],
+        "updated_at": 0,
+        "snapshot_stale": False,
+    }
+    try:
+        code, data = call_bot_api("GET", "/api/status", timeout=BOT_API_STATUS_TIMEOUT_SEC)
+        if code == 200 and isinstance(data, dict):
+            game["online"] = bool(data.get("online"))
+            game["hostname"] = str(data.get("hostname") or game["hostname"])
+            game["address"] = str(data.get("address") or game["address"])
+            game["game"] = str(data.get("game") or game["game"])
+            game["map"] = str(data.get("map") or "-")
+            game["max_players"] = int(data.get("max_players") or 8)
+            game["updated_at"] = int(data.get("updated_at") or 0)
+            game["snapshot_stale"] = bool(data.get("snapshot_stale"))
+            raw_players = data.get("players") if isinstance(data.get("players"), list) else []
+            admin_roles = get_admin_roles()
+            enriched = []
+            for p in raw_players:
+                if not isinstance(p, dict):
+                    continue
+                sid = str(p.get("steamid") or "")
+                left, until = get_rtd_cooldown_left(sid, now) if sid else (0, 0.0)
+                enriched.append({
+                    "name": str(p.get("name") or sid or "未知玩家"),
+                    "steamid": sid,
+                    "role": admin_roles.get(sid, ""),
+                    "frags": int(p.get("frags") or 0),
+                    "minutes": int(p.get("minutes") or 0),
+                    "prestige": int(p.get("prestige") or 0),
+                    "level": int(p.get("level") or 1),
+                    "rtd_cooldown_left": left,
+                    "rtd_cooldown_until": round(until, 2),
+                })
+            game["players"] = enriched
+            game["player_count"] = len(enriched)
+        else:
+            game_error = f"内网 API 返回异常 ({code})"
+    except Exception:
+        game_error = "无法连接游戏内网 API"
+
+    with _rtd_lock:
+        recent = list(_recent_rtd)
+
+    chat_messages = get_chat_messages(now_fn=now_fn)
+    rtd_stats = get_rtd_stats_snapshot(now)
+    world_events = get_world_events(now_fn=now_fn)
+    sup_left, sup_until = get_supply_cooldown_left(now_fn=now_fn)
+
+    return {
+        "server_time": int(now),
+        "rtd_cooldown_sec": RTD_COOLDOWN_SEC,
+        "supply_cooldown_left": sup_left,
+        "supply_cooldown_until": round(sup_until, 2),
+        "system": system,
+        "game": game,
+        "game_error": game_error,
+        "recent_rtd": recent,
+        "rtd_stats": rtd_stats,
+        "world_events": world_events,
+        "chat_messages": chat_messages,
+    }
+
+
+INDEX_HTML = r"""<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sven Co-op 服务器状态监测</title>
+<style>
+  :root {
+    --bg: #0c0f14;
+    --bg-elev: #141922;
+    --bg-card: #171d27;
+    --bg-card-hover: #1c2330;
+    --border: rgba(255, 255, 255, 0.08);
+    --border-strong: rgba(255, 255, 255, 0.14);
+    --text: #eef2f7;
+    --text-muted: #8b96a8;
+    --text-dim: #647084;
+    --accent: #f59e0b;
+    --accent-soft: rgba(245, 158, 11, 0.14);
+    --accent-hover: #fbbf24;
+    --ok: #22c55e;
+    --ok-soft: rgba(34, 197, 94, 0.14);
+    --warn: #f59e0b;
+    --warn-soft: rgba(245, 158, 11, 0.15);
+    --danger: #ef4444;
+    --danger-soft: rgba(239, 68, 68, 0.15);
+    --info: #38bdf8;
+    --info-soft: rgba(56, 189, 248, 0.14);
+    --radius: 14px;
+    --radius-sm: 10px;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    font-family: var(--sans);
+    background:
+      radial-gradient(900px 420px at 12% -10%, rgba(245, 158, 11, 0.10), transparent 60%),
+      radial-gradient(800px 380px at 90% 0%, rgba(56, 189, 248, 0.08), transparent 55%),
+      var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .wrap {
+    max-width: 1120px;
+    margin: 0 auto;
+    padding: 24px 18px 48px;
+  }
+
+  /* Header */
+  .topbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    margin-bottom: 24px;
+    padding-bottom: 18px;
+    border-bottom: 1px solid var(--border);
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+  }
+  .brand-icon {
+    width: 42px;
+    height: 42px;
+    border-radius: 12px;
+    background: linear-gradient(135deg, rgba(245, 158, 11, 0.28), rgba(245, 158, 11, 0.08));
+    border: 1px solid rgba(245, 158, 11, 0.35);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--accent);
+    flex-shrink: 0;
+  }
+  .brand-title {
+    margin: 0;
+    font-size: 18px;
+    font-weight: 700;
+    letter-spacing: 0.2px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .brand-sub {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-top: 3px;
+    font-size: 12px;
+    color: var(--text-muted);
+  }
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 2px 9px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+    border: 1px solid transparent;
+  }
+  .badge .dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: currentColor;
+  }
+  .badge-online { background: var(--ok-soft); color: var(--ok); border-color: rgba(34, 197, 94, 0.28); }
+  .badge-online .dot { box-shadow: 0 0 8px currentColor; }
+  .badge-stale { background: var(--warn-soft); color: var(--warn); border-color: rgba(245, 158, 11, 0.3); }
+  .badge-offline { background: var(--danger-soft); color: var(--danger); border-color: rgba(239, 68, 68, 0.28); }
+  .badge-ts { background: var(--info-soft); color: var(--info); border-color: rgba(56, 189, 248, 0.24); }
+
+  .topbar-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+  .chip-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 12px;
+    border-radius: 9px;
+    border: 1px solid var(--border-strong);
+    background: var(--bg-elev);
+    color: var(--text);
+    font-size: 12px;
+    font-family: var(--mono);
+    cursor: pointer;
+    transition: background 0.15s, border-color 0.15s, transform 0.1s;
+  }
+  .chip-btn:hover { background: var(--bg-card-hover); border-color: rgba(245, 158, 11, 0.45); }
+  .chip-btn:active { transform: scale(0.98); }
+  .chip-btn.sans { font-family: var(--sans); font-weight: 500; }
+
+  .updated-text {
+    font-size: 12px;
+    color: var(--text-dim);
+    margin-right: 4px;
+  }
+
+  /* Section */
+  .section {
+    margin-bottom: 24px;
+  }
+  .section-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+  .section-title {
+    margin: 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--text);
+  }
+  .section-num {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    border-radius: 6px;
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-size: 12px;
+    font-weight: 700;
+    font-family: var(--mono);
+  }
+  .section-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    font-size: 12px;
+    color: var(--text-muted);
+  }
+  .meta-pill {
+    padding: 3px 10px;
+    border-radius: 8px;
+    background: var(--bg-elev);
+    border: 1px solid var(--border);
+  }
+  .meta-pill strong { color: var(--text); font-weight: 600; }
+
+  /* KPI Grid */
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 14px;
+  }
+  @media (max-width: 920px) {
+    .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @media (max-width: 520px) {
+    .kpi-grid { grid-template-columns: 1fr; }
+  }
+
+  .kpi-card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 16px 16px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    transition: border-color 0.2s, background 0.2s;
+  }
+  .kpi-card:hover { border-color: var(--border-strong); background: var(--bg-card-hover); }
+  .kpi-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    color: var(--text-muted);
+    font-size: 13px;
+    font-weight: 500;
+  }
+  .kpi-icon {
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid var(--border);
+  }
+  .kpi-icon.amber { color: var(--accent); background: var(--accent-soft); border-color: rgba(245, 158, 11, 0.25); }
+  .kpi-icon.sky { color: var(--info); background: var(--info-soft); border-color: rgba(56, 189, 248, 0.25); }
+  .kpi-icon.green { color: var(--ok); background: var(--ok-soft); border-color: rgba(34, 197, 94, 0.25); }
+
+  .kpi-val {
+    font-size: 28px;
+    font-weight: 700;
+    line-height: 1.15;
+    letter-spacing: -0.5px;
+    font-variant-numeric: tabular-nums;
+  }
+  .kpi-val.uptime { font-size: 22px; letter-spacing: -0.2px; }
+  .kpi-val .unit { font-size: 14px; font-weight: 500; color: var(--text-muted); margin-left: 3px; }
+
+  .bar {
+    height: 7px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.06);
+    overflow: hidden;
+  }
+  .bar-fill {
+    height: 100%;
+    border-radius: 999px;
+    width: 0%;
+    transition: width 0.45s ease, background 0.3s ease;
+    background: var(--ok);
+  }
+  .bar-fill.warn { background: var(--warn); }
+  .bar-fill.danger { background: var(--danger); }
+
+  .kpi-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 12px;
+    color: var(--text-dim);
+    font-variant-numeric: tabular-nums;
+  }
+  .spark {
+    width: 100%;
+    height: 28px;
+    display: block;
+    margin-top: 2px;
+  }
+
+  /* Alert banner */
+  .banner {
+    display: none;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 14px;
+    border-radius: var(--radius-sm);
+    margin-bottom: 14px;
+    font-size: 13px;
+    background: var(--danger-soft);
+    border: 1px solid rgba(239, 68, 68, 0.3);
+    color: #fecaca;
+  }
+  .banner.show { display: flex; }
+
+  /* Player list panel */
+  .panel {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    overflow: hidden;
+  }
+  .player-table-wrap { overflow-x: auto; }
+  table.players {
+    width: 100%;
+    border-collapse: collapse;
+    min-width: 600px;
+  }
+  table.players th {
+    text-align: left;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-muted);
+    padding: 12px 16px;
+    background: rgba(255, 255, 255, 0.025);
+    border-bottom: 1px solid var(--border);
+    white-space: nowrap;
+  }
+  table.players td {
+    padding: 14px 16px;
+    border-bottom: 1px solid var(--border);
+    font-size: 14px;
+    vertical-align: middle;
+  }
+  table.players tbody tr:last-child td { border-bottom: none; }
+  table.players tbody tr:hover { background: rgba(255, 255, 255, 0.02); }
+  table.players th.right, table.players td.right { text-align: right; }
+  table.players th.num, table.players td.num { text-align: right; font-variant-numeric: tabular-nums; }
+
+  .p-identity {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+  }
+  .p-avatar {
+    position: relative;
+    width: 38px;
+    height: 38px;
+    border-radius: 10px;
+    background: linear-gradient(135deg, #273244, #1a2230);
+    border: 1px solid var(--border-strong);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 700;
+    font-size: 14px;
+    color: var(--accent);
+    flex-shrink: 0;
+    overflow: hidden;
+  }
+  .p-avatar img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    opacity: 0;
+    transition: opacity 0.18s ease;
+  }
+  .p-avatar img.loaded {
+    opacity: 1;
+  }
+  .p-name {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    font-weight: 600;
+    color: var(--text);
+    line-height: 1.25;
+  }
+  .role-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    padding: 1px 7px;
+    border-radius: 6px;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1.45;
+    border: 1px solid transparent;
+    white-space: nowrap;
+  }
+  .role-badge.owner {
+    background: linear-gradient(180deg, rgba(251, 191, 36, 0.24), rgba(245, 158, 11, 0.14));
+    border-color: rgba(251, 191, 36, 0.5);
+    color: #fde68a;
+  }
+  .role-badge.admin {
+    background: rgba(56, 189, 248, 0.16);
+    border-color: rgba(56, 189, 248, 0.42);
+    color: #7dd3fc;
+  }
+  .p-sid {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--text-dim);
+    margin-top: 2px;
+  }
+  .lv-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 9px;
+    border-radius: 7px;
+    font-size: 12px;
+    font-weight: 600;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid var(--border);
+    color: #e2e8f0;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .lv-pill .p-tag { color: var(--accent); }
+
+  /* RTD button */
+  .rtd-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    min-width: 118px;
+    padding: 8px 14px;
+    border-radius: 9px;
+    border: 1px solid rgba(245, 158, 11, 0.45);
+    background: linear-gradient(180deg, rgba(245, 158, 11, 0.22), rgba(245, 158, 11, 0.12));
+    color: #fde68a;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: transform 0.1s, background 0.15s, border-color 0.15s, box-shadow 0.15s;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .rtd-btn:hover {
+    background: linear-gradient(180deg, rgba(245, 158, 11, 0.32), rgba(245, 158, 11, 0.18));
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.12);
+  }
+  .rtd-btn:active { transform: scale(0.97); }
+  .rtd-btn.cooldown {
+    border-color: var(--border-strong);
+    background: rgba(255, 255, 255, 0.04);
+    color: var(--text-muted);
+    box-shadow: none;
+  }
+  .rtd-btn.cooldown:hover {
+    border-color: rgba(245, 158, 11, 0.35);
+    background: rgba(245, 158, 11, 0.08);
+    color: var(--text);
+  }
+  .rtd-btn.loading {
+    opacity: 0.78;
+    cursor: wait;
+  }
+  .spin {
+    width: 13px;
+    height: 13px;
+    border: 2px solid rgba(253, 230, 138, 0.3);
+    border-top-color: #fde68a;
+    border-radius: 50%;
+    animation: spin 0.75s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* Empty state */
+  .empty {
+    padding: 46px 20px;
+    text-align: center;
+    color: var(--text-muted);
+  }
+  .empty-icon {
+    width: 48px;
+    height: 48px;
+    margin: 0 auto 12px;
+    border-radius: 14px;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--text-dim);
+  }
+  .empty strong { display: block; color: var(--text); font-size: 15px; margin-bottom: 4px; }
+  .empty span { font-size: 13px; }
+
+  /* Recent RTD log */
+  .recent-box {
+    margin-top: 12px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 12px 16px;
+    display: none;
+  }
+  .recent-box.show { display: block; }
+
+  /* Chat relay panel */
+  .chat-feed {
+    height: 270px;
+    overflow-y: auto;
+    padding: 14px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .chat-empty {
+    margin: auto;
+    text-align: center;
+    color: var(--text-dim);
+    font-size: 13px;
+  }
+  .chat-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    font-size: 13px;
+    line-height: 1.5;
+    padding: 8px 10px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.025);
+    border: 1px solid rgba(255, 255, 255, 0.045);
+  }
+  .chat-row.from-web {
+    background: rgba(245, 158, 11, 0.07);
+    border-color: rgba(245, 158, 11, 0.22);
+  }
+  .chat-av {
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+    background: #232c3b;
+    border: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--accent);
+    font-size: 12px;
+    font-weight: 700;
+    flex-shrink: 0;
+    overflow: hidden;
+    position: relative;
+  }
+  .chat-av img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  .chat-av.web {
+    background: var(--accent-soft);
+    border-color: rgba(245, 158, 11, 0.35);
+    color: var(--accent);
+  }
+  .chat-body { min-width: 0; flex: 1; }
+  .chat-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 2px;
+  }
+  .chat-name { font-weight: 600; color: var(--text); }
+  .chat-src {
+    font-size: 10px;
+    font-weight: 700;
+    padding: 1px 6px;
+    border-radius: 5px;
+    border: 1px solid transparent;
+  }
+  .chat-src.web { background: var(--accent-soft); color: #fde68a; border-color: rgba(245, 158, 11, 0.35); }
+  .chat-src.team { background: var(--info-soft); color: #7dd3fc; border-color: rgba(56, 189, 248, 0.3); }
+  .chat-time { font-family: var(--mono); font-size: 11px; color: var(--text-dim); margin-left: auto; }
+  .chat-text { color: #dbe3ee; word-break: break-word; }
+
+  .chat-form {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 12px 16px;
+    border-top: 1px solid var(--border);
+    background: rgba(255, 255, 255, 0.02);
+  }
+  .chat-input {
+    background: var(--bg-elev);
+    border: 1px solid var(--border-strong);
+    border-radius: 9px;
+    color: var(--text);
+    padding: 9px 12px;
+    font-size: 13px;
+    font-family: var(--sans);
+    outline: none;
+    transition: border-color 0.15s;
+  }
+  .chat-input:focus { border-color: rgba(245, 158, 11, 0.55); }
+  .chat-input.nick { width: 150px; flex-shrink: 0; }
+  .chat-input.msg { flex: 1; min-width: 180px; }
+  .chat-send-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 9px 16px;
+    border-radius: 9px;
+    border: 1px solid rgba(245, 158, 11, 0.48);
+    background: linear-gradient(180deg, rgba(245, 158, 11, 0.25), rgba(245, 158, 11, 0.14));
+    color: #fde68a;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.15s, border-color 0.15s;
+    white-space: nowrap;
+  }
+  .chat-send-btn:hover { background: linear-gradient(180deg, rgba(245, 158, 11, 0.34), rgba(245, 158, 11, 0.2)); border-color: var(--accent); }
+  .chat-send-btn:disabled { opacity: 0.6; cursor: wait; }
+  .chat-hint {
+    padding: 0 16px 12px;
+    font-size: 11px;
+    color: var(--text-dim);
+  }
+  @media (max-width: 560px) {
+    .chat-input.nick { width: 100%; }
+  }
+  .recent-title {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-muted);
+    margin-bottom: 8px;
+  }
+  .recent-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .recent-item {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    color: var(--text-muted);
+    padding: 5px 8px;
+    border-radius: 7px;
+    background: rgba(255, 255, 255, 0.025);
+  }
+  .recent-time { font-family: var(--mono); color: var(--text-dim); }
+  .recent-player { color: var(--text); font-weight: 600; }
+  .recent-fx { color: var(--accent); font-weight: 600; }
+
+  /* Modal */
+  .modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(6, 9, 14, 0.72);
+    backdrop-filter: blur(4px);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 18px;
+    z-index: 100;
+  }
+  .modal-backdrop.open { display: flex; }
+  .modal {
+    width: 100%;
+    max-width: 390px;
+    background: #181f2b;
+    border: 1px solid var(--border-strong);
+    border-radius: 16px;
+    padding: 22px 22px 18px;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+    animation: popIn 0.16s ease-out;
+  }
+  @keyframes popIn {
+    from { opacity: 0; transform: translateY(8px) scale(0.97); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+  }
+  .modal-head {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 12px;
+  }
+  .modal-ico {
+    width: 38px;
+    height: 38px;
+    border-radius: 11px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .modal-ico.cooldown { background: var(--warn-soft); color: var(--warn); border: 1px solid rgba(245, 158, 11, 0.35); }
+  .modal-ico.ok { background: var(--ok-soft); color: var(--ok); border: 1px solid rgba(34, 197, 94, 0.35); }
+  .modal-ico.error { background: var(--danger-soft); color: var(--danger); border: 1px solid rgba(239, 68, 68, 0.35); }
+  .modal-title {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 700;
+  }
+  .modal-sub {
+    font-size: 12px;
+    color: var(--text-dim);
+    margin-top: 2px;
+  }
+  .modal-body {
+    font-size: 14px;
+    color: #dbe3ee;
+    line-height: 1.65;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.035);
+    border: 1px solid var(--border);
+  }
+  .modal-body .hl {
+    color: var(--accent);
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+  .modal-foot {
+    margin-top: 16px;
+    display: flex;
+    justify-content: flex-end;
+  }
+  .modal-ok-btn {
+    padding: 8px 18px;
+    border-radius: 9px;
+    border: 1px solid rgba(245, 158, 11, 0.45);
+    background: var(--accent-soft);
+    color: #fde68a;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.15s;
+  }
+  .modal-ok-btn:hover { background: rgba(245, 158, 11, 0.28); }
+
+  .toast {
+    position: fixed;
+    left: 50%;
+    bottom: 24px;
+    transform: translateX(-50%) translateY(16px);
+    background: #1f2736;
+    border: 1px solid var(--border-strong);
+    color: var(--text);
+    padding: 8px 14px;
+    border-radius: 999px;
+    font-size: 12px;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.2s, transform 0.2s;
+    z-index: 120;
+  }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  /* Clickable player triggers & Profile card modal */
+  .p-identity.clickable {
+    cursor: pointer;
+    border-radius: 10px;
+    padding: 3px 6px 3px 2px;
+    margin: -3px -6px -3px -2px;
+    transition: background 0.15s;
+  }
+  .p-identity.clickable:hover { background: rgba(255, 255, 255, 0.045); }
+  .p-identity.clickable:hover .p-name > span:first-child { color: #fde68a; text-decoration: underline; text-underline-offset: 3px; }
+  .chat-name.clickable { cursor: pointer; }
+  .chat-name.clickable:hover { color: #fde68a; text-decoration: underline; text-underline-offset: 2px; }
+
+  .profile-modal {
+    width: 100%;
+    max-width: 720px;
+    max-height: 88vh;
+    overflow-y: auto;
+    background: #151b26;
+    border: 1px solid var(--border-strong);
+    border-radius: 18px;
+    padding: 20px 22px 22px;
+    box-shadow: 0 28px 70px rgba(0, 0, 0, 0.65);
+    animation: popIn 0.16s ease-out;
+  }
+  .pf-head {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--border);
+  }
+  .pf-av {
+    position: relative;
+    width: 62px;
+    height: 62px;
+    border-radius: 14px;
+    background: linear-gradient(135deg, #273244, #1a2230);
+    border: 1px solid rgba(245, 158, 11, 0.38);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 24px;
+    font-weight: 700;
+    color: var(--accent);
+    flex-shrink: 0;
+    overflow: hidden;
+  }
+  .pf-av img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  .pf-info { min-width: 0; flex: 1; }
+  .pf-name { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 19px; font-weight: 700; }
+  .pf-meta { display: flex; flex-wrap: wrap; gap: 8px 14px; margin-top: 5px; font-size: 12px; color: var(--text-muted); }
+  .pf-meta .mono { font-family: var(--mono); color: var(--text-dim); }
+  .pf-close {
+    width: 32px;
+    height: 32px;
+    border-radius: 9px;
+    border: 1px solid var(--border-strong);
+    background: rgba(255, 255, 255, 0.04);
+    color: var(--text-muted);
+    font-size: 18px;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+  .pf-close:hover { background: rgba(255, 255, 255, 0.1); color: var(--text); }
+
+  .pf-sec { margin-top: 16px; }
+  .pf-sec-title { font-size: 12px; font-weight: 700; color: var(--text-muted); margin-bottom: 8px; letter-spacing: 0.3px; }
+  .pf-xp-box {
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 12px 14px;
+  }
+  .pf-xp-top { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; font-size: 13px; margin-bottom: 8px; font-variant-numeric: tabular-nums; }
+  .pf-grid-6 {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+  @media (max-width: 560px) { .pf-grid-6 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  .pf-stat {
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 10px 12px;
+  }
+  .pf-stat-k { font-size: 11px; color: var(--text-dim); }
+  .pf-stat-v { font-size: 17px; font-weight: 700; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .pf-stat-sub { font-size: 11px; color: var(--text-muted); margin-top: 1px; }
+
+  .pf-records {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 8px;
+  }
+  @media (max-width: 640px) { .pf-records { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  .pf-rec {
+    background: rgba(245, 158, 11, 0.06);
+    border: 1px solid rgba(245, 158, 11, 0.22);
+    border-radius: 10px;
+    padding: 8px 10px;
+    text-align: center;
+  }
+  .pf-rec-k { font-size: 11px; color: var(--text-muted); }
+  .pf-rec-v { font-size: 15px; font-weight: 700; color: #fde68a; margin-top: 2px; font-variant-numeric: tabular-nums; }
+
+  .pf-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+  .pf-tag {
+    font-size: 12px;
+    padding: 3px 9px;
+    border-radius: 999px;
+    background: var(--info-soft);
+    border: 1px solid rgba(56, 189, 248, 0.28);
+    color: #bae6fd;
+  }
+
+  .pf-wm-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+  @media (max-width: 560px) { .pf-wm-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  .pf-wm {
+    background: rgba(255, 255, 255, 0.025);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    padding: 7px 10px;
+  }
+  .pf-wm-top { display: flex; justify-content: space-between; font-size: 12px; margin-bottom: 5px; font-variant-numeric: tabular-nums; }
+  .pf-wm-lv.max { color: #fde68a; font-weight: 700; }
+  .pf-wm .bar { height: 5px; }
+  .pf-wm .bar-fill.max { background: linear-gradient(90deg, #f59e0b, #fde68a); }
+
+  .pf-mobs { display: flex; flex-direction: column; gap: 6px; }
+  .pf-mob { display: grid; grid-template-columns: 110px 1fr 64px; align-items: center; gap: 10px; font-size: 12px; }
+  .pf-mob .bar { height: 6px; }
+  .pf-mob-cnt { text-align: right; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+
+  /* Tabs & Leaderboard */
+  .tabs {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px;
+    border-radius: 10px;
+    background: var(--bg-elev);
+    border: 1px solid var(--border);
+  }
+  .tab-btn {
+    border: none;
+    background: transparent;
+    color: var(--text-muted);
+    font-family: var(--sans);
+    font-size: 12px;
+    font-weight: 600;
+    padding: 5px 12px;
+    border-radius: 7px;
+    cursor: pointer;
+    transition: background 0.15s, color 0.15s;
+    white-space: nowrap;
+  }
+  .tab-btn:hover { color: var(--text); }
+  .tab-btn.active {
+    background: var(--accent-soft);
+    color: #fde68a;
+    box-shadow: inset 0 0 0 1px rgba(245, 158, 11, 0.35);
+  }
+  .rank-pill {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 28px;
+    height: 24px;
+    padding: 0 7px;
+    border-radius: 7px;
+    font-size: 12px;
+    font-weight: 700;
+    font-family: var(--mono);
+    background: rgba(255, 255, 255, 0.05);
+    color: var(--text-muted);
+  }
+  .rank-pill.r1 { background: rgba(251, 191, 36, 0.22); color: #fde68a; border: 1px solid rgba(251, 191, 36, 0.45); }
+  .rank-pill.r2 { background: rgba(203, 213, 225, 0.18); color: #e2e8f0; border: 1px solid rgba(203, 213, 225, 0.38); }
+  .rank-pill.r3 { background: rgba(217, 119, 6, 0.22); color: #fdba74; border: 1px solid rgba(217, 119, 6, 0.42); }
+
+  /* Map pool section */
+  .map-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--border);
+    background: rgba(255, 255, 255, 0.02);
+  }
+  .map-search {
+    flex: 1;
+    min-width: 180px;
+    background: var(--bg-elev);
+    border: 1px solid var(--border-strong);
+    border-radius: 9px;
+    color: var(--text);
+    padding: 7px 11px;
+    font-size: 13px;
+    font-family: var(--sans);
+    outline: none;
+  }
+  .map-search:focus { border-color: rgba(245, 158, 11, 0.55); }
+  .cat-chip {
+    border: 1px solid var(--border-strong);
+    background: var(--bg-elev);
+    color: var(--text-muted);
+    font-size: 12px;
+    padding: 5px 10px;
+    border-radius: 999px;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .cat-chip:hover { color: var(--text); }
+  .cat-chip.active {
+    background: var(--accent-soft);
+    border-color: rgba(245, 158, 11, 0.45);
+    color: #fde68a;
+  }
+  .map-grid {
+    padding: 12px 16px;
+    max-height: 250px;
+    overflow-y: auto;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 7px;
+  }
+  .map-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: 8px;
+    font-family: var(--mono);
+    font-size: 12px;
+    background: rgba(255, 255, 255, 0.035);
+    border: 1px solid var(--border);
+    color: #dbe3ee;
+    cursor: pointer;
+    transition: border-color 0.15s, background 0.15s;
+  }
+  .map-pill:hover { border-color: rgba(245, 158, 11, 0.5); background: rgba(245, 158, 11, 0.1); }
+  .map-pill.nominated { border-color: rgba(56, 189, 248, 0.5); background: var(--info-soft); color: #bae6fd; }
+  .map-pill.current {
+    background: var(--accent-soft);
+    border-color: rgba(245, 158, 11, 0.55);
+    color: #fde68a;
+    font-weight: 700;
+  }
+  .map-pill .cur-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--ok);
+  }
+  .map-list {
+    padding: 12px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .map-list-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 12px;
+    border-radius: 9px;
+    background: rgba(255, 255, 255, 0.025);
+    border: 1px solid var(--border);
+    font-size: 13px;
+  }
+  .map-list-row .mono { font-family: var(--mono); color: var(--text); }
+  .map-list-row .meta { font-size: 12px; color: var(--text-dim); font-variant-numeric: tabular-nums; }
+
+  .act-tag {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 8px;
+    border-radius: 6px;
+    font-size: 11px;
+    font-weight: 700;
+    flex-shrink: 0;
+  }
+  .act-tag.join { background: var(--ok-soft); color: var(--ok); border: 1px solid rgba(34, 197, 94, 0.28); }
+  .act-tag.leave { background: rgba(148, 163, 184, 0.14); color: #cbd5e1; border: 1px solid rgba(148, 163, 184, 0.25); }
+  .act-list { max-height: 250px; overflow-y: auto; padding: 12px 16px; display: flex; flex-direction: column; gap: 7px; }
+
+  .rtd-board {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    margin-top: 12px;
+  }
+  @media (max-width: 640px) { .rtd-board { grid-template-columns: 1fr; } }
+  .rtd-board-card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 12px 14px;
+  }
+  .rtd-board-head {
+    font-size: 12px;
+    font-weight: 700;
+    margin-bottom: 8px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .rtd-board-head.lucky { color: #fde68a; }
+  .rtd-board-head.unlucky { color: #fca5a5; }
+  .rtd-b-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    padding: 4px 0;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+  }
+  .rtd-b-row:last-child { border-bottom: none; }
+  .chip-btn.alert-on {
+    border-color: rgba(34, 197, 94, 0.5);
+    background: var(--ok-soft);
+    color: var(--ok);
+  }
+
+  /* Live World Event & Boss bar (Item 6) */
+  .world-bar { display: none; flex-direction: column; gap: 10px; margin-bottom: 18px; }
+  .world-bar.show { display: flex; }
+  .ev-banner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 14px;
+    border-radius: 12px;
+    background: linear-gradient(90deg, rgba(245, 158, 11, 0.16), rgba(245, 158, 11, 0.05));
+    border: 1px solid rgba(245, 158, 11, 0.38);
+    font-size: 13px;
+  }
+  .ev-banner strong { color: #fde68a; }
+  .boss-card {
+    background: var(--bg-card);
+    border: 1px solid rgba(239, 68, 68, 0.35);
+    border-radius: 12px;
+    padding: 10px 14px;
+  }
+  .boss-card.t5 { border-color: rgba(239, 68, 68, 0.65); background: linear-gradient(90deg, rgba(239, 68, 68, 0.14), var(--bg-card)); }
+  .boss-card.t4 { border-color: rgba(244, 63, 94, 0.55); background: linear-gradient(90deg, rgba(244, 63, 94, 0.12), var(--bg-card)); }
+  .boss-card.t3 { border-color: rgba(245, 158, 11, 0.5); }
+  .boss-card.t2 { border-color: rgba(168, 85, 247, 0.45); }
+  .boss-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; margin-bottom: 6px; }
+  .boss-tier { font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 6px; background: var(--danger-soft); color: #fca5a5; }
+  .boss-card.t4 .boss-tier { background: rgba(244, 63, 94, 0.22); color: #fda4af; }
+  .boss-card.t3 .boss-tier { background: var(--warn-soft); color: #fde68a; }
+  .boss-card.t2 .boss-tier { background: rgba(168, 85, 247, 0.2); color: #d8b4fe; }
+  .boss-bar-fill { height: 100%; border-radius: 999px; background: linear-gradient(90deg, #dc2626, #f97316); transition: width 0.35s ease; }
+
+  .foot {
+    margin-top: 28px;
+    text-align: center;
+    font-size: 12px;
+    color: var(--text-dim);
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-icon" aria-hidden="true">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="2" y="3" width="20" height="14" rx="2"/>
+          <path d="M8 21h8M12 17v4"/>
+          <path d="M6 10h2.5l1.5-3 2 6 1.5-3H18"/>
+        </svg>
+      </div>
+      <div style="min-width:0">
+        <h1 class="brand-title" id="srvName">Sven Co-op 服务器状态监测</h1>
+        <div class="brand-sub">
+          <span class="badge badge-offline" id="statusBadge"><span class="dot"></span><span id="statusText">连接中</span></span>
+          <span class="badge badge-ts">仅限 Tailscale / WireGuard 内网</span>
+          <span id="gameVer">Sven Co-op 5.26</span>
+        </div>
+      </div>
+    </div>
+    <div class="topbar-actions">
+      <span class="updated-text" id="updatedText">正在拉取数据...</span>
+      <button class="chip-btn" id="copyAddrBtn" type="button" title="点击复制游戏服务器联机地址">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+        <span style="color:var(--text-muted);font-family:var(--sans)">游戏服</span>
+        <span id="addrText">127.0.0.1:27015</span>
+      </button>
+      <button class="chip-btn sans" id="adminBtn" type="button" title="服主/管理员运维控制台（需要管理口令）">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+        管理台
+      </button>
+      <button class="chip-btn sans" id="alertBtn" type="button" title="开启后有人进服或切图时发出提醒">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+        <span id="alertBtnText">开黑提醒</span>
+      </button>
+      <button class="chip-btn sans" id="refreshBtn" type="button">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>
+        刷新
+      </button>
+    </div>
+  </header>
+
+  <div class="banner" id="errorBanner" role="alert"></div>
+
+  <!-- 实时世界事件 & Boss 播报条 -->
+  <div class="world-bar" id="worldBar"></div>
+
+  <!-- 第一栏：服务器状态 Dashboard -->
+  <section class="section" aria-label="服务器状态">
+    <div class="section-head">
+      <h2 class="section-title"><span class="section-num">1</span>服务器状态 Dashboard</h2>
+      <div class="section-meta">
+        <span class="meta-pill">当前地图: <strong id="curMap">-</strong></span>
+        <span class="meta-pill">在线人数: <strong id="curPlayers">0 / 8</strong></span>
+      </div>
+    </div>
+
+    <div class="kpi-grid">
+      <article class="kpi-card">
+        <div class="kpi-top">
+          <span>CPU 使用率</span>
+          <span class="kpi-icon amber">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3"/></svg>
+          </span>
+        </div>
+        <div class="kpi-val"><span id="cpuVal">--</span><span class="unit">%</span></div>
+        <div class="bar"><div class="bar-fill" id="cpuBar"></div></div>
+        <svg class="spark" id="cpuSpark" viewBox="0 0 180 28" preserveAspectRatio="none" aria-hidden="true"></svg>
+        <div class="kpi-foot">
+          <span id="cpuCores">- 核</span>
+          <span id="cpuLoad">负载 -</span>
+        </div>
+      </article>
+
+      <article class="kpi-card">
+        <div class="kpi-top">
+          <span>内存使用率</span>
+          <span class="kpi-icon sky">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 19v-3M10 19v-3M14 19v-3M18 19v-3M8 11V9M16 11V9M12 11V9"/><rect x="2" y="11" width="20" height="6" rx="2"/><path d="M4 11V7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v4"/></svg>
+          </span>
+        </div>
+        <div class="kpi-val"><span id="memVal">--</span><span class="unit">%</span></div>
+        <div class="bar"><div class="bar-fill" id="memBar"></div></div>
+        <svg class="spark" id="memSpark" viewBox="0 0 180 28" preserveAspectRatio="none" aria-hidden="true"></svg>
+        <div class="kpi-foot">
+          <span id="memUsed">-</span>
+          <span id="memTotal">-</span>
+        </div>
+      </article>
+
+      <article class="kpi-card">
+        <div class="kpi-top">
+          <span>硬盘剩余空间</span>
+          <span class="kpi-icon green">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="22" y1="12" x2="2" y2="12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/><line x1="6" y1="16" x2="6.01" y2="16"/><line x1="10" y1="16" x2="10.01" y2="16"/></svg>
+          </span>
+        </div>
+        <div class="kpi-val"><span id="diskFree">--</span><span class="unit">GB</span></div>
+        <div class="bar"><div class="bar-fill" id="diskBar"></div></div>
+        <div class="kpi-foot" style="margin-top:auto">
+          <span id="diskUsed">已用 -</span>
+          <span id="diskPct">占比 -</span>
+        </div>
+        <div class="kpi-foot">
+          <span>系统盘总容量</span>
+          <span id="diskTotal">-</span>
+        </div>
+      </article>
+
+      <article class="kpi-card">
+        <div class="kpi-top">
+          <span>开机时长</span>
+          <span class="kpi-icon amber">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+          </span>
+        </div>
+        <div class="kpi-val uptime" id="uptimeVal">--</div>
+        <div class="kpi-foot" style="margin-top:auto">
+          <span>游戏进程</span>
+          <span id="svenState">-</span>
+        </div>
+        <div class="kpi-foot">
+          <span>快照状态</span>
+          <span id="snapState">-</span>
+        </div>
+        <div class="kpi-foot">
+          <span>RTD 冷却</span>
+          <span>每名玩家 3 分钟</span>
+        </div>
+      </article>
+    </div>
+  </section>
+
+  <!-- 第二栏：实时玩家列表与 !rtd 投票 / 转生排行榜 -->
+  <section class="section" aria-label="实时玩家列表与转生排行榜">
+    <div class="section-head">
+      <div style="display:flex;flex-wrap:wrap;align-items:center;gap:12px">
+        <h2 class="section-title"><span class="section-num">2</span>玩家 &amp; 排行</h2>
+        <div class="tabs" role="tablist">
+          <button class="tab-btn active" id="tabOnline" type="button" role="tab" aria-selected="true">在线玩家 (<span id="tabOnlineCnt">0</span>)</button>
+          <button class="tab-btn" id="tabTop" type="button" role="tab" aria-selected="false">转生排行榜 Top 20</button>
+        </div>
+      </div>
+      <div class="section-meta">
+        <span class="meta-pill" id="sec2Hint">每 3 秒自动同步 · 点击玩家名看战绩 · 点击 <strong>投票 RTD</strong> 强制掷骰</span>
+        <button class="chip-btn sans" id="supplyBtn" type="button" title="每 30 分钟可向全服免费投喂一次暖心补给（回满血 + $500）">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 12v10H4V12M2 7h20v5H2zM12 22V7M12 7H7.5a2.5 2.5 0 1 1 0-5C11 2 12 7 12 7zM12 7h4.5a2.5 2.5 0 1 0 0-5C13 2 12 7 12 7z"/></svg>
+          <span id="supplyBtnText">全服暖心补给</span>
+        </button>
+      </div>
+    </div>
+
+    <div class="panel" id="onlinePanel">
+      <div class="player-table-wrap" id="playerWrap">
+        <div class="empty">
+          <strong>正在加载玩家列表...</strong>
+          <span>请稍候</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel" id="topPanel" style="display:none">
+      <div class="player-table-wrap" id="topWrap">
+        <div class="empty"><strong>点击上方标签加载转生排行榜</strong></div>
+      </div>
+    </div>
+
+    <div class="recent-box" id="recentBox">
+      <div class="recent-title">最近网页投票 RTD 记录</div>
+      <div class="recent-list" id="recentList"></div>
+    </div>
+
+    <div class="rtd-board" id="rtdBoard" style="display:none">
+      <div class="rtd-board-card">
+        <div class="rtd-board-head lucky"><span>今日欧皇榜</span><span id="rtdDateTag" style="color:var(--text-dim);font-weight:500"></span></div>
+        <div id="rtdLuckyList"></div>
+      </div>
+      <div class="rtd-board-card">
+        <div class="rtd-board-head unlucky"><span>今日非酋榜</span><span id="rtdTotalTag" style="color:var(--text-dim);font-weight:500"></span></div>
+        <div id="rtdUnluckyList"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 第三栏：实时聊天与传话 -->
+  <section class="section" aria-label="实时聊天与传话">
+    <div class="section-head">
+      <h2 class="section-title"><span class="section-num">3</span>实时聊天 &amp; 传话</h2>
+      <div class="section-meta">
+        <span class="meta-pill">游戏内消息来源显示为 <strong>[来源于网站]</strong></span>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="chat-feed" id="chatFeed">
+        <div class="chat-empty">暂无聊天记录，发一句话到游戏里试试吧</div>
+      </div>
+      <form class="chat-form" id="chatForm">
+        <input class="chat-input nick" id="chatNick" type="text" maxlength="16" placeholder="你的昵称（可选）" autocomplete="off">
+        <input class="chat-input msg" id="chatMsg" type="text" maxlength="60" placeholder="输入想传话到游戏里的内容，按 Enter 发送..." autocomplete="off">
+        <button class="chat-send-btn" id="chatSendBtn" type="submit">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+          <span>发送到游戏</span>
+        </button>
+      </form>
+      <div class="chat-hint">提示：支持中文直传；每 2 秒限发 1 条，指令（如 !buy / !xp）不会刷屏到此面板。</div>
+    </div>
+  </section>
+
+  <!-- 第四栏：地图池与换图记录 -->
+  <section class="section" aria-label="地图池与换图记录">
+    <div class="section-head">
+      <div style="display:flex;flex-wrap:wrap;align-items:center;gap:12px">
+        <h2 class="section-title"><span class="section-num">4</span>地图池 &amp; 换图记录</h2>
+        <div class="tabs" role="tablist">
+          <button class="tab-btn active" id="tabMapPool" type="button">地图池 (<span id="mapTotalCnt">-</span>)</button>
+          <button class="tab-btn" id="tabMapPop" type="button">热门 Top 10</button>
+          <button class="tab-btn" id="tabMapRec" type="button">最近换图</button>
+        </div>
+      </div>
+      <div class="section-meta">
+        <span class="meta-pill">点击地图即可 <strong>网页提名 (nom)</strong></span>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div id="mapPoolPane">
+        <div class="map-toolbar">
+          <input class="map-search" id="mapSearch" type="text" placeholder="搜索地图名（如 osprey / hl_c / ba_）..." autocomplete="off">
+          <button class="cat-chip active" data-map-cat="all" type="button">全部</button>
+          <button class="cat-chip" data-map-cat="hl" type="button">HL1 主线</button>
+          <button class="cat-chip" data-map-cat="op" type="button">针锋相对</button>
+          <button class="cat-chip" data-map-cat="ba" type="button">蓝色行动</button>
+          <button class="cat-chip" data-map-cat="other" type="button">社区/其他</button>
+        </div>
+        <div class="map-grid" id="mapGrid"><span style="color:var(--text-dim);font-size:13px">正在加载地图池...</span></div>
+      </div>
+      <div id="mapPopPane" style="display:none"><div class="map-list" id="mapPopList"></div></div>
+      <div id="mapRecPane" style="display:none"><div class="map-list" id="mapRecList"></div></div>
+    </div>
+  </section>
+
+  <!-- 第五栏：进出服动态与看门狗日志 -->
+  <section class="section" aria-label="进出服动态与看门狗日志">
+    <div class="section-head">
+      <div style="display:flex;flex-wrap:wrap;align-items:center;gap:12px">
+        <h2 class="section-title"><span class="section-num">5</span>动态 &amp; 守护日志</h2>
+        <div class="tabs" role="tablist">
+          <button class="tab-btn active" id="tabActJoin" type="button">进出服动态</button>
+          <button class="tab-btn" id="tabActWd" type="button">看门狗重启记录</button>
+        </div>
+      </div>
+      <div class="section-meta">
+        <span class="meta-pill">不含任何玩家 IP · 自动每 15 秒同步</span>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="act-list" id="actJoinPane"><span style="color:var(--text-dim);font-size:13px">正在加载进出服动态...</span></div>
+      <div class="act-list" id="actWdPane" style="display:none"></div>
+    </div>
+  </section>
+
+  <footer class="foot">
+    本页面仅通过 Tailscale / WireGuard 加密内网提供服务 · 每名玩家强制 RTD 独立冷却 180 秒
+  </footer>
+</div>
+
+<!-- 小弹窗提示 -->
+<div class="modal-backdrop" id="modalBackdrop" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+  <div class="modal">
+    <div class="modal-head">
+      <div class="modal-ico cooldown" id="modalIco"></div>
+      <div>
+        <h3 class="modal-title" id="modalTitle">提示</h3>
+        <div class="modal-sub" id="modalSub"></div>
+      </div>
+    </div>
+    <div class="modal-body" id="modalBody"></div>
+    <div class="modal-foot">
+      <button class="modal-ok-btn" id="modalCloseBtn" type="button">知道了</button>
+    </div>
+  </div>
+</div>
+
+<!-- 玩家战绩卡片弹窗 -->
+<div class="modal-backdrop" id="profileBackdrop" role="dialog" aria-modal="true" aria-label="玩家战绩卡片">
+  <div class="profile-modal" id="profileModal">
+    <div id="profileContent"></div>
+  </div>
+</div>
+
+<!-- 管理员运维控制台弹窗 -->
+<div class="modal-backdrop" id="adminBackdrop" role="dialog" aria-modal="true" aria-label="管理员运维控制台">
+  <div class="profile-modal" id="adminModal">
+    <div class="pf-head">
+      <div class="pf-info">
+        <div class="pf-name">管理员运维控制台</div>
+        <div class="pf-meta"><span>需输入服务器管理口令（仅保存在当前标签页会话）</span></div>
+      </div>
+      <button class="pf-close" type="button" id="adminCloseBtn">&times;</button>
+    </div>
+
+    <div id="adminLoginPane" class="pf-sec">
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <input class="chat-input msg" id="adminTokenInput" type="password" placeholder="输入管理口令..." autocomplete="off">
+        <button class="chat-send-btn" id="adminLoginBtn" type="button">验证进入</button>
+      </div>
+      <div id="adminLoginErr" style="margin-top:8px;font-size:12px;color:#fca5a5"></div>
+    </div>
+
+    <div id="adminMainPane" style="display:none">
+      <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-top:12px">
+        <div class="tabs">
+          <button class="tab-btn active" data-adm-tab="ctrl" type="button">公告与控制</button>
+          <button class="tab-btn" data-adm-tab="logs" type="button">实时日志</button>
+          <button class="tab-btn" data-adm-tab="map" type="button">一键换图</button>
+          <button class="tab-btn" data-adm-tab="admins" type="button">管理员名单</button>
+        </div>
+        <button class="chip-btn sans" id="adminLogoutBtn" type="button">退出登录</button>
+      </div>
+
+      <div id="admTabCtrl" class="pf-sec">
+        <div class="pf-sec-title">发送全服公告（聊天框 + 屏幕中央）</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <input class="chat-input msg" id="admAnnInput" type="text" maxlength="80" placeholder="输入公告内容...">
+          <button class="chat-send-btn" id="admAnnBtn" type="button">发布公告</button>
+        </div>
+        <div class="pf-sec-title" style="margin-top:14px">游戏内 !rtd 控制</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+          <button class="chip-btn sans" id="admRtdOnBtn" type="button">开启 !rtd</button>
+          <button class="chip-btn sans" id="admRtdOffBtn" type="button">暂停 !rtd</button>
+          <input class="chat-input" id="admRtdCdInput" type="number" min="0" max="300" value="45" style="width:90px">
+          <button class="chip-btn sans" id="admRtdCdBtn" type="button">设置冷却(秒)</button>
+        </div>
+        <div class="pf-sec-title" style="margin-top:14px">服务重启</div>
+        <button class="chip-btn sans" id="admRestartBtn" type="button" style="border-color:rgba(239,68,68,0.5);color:#fca5a5">重启 svencoop-watchdog（会短暂断开玩家）</button>
+      </div>
+
+      <div id="admTabLogs" class="pf-sec" style="display:none">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+          <span class="pf-sec-title" style="margin:0">AngelScript / 游戏日志（最新 60 行）</span>
+          <button class="chip-btn sans" id="admRefreshLogsBtn" type="button">刷新日志</button>
+        </div>
+        <pre id="admLogBox" style="background:#0c0f14;border:1px solid var(--border);border-radius:10px;padding:10px;font-family:var(--mono);font-size:11px;max-height:280px;overflow:auto;white-space:pre-wrap;color:#cbd5e1;margin:0">加载中...</pre>
+      </div>
+
+      <div id="admTabMap" class="pf-sec" style="display:none">
+        <div class="pf-sec-title">立即切换地图（仅限地图池内）</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <input class="chat-input msg" id="admMapInput" type="text" placeholder="输入地图名（例如 osprey）...">
+          <button class="chat-send-btn" id="admMapBtn" type="button">立即换图</button>
+        </div>
+      </div>
+
+      <div id="admTabAdmins" class="pf-sec" style="display:none">
+        <div class="pf-sec-title">当前 admins.txt 名单</div>
+        <div id="admRolesList" style="display:flex;flex-direction:column;gap:6px;margin-bottom:12px"></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <input class="chat-input msg" id="admNewSid" type="text" placeholder="STEAM_0:1:123456">
+          <select class="chat-input" id="admNewRole"><option value="admin">管理员</option><option value="owner">服主</option></select>
+          <button class="chat-send-btn" id="admAddBtn" type="button">添加</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+(() => {
+  const REFRESH_MS = 3000;
+  let state = null;
+  let serverOffsetMs = 0; // localNow + serverOffsetMs ≈ serverNow
+  let lastFetchOkAt = 0;
+  let inflightPlayers = new Set();
+  const avatarState = new Map(); // steamid -> { status: "ok" | "fail", ts }
+  let modalCooldown = null; // { steamid, name, untilMs }
+  let refreshTimer = null;
+
+  const $ = (id) => document.getElementById(id);
+
+  function fmtBytes(bytes) {
+    if (!Number.isFinite(bytes) || bytes <= 0) return "0 MB";
+    const gb = bytes / (1024 ** 3);
+    if (gb >= 1) return gb.toFixed(gb >= 10 ? 1 : 2) + " GB";
+    return Math.round(bytes / (1024 ** 2)) + " MB";
+  }
+
+  function fmtMinutes(mins) {
+    const m = Math.max(0, Number(mins) || 0);
+    if (m < 60) return m + " 分钟";
+    const h = Math.floor(m / 60);
+    const r = m % 60;
+    return h + " 小时 " + r + " 分";
+  }
+
+  function serverNowSec() {
+    return (Date.now() + serverOffsetMs) / 1000;
+  }
+
+  function getCooldownLeft(player) {
+    const until = Number(player.rtd_cooldown_until || 0);
+    if (!until) return 0;
+    const left = Math.ceil(until - serverNowSec());
+    return left > 0 ? left : 0;
+  }
+
+  function escapeHtml(str) {
+    return String(str ?? "")
+      .replaceAll("&", "&amp;")
+      .replaceAll("<", "&lt;")
+      .replaceAll(">", "&gt;")
+      .replaceAll('"', "&quot;")
+      .replaceAll("'", "&#39;");
+  }
+
+  function setBar(el, pct) {
+    const v = Math.min(100, Math.max(0, Number(pct) || 0));
+    el.style.width = v.toFixed(1) + "%";
+    el.className = "bar-fill" + (v >= 85 ? " danger" : v >= 65 ? " warn" : "");
+  }
+
+  function renderSpark(svgEl, values, stroke) {
+    if (!Array.isArray(values) || values.length < 2) {
+      svgEl.innerHTML = "";
+      return;
+    }
+    const w = 180, h = 28, pad = 2;
+    const step = w / Math.max(1, values.length - 1);
+    const pts = values.map((v, i) => {
+      const clamped = Math.min(100, Math.max(0, Number(v) || 0));
+      const x = (i * step).toFixed(1);
+      const y = (h - pad - (clamped / 100) * (h - pad * 2)).toFixed(1);
+      return `${x},${y}`;
+    });
+    const areaPts = `0,${h} ` + pts.join(" ") + ` ${((values.length - 1) * step).toFixed(1)},${h}`;
+    svgEl.innerHTML =
+      `<polygon points="${areaPts}" fill="${stroke}" opacity="0.12"></polygon>` +
+      `<polyline points="${pts.join(" ")}" fill="none" stroke="${stroke}" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"></polyline>`;
+  }
+
+  function showToast(msg) {
+    const t = $("toast");
+    t.textContent = msg;
+    t.classList.add("show");
+    clearTimeout(showToast._timer);
+    showToast._timer = setTimeout(() => t.classList.remove("show"), 1800);
+  }
+
+  const ICONS = {
+    dice: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1" fill="currentColor"/><circle cx="15.5" cy="8.5" r="1" fill="currentColor"/><circle cx="12" cy="12" r="1" fill="currentColor"/><circle cx="8.5" cy="15.5" r="1" fill="currentColor"/><circle cx="15.5" cy="15.5" r="1" fill="currentColor"/></svg>',
+    clock: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>',
+    ok: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M20 6 9 17l-5-5"/></svg>',
+    warn: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>',
+    err: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>',
+  };
+
+  function openModal({ kind, title, sub, html, cooldownInfo = null }) {
+    modalCooldown = cooldownInfo;
+    const ico = $("modalIco");
+    ico.className = "modal-ico " + kind;
+    ico.innerHTML = kind === "ok" ? ICONS.ok : kind === "cooldown" ? ICONS.warn : ICONS.err;
+    $("modalTitle").textContent = title;
+    $("modalSub").textContent = sub || "";
+    $("modalBody").innerHTML = html;
+    $("modalBackdrop").classList.add("open");
+    $("modalCloseBtn").focus();
+  }
+
+  function closeModal() {
+    modalCooldown = null;
+    $("modalBackdrop").classList.remove("open");
+  }
+
+  function openCooldownModal(playerName, steamid, leftSec, untilSec) {
+    const safeName = escapeHtml(playerName || steamid);
+    const sec = Math.max(1, Math.ceil(leftSec));
+    openModal({
+      kind: "cooldown",
+      title: "投票 RTD 冷却中",
+      sub: safeName,
+      html: `roll骰子冷却中，请 <span class="hl" id="modalCdSec">${sec}</span> 秒后再试。`,
+      cooldownInfo: { steamid, name: playerName, untilSec: untilSec || (serverNowSec() + sec) },
+    });
+  }
+
+  function renderPlayers(players, gameOnline) {
+    const wrap = $("playerWrap");
+    if (!Array.isArray(players) || players.length === 0) {
+      wrap.innerHTML = `
+        <div class="empty">
+          <div class="empty-icon">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+          </div>
+          <strong>${gameOnline ? "当前暂无玩家在线" : "游戏服务器当前离线"}</strong>
+          <span>${gameOnline ? "玩家进入服务器后将在 3 秒内自动出现在此列表" : "请先启动 Sven Co-op 服务端后刷新页面"}</span>
+        </div>`;
+      return;
+    }
+
+    const rows = players.map((p) => {
+      const sid = p.steamid || "";
+      const nm = p.name || sid || "未知玩家";
+      const avatar = escapeHtml((nm.trim().charAt(0) || "?").toUpperCase());
+      const prestige = Number(p.prestige || 0);
+      const level = Number(p.level || 1);
+      const left = getCooldownLeft(p);
+      const isLoading = inflightPlayers.has(sid);
+
+      let btnClass = "rtd-btn";
+      let btnInner = `${ICONS.dice}<span>投票 RTD</span>`;
+      if (isLoading) {
+        btnClass += " loading";
+        btnInner = `<span class="spin"></span><span>投掷中...</span>`;
+      } else if (left > 0) {
+        btnClass += " cooldown";
+        btnInner = `${ICONS.clock}<span>冷却 ${left}s</span>`;
+      }
+
+      const lvHtml = prestige > 0
+        ? `<span class="lv-pill"><span class="p-tag">P${prestige}</span>Lv.${level}</span>`
+        : `<span class="lv-pill">Lv.${level}</span>`;
+
+      const av = avatarState.get(sid);
+      const skipImg = !sid || (av && av.status === "fail" && (Date.now() - av.ts) < 300000);
+      const imgCls = (av && av.status === "ok") ? "loaded" : "";
+      const avImg = skipImg
+        ? ""
+        : `<img src="/api/avatar?steamid=${encodeURIComponent(sid)}&v=2" alt="" decoding="async" class="${imgCls}" data-av-sid="${escapeHtml(sid)}">`;
+
+      let roleHtml = "";
+      if (p.role === "owner") {
+        roleHtml = `<span class="role-badge owner" title="服务器服主"><svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><path d="M5 16 3 5l5.5 5L12 4l3.5 6L21 5l-2 11H5zm0 2h14v2H5v-2z"/></svg>服主</span>`;
+      } else if (p.role === "admin") {
+        roleHtml = `<span class="role-badge admin" title="服务器管理员"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>管理员</span>`;
+      }
+
+      return `
+        <tr data-sid="${escapeHtml(sid)}">
+          <td>
+            <div class="p-identity clickable" data-profile-q="${escapeHtml(sid || nm)}" title="点击查看战绩卡片">
+              <div class="p-avatar" aria-hidden="true">${avatar}${avImg}</div>
+              <div style="min-width:0">
+                <div class="p-name"><span>${escapeHtml(nm)}</span>${roleHtml}</div>
+                <div class="p-sid">${escapeHtml(sid)}</div>
+              </div>
+            </div>
+          </td>
+          <td>${lvHtml}</td>
+          <td class="num">${Number(p.frags || 0)}</td>
+          <td class="num">${escapeHtml(fmtMinutes(p.minutes))}</td>
+          <td class="right">
+            <button type="button" class="${btnClass}" data-rtd-sid="${escapeHtml(sid)}" data-rtd-name="${escapeHtml(nm)}">${btnInner}</button>
+          </td>
+        </tr>`;
+    }).join("");
+
+    wrap.innerHTML = `
+      <table class="players">
+        <thead>
+          <tr>
+            <th>玩家 ID</th>
+            <th>转生 / 等级</th>
+            <th class="num">击杀</th>
+            <th class="num">在线时长</th>
+            <th class="right">操作</th>
+          </tr>
+        </thead>
+        <tbody>${rows}</tbody>
+      </table>`;
+
+    wrap.querySelectorAll("img[data-av-sid]").forEach((img) => {
+      const sid = img.dataset.avSid;
+      if (img.complete && img.naturalWidth > 0) {
+        img.classList.add("loaded");
+        avatarState.set(sid, { status: "ok", ts: Date.now() });
+        return;
+      }
+      img.addEventListener("load", () => {
+        img.classList.add("loaded");
+        avatarState.set(sid, { status: "ok", ts: Date.now() });
+      }, { once: true });
+      img.addEventListener("error", () => {
+        avatarState.set(sid, { status: "fail", ts: Date.now() });
+        img.remove();
+      }, { once: true });
+    });
+  }
+
+  function renderRecent(list) {
+    const box = $("recentBox");
+    if (!Array.isArray(list) || list.length === 0) {
+      box.classList.remove("show");
+      return;
+    }
+    box.classList.add("show");
+    $("recentList").innerHTML = list.map((it) => {
+      const fx = it.effect_id ? `#${it.effect_id} ${it.effect_name || ""}` : (it.effect_name || "");
+      const detail = it.detail ? `（${escapeHtml(it.detail)}）` : "";
+      const voter = it.voter ? `<span class="recent-player">${escapeHtml(it.voter)}</span> ` : "";
+      return `
+        <div class="recent-item">
+          <span class="recent-time">${escapeHtml(it.time_text || "")}</span>
+          ${voter}<span>为</span>
+          <span class="recent-player">${escapeHtml(it.player_name || it.steamid || "")}</span>
+          <span>触发了</span>
+          <span class="recent-fx">${escapeHtml(fx)}</span>${detail}
+        </div>`;
+    }).join("");
+  }
+
+  function resolveGameAddress(fallbackAddr) {
+    const fallback = String(fallbackAddr || "127.0.0.1:27015");
+    const port = fallback.includes(":") ? fallback.split(":").pop() : "27015";
+    const host = (location.hostname || "").trim();
+    if (host && host !== "localhost" && host !== "127.0.0.1") {
+      return `${host}:${port}`;
+    }
+    return fallback;
+  }
+
+  async function copyToClipboard(text) {
+    if (window.isSecureContext && navigator.clipboard && navigator.clipboard.writeText) {
+      try {
+        await navigator.clipboard.writeText(text);
+        return true;
+      } catch {}
+    }
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.setAttribute("readonly", "");
+    ta.style.position = "fixed";
+    ta.style.top = "-9999px";
+    ta.style.left = "-9999px";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.focus();
+    ta.select();
+    ta.setSelectionRange(0, text.length);
+    let ok = false;
+    try {
+      ok = document.execCommand("copy");
+    } catch {
+      ok = false;
+    }
+    document.body.removeChild(ta);
+    return ok;
+  }
+
+  function renderAll(data) {
+    state = data;
+    const sys = data.system || {};
+    const game = data.game || {};
+
+    $("srvName").textContent = game.hostname || "Sven Co-op 服务器状态监测";
+    $("gameVer").textContent = game.game || "Sven Co-op 5.26";
+    $("addrText").textContent = resolveGameAddress(game.address);
+    $("curMap").textContent = game.map || "-";
+    $("curPlayers").textContent = `${game.player_count || 0} / ${game.max_players || 8}`;
+    if ($("tabOnlineCnt")) $("tabOnlineCnt").textContent = String(game.player_count || 0);
+
+    const badge = $("statusBadge");
+    const stText = $("statusText");
+    if (!game.online) {
+      badge.className = "badge badge-offline";
+      stText.textContent = "离线";
+    } else if (game.snapshot_stale) {
+      badge.className = "badge badge-stale";
+      stText.textContent = "快照过期";
+    } else {
+      badge.className = "badge badge-online";
+      stText.textContent = "运行中";
+    }
+
+    const banner = $("errorBanner");
+    if (data.game_error) {
+      banner.textContent = "提示：" + data.game_error + "（服务器系统监控仍正常刷新）";
+      banner.classList.add("show");
+    } else {
+      banner.classList.remove("show");
+    }
+
+    // CPU
+    const cpu = Number(sys.cpu_percent || 0);
+    $("cpuVal").textContent = cpu.toFixed(1);
+    setBar($("cpuBar"), cpu);
+    $("cpuCores").textContent = (sys.cpu_cores || 1) + " 核 CPU";
+    const la = Array.isArray(sys.load_avg) ? sys.load_avg.map((x) => Number(x).toFixed(2)).join(" / ") : "-";
+    $("cpuLoad").textContent = "负载 " + la;
+    renderSpark($("cpuSpark"), sys.cpu_history || [], "#f59e0b");
+
+    // Memory
+    const mem = Number(sys.mem_percent || 0);
+    $("memVal").textContent = mem.toFixed(1);
+    setBar($("memBar"), mem);
+    $("memUsed").textContent = "已用 " + fmtBytes(sys.mem_used_bytes || 0);
+    $("memTotal").textContent = "总计 " + fmtBytes(sys.mem_total_bytes || 0);
+    renderSpark($("memSpark"), sys.mem_history || [], "#38bdf8");
+
+    // Disk
+    const freeGb = (Number(sys.disk_free_bytes || 0) / (1024 ** 3));
+    $("diskFree").textContent = freeGb.toFixed(freeGb >= 10 ? 1 : 2);
+    setBar($("diskBar"), sys.disk_percent || 0);
+    $("diskUsed").textContent = "已用 " + fmtBytes(sys.disk_used_bytes || 0);
+    $("diskPct").textContent = "占比 " + Number(sys.disk_percent || 0).toFixed(1) + "%";
+    $("diskTotal").textContent = fmtBytes(sys.disk_total_bytes || 0);
+
+    // Uptime
+    $("uptimeVal").textContent = sys.uptime_text || "--";
+    $("svenState").textContent = game.online ? "在线" : "离线";
+    $("svenState").style.color = game.online ? "var(--ok)" : "var(--danger)";
+    $("snapState").textContent = !game.online ? "无" : (game.snapshot_stale ? "已过期" : "实时正常");
+    $("snapState").style.color = !game.online ? "var(--text-dim)" : (game.snapshot_stale ? "var(--warn)" : "var(--ok)");
+
+    renderPlayers(game.players || [], !!game.online);
+    renderRecent(data.recent_rtd || []);
+    renderRtdBoard(data.rtd_stats || null);
+    renderWorldEvents(data.world_events || null);
+    renderChat(data.chat_messages || []);
+    syncSupplyBtn(Number(data.supply_cooldown_until || 0));
+    checkAlerts(game);
+  }
+
+  let supplyUntilSec = 0;
+  function syncSupplyBtn(untilSec) {
+    supplyUntilSec = untilSec || 0;
+    const btn = $("supplyBtn");
+    const txt = $("supplyBtnText");
+    if (!btn || !txt) return;
+    const left = Math.max(0, Math.ceil(supplyUntilSec - serverNowSec()));
+    if (left > 0) {
+      const m = Math.floor(left / 60);
+      const s = String(left % 60).padStart(2, "0");
+      txt.textContent = `补给冷却 ${m}:${s}`;
+    } else {
+      txt.textContent = "全服暖心补给";
+    }
+  }
+
+  $("supplyBtn").addEventListener("click", async () => {
+    const sender = ($("chatNick")?.value || "").trim();
+    try {
+      const res = await fetch("/api/supply", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sender }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (data.cooldown_until) syncSupplyBtn(Number(data.cooldown_until));
+      if (res.status === 429) {
+        openModal({ kind: "cooldown", title: "暖心补给冷却中", sub: "全服共享 30 分钟冷却", html: escapeHtml(data.message || "冷却中") });
+      } else if (data.ok) {
+        openModal({ kind: "ok", title: "补给空投已发出", sub: sender || "神秘访客", html: escapeHtml(data.message || "已向全服空投补给") });
+      } else {
+        openModal({ kind: "error", title: "暂无法投喂", sub: "", html: escapeHtml(data.message || "失败") });
+      }
+    } catch {
+      showToast("请求失败，请检查内网连接");
+    }
+  });
+
+  const BOSS_TIER_LABEL = { 1: "BOSS", 2: "史诗精英", 3: "传说精英", 4: "神话", 5: "世界 BOSS" };
+  function renderWorldEvents(we) {
+    const bar = $("worldBar");
+    if (!bar) return;
+    const ev = we && we.event;
+    const bosses = (we && Array.isArray(we.bosses)) ? we.bosses : [];
+    if (!ev && bosses.length === 0) {
+      bar.classList.remove("show");
+      bar.innerHTML = "";
+      return;
+    }
+    let html = "";
+    if (ev) {
+      html += `
+        <div class="ev-banner">
+          <span><strong>全图事件进行中：</strong>${escapeHtml(ev.name || "")}</span>
+          <span class="meta-pill">剩余 <strong>${Number(ev.left_sec || 0)}</strong> 秒</span>
+        </div>`;
+    }
+    for (const b of bosses) {
+      const t = Number(b.tier || 1);
+      const tLabel = BOSS_TIER_LABEL[t] || "BOSS";
+      const mvp = b.mvp_name ? `MVP: ${escapeHtml(b.mvp_name)} (${fmtNum(b.mvp_dmg)})` : "等待输出";
+      html += `
+        <div class="boss-card t${t}">
+          <div class="boss-top">
+            <span style="display:flex;align-items:center;gap:8px;font-weight:700">
+              <span class="boss-tier">${tLabel}</span>
+              <span>${escapeHtml(b.name || "未知目标")}</span>
+            </span>
+            <span style="font-size:12px;color:var(--text-muted);font-variant-numeric:tabular-nums">${mvp} · ${fmtNum(b.hp)} / ${fmtNum(b.max_hp)} (${Number(b.pct || 0).toFixed(0)}%)</span>
+          </div>
+          <div class="bar" style="height:8px"><div class="boss-bar-fill" style="width:${Math.min(100, Math.max(0, Number(b.pct || 0)))}%"></div></div>
+        </div>`;
+    }
+    bar.innerHTML = html;
+    bar.classList.add("show");
+  }
+
+  function renderRtdBoard(stats) {
+    const board = $("rtdBoard");
+    if (!board || !stats || Number(stats.total_rolls || 0) === 0 || activePlayerTab !== "online") {
+      if (board) board.style.display = "none";
+      return;
+    }
+    board.style.display = "";
+    $("rtdDateTag").textContent = stats.date || "";
+    $("rtdTotalTag").textContent = `今日共 ${stats.total_rolls} 次`;
+    const lk = stats.lucky_top || [];
+    $("rtdLuckyList").innerHTML = lk.length
+      ? lk.map((x, i) => `<div class="rtd-b-row"><span>#${i + 1} ${escapeHtml(x.name)}</span><span style="color:#fde68a;font-variant-numeric:tabular-nums">正 ${x.good} 次${x.rare_good ? ` · 大奖 ${x.rare_good}` : ""}</span></div>`).join("")
+      : '<div style="font-size:12px;color:var(--text-dim)">暂无上榜玩家</div>';
+    const ul = stats.unlucky_top || [];
+    $("rtdUnluckyList").innerHTML = ul.length
+      ? ul.map((x, i) => `<div class="rtd-b-row"><span>#${i + 1} ${escapeHtml(x.name)}</span><span style="color:#fca5a5;font-variant-numeric:tabular-nums">坑 ${x.bad} 次${x.rare_bad ? ` · 天雷 ${x.rare_bad}` : ""}</span></div>`).join("")
+      : '<div style="font-size:12px;color:var(--text-dim)">暂无上榜玩家</div>';
+  }
+
+  // Join/map alerts (Item 5)
+  let alertEnabled = false;
+  let prevMapName = "";
+  let prevPlayerSet = null;
+  let titleFlashTimer = null;
+  const BASE_TITLE = document.title;
+
+  try { alertEnabled = localStorage.getItem("sven_web_alert") === "1"; } catch {}
+  function syncAlertBtn() {
+    const btn = $("alertBtn");
+    if (!btn) return;
+    btn.classList.toggle("alert-on", alertEnabled);
+    $("alertBtnText").textContent = alertEnabled ? "提醒已开" : "开黑提醒";
+  }
+  syncAlertBtn();
+
+  function playAlertChime() {
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      const ctx = new AC();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.value = 660;
+      gain.gain.value = 0.04;
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      setTimeout(() => { osc.frequency.value = 880; }, 90);
+      setTimeout(() => { osc.stop(); ctx.close(); }, 200);
+    } catch {}
+  }
+
+  function fireAlert(title, body) {
+    if (!alertEnabled) return;
+    showToast(`${title}：${body}`);
+    playAlertChime();
+    if ("Notification" in window && window.isSecureContext && Notification.permission === "granted") {
+      try { new Notification(title, { body }); } catch {}
+    }
+    if (document.hidden) {
+      let toggle = false;
+      clearInterval(titleFlashTimer);
+      titleFlashTimer = setInterval(() => {
+        if (!document.hidden) {
+          clearInterval(titleFlashTimer);
+          document.title = BASE_TITLE;
+          return;
+        }
+        toggle = !toggle;
+        document.title = toggle ? `[新动态] ${body}` : BASE_TITLE;
+      }, 900);
+    }
+  }
+
+  function checkAlerts(game) {
+    const curMap = String(game.map || "");
+    const curSet = new Set((game.players || []).map((p) => p.steamid || p.name));
+    if (prevPlayerSet !== null) {
+      for (const p of (game.players || [])) {
+        const key = p.steamid || p.name;
+        if (key && !prevPlayerSet.has(key)) {
+          fireAlert("玩家进服", `${p.name || key} 进入了服务器`);
+        }
+      }
+      if (prevMapName && curMap && curMap !== "-" && curMap !== prevMapName) {
+        fireAlert("地图切换", `当前地图已切换为 ${curMap}`);
+      }
+    }
+    prevPlayerSet = curSet;
+    prevMapName = curMap;
+  }
+
+  $("alertBtn").addEventListener("click", async () => {
+    alertEnabled = !alertEnabled;
+    try { localStorage.setItem("sven_web_alert", alertEnabled ? "1" : "0"); } catch {}
+    if (alertEnabled && "Notification" in window && window.isSecureContext && Notification.permission === "default") {
+      try { await Notification.requestPermission(); } catch {}
+    }
+    syncAlertBtn();
+    showToast(alertEnabled ? "已开启开黑提醒（进服/切图时提示音与通知）" : "已关闭开黑提醒");
+  });
+
+  let lastChatSig = "";
+  function renderChat(list) {
+    const feed = $("chatFeed");
+    if (!feed) return;
+    const sig = Array.isArray(list) ? list.map((x) => x.key || "").join(",") : "";
+    if (sig === lastChatSig && feed.children.length > 0) return;
+    const nearBottom = (feed.scrollHeight - feed.scrollTop - feed.clientHeight) < 48;
+    lastChatSig = sig;
+
+    if (!Array.isArray(list) || list.length === 0) {
+      feed.innerHTML = '<div class="chat-empty">暂无聊天记录，发一句话到游戏里试试吧</div>';
+      return;
+    }
+
+    feed.innerHTML = list.map((it) => {
+      const isWeb = it.source === "web";
+      const nm = it.name || (isWeb ? "访客" : "玩家");
+      const sid = it.steamid || "";
+      let avHtml = "";
+      if (isWeb) {
+        avHtml = `<div class="chat-av web" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg></div>`;
+      } else {
+        const ch = escapeHtml((nm.trim().charAt(0) || "?").toUpperCase());
+        const img = sid ? `<img src="/api/avatar?steamid=${encodeURIComponent(sid)}&v=2" alt="" decoding="async" onerror="this.remove()">` : "";
+        avHtml = `<div class="chat-av" aria-hidden="true">${ch}${img}</div>`;
+      }
+
+      let tagHtml = "";
+      if (isWeb) {
+        tagHtml = `<span class="chat-src web">来源于网站</span>`;
+      } else {
+        if (it.role === "owner") tagHtml += `<span class="role-badge owner">服主</span>`;
+        else if (it.role === "admin") tagHtml += `<span class="role-badge admin">管理员</span>`;
+        if (it.team) tagHtml += `<span class="chat-src team">队内</span>`;
+      }
+
+      return `
+        <div class="chat-row ${isWeb ? "from-web" : ""}">
+          ${avHtml}
+          <div class="chat-body">
+            <div class="chat-meta">
+              <span class="chat-name ${!isWeb && (sid || nm) ? "clickable" : ""}" ${!isWeb && (sid || nm) ? `data-profile-q="${escapeHtml(sid || nm)}" title="点击查看战绩卡片"` : ""}>${escapeHtml(nm)}</span>
+              ${tagHtml}
+              <span class="chat-time">${escapeHtml(it.time_text || "")}</span>
+            </div>
+            <div class="chat-text">${escapeHtml(it.message || "")}</div>
+          </div>
+        </div>`;
+    }).join("");
+
+    if (nearBottom || list.length <= 2) {
+      feed.scrollTop = feed.scrollHeight;
+    }
+  }
+
+  function updateCooldownTicks() {
+    if (lastFetchOkAt > 0) {
+      const ago = Math.max(0, Math.floor((Date.now() - lastFetchOkAt) / 1000));
+      $("updatedText").textContent = ago === 0 ? "刚刚更新" : `${ago} 秒前更新`;
+    }
+    if (state && state.game && Array.isArray(state.game.players)) {
+      for (const p of state.game.players) {
+        const sid = p.steamid;
+        if (!sid || inflightPlayers.has(sid)) continue;
+        const btn = document.querySelector(`button[data-rtd-sid="${CSS.escape(sid)}"]`);
+        if (!btn) continue;
+        const left = getCooldownLeft(p);
+        if (left > 0) {
+          if (!btn.classList.contains("cooldown")) {
+            btn.className = "rtd-btn cooldown";
+          }
+          const html = `${ICONS.clock}<span>冷却 ${left}s</span>`;
+          if (btn.innerHTML !== html) btn.innerHTML = html;
+        } else if (btn.classList.contains("cooldown")) {
+          btn.className = "rtd-btn";
+          btn.innerHTML = `${ICONS.dice}<span>投票 RTD</span>`;
+        }
+      }
+    }
+    if (supplyUntilSec > 0) syncSupplyBtn(supplyUntilSec);
+    if (modalCooldown) {
+      const sec = Math.max(0, Math.ceil(modalCooldown.untilSec - serverNowSec()));
+      const el = $("modalCdSec");
+      if (el) el.textContent = String(sec);
+      if (sec <= 0) {
+        closeModal();
+      }
+    }
+  }
+
+  async function fetchOverview() {
+    try {
+      const res = await fetch("/api/overview", { cache: "no-store" });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      const data = await res.json();
+      if (data.server_time) {
+        serverOffsetMs = data.server_time * 1000 - Date.now();
+      }
+      lastFetchOkAt = Date.now();
+      renderAll(data);
+    } catch (err) {
+      const banner = $("errorBanner");
+      banner.textContent = "无法连接到状态监测后端，请确认 Tailscale 连接正常（正在自动重试...）";
+      banner.classList.add("show");
+    }
+  }
+
+  async function handleRtdClick(sid, playerName) {
+    if (!sid || inflightPlayers.has(sid)) return;
+
+    const p = state?.game?.players?.find((x) => x.steamid === sid);
+    const localLeft = p ? getCooldownLeft(p) : 0;
+    if (localLeft > 0) {
+      openCooldownModal(playerName, sid, localLeft, Number(p.rtd_cooldown_until || 0));
+      return;
+    }
+
+    inflightPlayers.add(sid);
+    if (state?.game?.players) renderPlayers(state.game.players, !!state.game.online);
+
+    try {
+      const voter = ($("chatNick")?.value || "").trim();
+      const res = await fetch("/api/rtd", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ steamid: sid, voter }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 429 || data.status === "cooldown") {
+        const left = Number(data.remaining_sec || 1);
+        const until = Number(data.cooldown_until || (serverNowSec() + left));
+        if (p) {
+          p.rtd_cooldown_left = left;
+          p.rtd_cooldown_until = until;
+        }
+        openCooldownModal(playerName, sid, left, until);
+      } else if (data.ok) {
+        const until = Number(data.cooldown_until || (serverNowSec() + 180));
+        if (p) {
+          p.rtd_cooldown_left = Number(data.remaining_sec || 180);
+          p.rtd_cooldown_until = until;
+        }
+        const fx = data.effect_id ? `#${data.effect_id} ${data.effect_name || ""}` : (data.effect_name || "随机效果");
+        const detail = data.detail ? `<br>效果详情：${escapeHtml(data.detail)}` : "";
+        openModal({
+          kind: "ok",
+          title: "骰子触发成功",
+          sub: data.player_name || playerName,
+          html: `已为 <strong>${escapeHtml(data.player_name || playerName)}</strong> 强制掷出 <span class="hl">${escapeHtml(fx)}</span>${detail}<br><span style="color:var(--text-dim);font-size:12px">该玩家已进入 180 秒投票冷却。</span>`,
+        });
+        fetchOverview();
+      } else {
+        openModal({
+          kind: "error",
+          title: "暂无法触发骰子",
+          sub: playerName,
+          html: escapeHtml(data.message || "触发失败，请稍后重试"),
+        });
+      }
+    } catch (err) {
+      openModal({
+        kind: "error",
+        title: "请求失败",
+        sub: playerName,
+        html: "网络请求异常，请确认 Tailscale 连接正常后重试。",
+      });
+    } finally {
+      inflightPlayers.delete(sid);
+      if (state?.game?.players) renderPlayers(state.game.players, !!state.game.online);
+    }
+  }
+
+  // Event bindings
+  try {
+    const savedNick = localStorage.getItem("sven_web_chat_nick") || "";
+    if (savedNick && $("chatNick")) $("chatNick").value = savedNick;
+  } catch {}
+
+  $("chatForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const nickEl = $("chatNick");
+    const msgEl = $("chatMsg");
+    const btn = $("chatSendBtn");
+    const sender = nickEl.value.trim();
+    const message = msgEl.value.trim();
+    if (!message) {
+      showToast("请先输入要发送的消息");
+      msgEl.focus();
+      return;
+    }
+    try { localStorage.setItem("sven_web_chat_nick", sender); } catch {}
+    btn.disabled = true;
+    try {
+      const res = await fetch("/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sender, message }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (data.ok) {
+        msgEl.value = "";
+        showToast("已传话到游戏服务器");
+        fetchOverview();
+      } else {
+        showToast(data.message || "发送失败，请稍后重试");
+      }
+    } catch {
+      showToast("网络异常，请检查内网连接");
+    } finally {
+      btn.disabled = false;
+      msgEl.focus();
+    }
+  });
+
+  $("playerWrap").addEventListener("click", (e) => {
+    const btn = e.target.closest("button[data-rtd-sid]");
+    if (!btn) return;
+    handleRtdClick(btn.dataset.rtdSid, btn.dataset.rtdName || btn.dataset.rtdSid);
+  });
+
+  $("copyAddrBtn").addEventListener("click", async () => {
+    const addr = $("addrText").textContent.trim();
+    const ok = await copyToClipboard(addr);
+    if (ok) {
+      const btn = $("copyAddrBtn");
+      btn.style.borderColor = "rgba(34, 197, 94, 0.55)";
+      clearTimeout(copyToClipboard._t);
+      copyToClipboard._t = setTimeout(() => { btn.style.borderColor = ""; }, 1200);
+      showToast("已复制到剪贴板: " + addr);
+    } else {
+      window.prompt("当前浏览器不支持自动复制，请手动复制：", addr);
+    }
+  });
+
+  function fmtBigNum(n) {
+    const v = Number(n || 0);
+    if (!Number.isFinite(v)) return "0";
+    if (v >= 1e8) return (v / 1e8).toFixed(2) + " 亿";
+    if (v >= 1e4) return (v / 1e4).toFixed(1) + " 万";
+    return v.toLocaleString("zh-CN");
+  }
+
+  let xpTopLoadedAt = 0;
+  let activePlayerTab = "online";
+
+  async function loadXpTop(force = false) {
+    if (!force && xpTopLoadedAt > 0 && (Date.now() - xpTopLoadedAt) < 15000) return;
+    const wrap = $("topWrap");
+    if (xpTopLoadedAt === 0) {
+      wrap.innerHTML = '<div class="empty"><strong>正在加载转生排行榜...</strong><span>请稍候</span></div>';
+    }
+    try {
+      const res = await fetch("/api/xp_top?limit=20", { cache: "no-store" });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      const data = await res.json();
+      xpTopLoadedAt = Date.now();
+      const rows = Array.isArray(data.top) ? data.top : [];
+      if (rows.length === 0) {
+        wrap.innerHTML = '<div class="empty"><strong>暂无排行记录</strong></div>';
+        return;
+      }
+      const body = rows.map((r) => {
+        const rk = Number(r.rank || 0);
+        const rkCls = rk === 1 ? "r1" : rk === 2 ? "r2" : rk === 3 ? "r3" : "";
+        const sid = r.steamid || "";
+        const nm = r.name || sid || "玩家";
+        const ch = escapeHtml((nm.trim().charAt(0) || "?").toUpperCase());
+        const avImg = sid ? `<img src="/api/avatar?steamid=${encodeURIComponent(sid)}&v=2" alt="" decoding="async" class="loaded" onerror="this.remove()">` : "";
+        const p = Number(r.prestige || 0);
+        const lv = Number(r.level || 1);
+        const lvHtml = p > 0 ? `<span class="lv-pill"><span class="p-tag">P${p}</span>Lv.${lv}</span>` : `<span class="lv-pill">Lv.${lv}</span>`;
+        return `
+          <tr>
+            <td><span class="rank-pill ${rkCls}">#${rk}</span></td>
+            <td>
+              <div class="p-identity clickable" data-profile-q="${escapeHtml(sid || nm)}" title="点击查看战绩卡片">
+                <div class="p-avatar" aria-hidden="true">${ch}${avImg}</div>
+                <div style="min-width:0">
+                  <div class="p-name"><span>${escapeHtml(nm)}</span>${roleBadgeHtml(r.role)}</div>
+                  <div class="p-sid">${escapeHtml(sid)}</div>
+                </div>
+              </div>
+            </td>
+            <td>${lvHtml}</td>
+            <td class="num">${escapeHtml(fmtBigNum(r.total_xp))}</td>
+            <td class="num">${fmtNum(r.total_kills)}</td>
+          </tr>`;
+      }).join("");
+      wrap.innerHTML = `
+        <table class="players">
+          <thead>
+            <tr>
+              <th style="width:68px">排名</th>
+              <th>玩家 ID</th>
+              <th>转生 / 等级</th>
+              <th class="num">累计经验</th>
+              <th class="num">总击杀</th>
+            </tr>
+          </thead>
+          <tbody>${body}</tbody>
+        </table>`;
+    } catch {
+      wrap.innerHTML = '<div class="empty"><strong>排行榜加载失败</strong><span>请稍后点击刷新重试</span></div>';
+    }
+  }
+
+  function switchPlayerTab(tab) {
+    activePlayerTab = tab;
+    const isOnline = tab === "online";
+    $("tabOnline").classList.toggle("active", isOnline);
+    $("tabOnline").setAttribute("aria-selected", String(isOnline));
+    $("tabTop").classList.toggle("active", !isOnline);
+    $("tabTop").setAttribute("aria-selected", String(!isOnline));
+    $("onlinePanel").style.display = isOnline ? "" : "none";
+    $("topPanel").style.display = isOnline ? "none" : "";
+    $("recentBox").style.visibility = isOnline ? "" : "hidden";
+    $("recentBox").style.display = isOnline ? "" : "none";
+    $("sec2Hint").innerHTML = isOnline
+      ? '每 3 秒自动同步 · 点击玩家名看战绩 · 点击 <strong>投票 RTD</strong> 强制掷骰'
+      : '全服转生 / 等级总榜 · 点击任意玩家名查看完整战绩卡片';
+    if (!isOnline) loadXpTop(false);
+  }
+
+  $("tabOnline").addEventListener("click", () => switchPlayerTab("online"));
+  $("tabTop").addEventListener("click", () => switchPlayerTab("top"));
+
+  // Map pool (Item 3)
+  let mapsPayload = null;
+  let activeMapCat = "all";
+  let activeMapTab = "pool";
+
+  function renderMapGrid() {
+    const grid = $("mapGrid");
+    if (!mapsPayload) return;
+    const kw = ($("mapSearch").value || "").trim().toLowerCase();
+    const curMap = (state?.game?.map || "").toLowerCase();
+    const noms = new Set((mapsPayload.nominated || []).map((x) => String(x).toLowerCase()));
+    const list = (mapsPayload.maps || []).filter((m) => {
+      if (activeMapCat !== "all" && m.cat !== activeMapCat) return false;
+      if (kw && !m.name.toLowerCase().includes(kw)) return false;
+      return true;
+    });
+    if (list.length === 0) {
+      grid.innerHTML = '<span style="color:var(--text-dim);font-size:13px">未匹配到任何地图</span>';
+      return;
+    }
+    grid.innerHTML = list.map((m) => {
+      const isCur = curMap && m.name.toLowerCase() === curMap;
+      const isNom = noms.has(m.name.toLowerCase());
+      return `<button type="button" class="map-pill ${isCur ? "current" : (isNom ? "nominated" : "")}" data-nom-map="${escapeHtml(m.name)}" title="${isCur ? "当前正在游玩" : "点击提名此地图到 RTV 候选"}">${isCur ? '<span class="cur-dot"></span>' : ""}${escapeHtml(m.name)}${isNom ? " · 已提名" : ""}</button>`;
+    }).join("");
+  }
+
+  $("mapGrid").addEventListener("click", async (e) => {
+    const btn = e.target.closest("button[data-nom-map]");
+    if (!btn) return;
+    const mapName = btn.dataset.nomMap;
+    const sender = ($("chatNick")?.value || "").trim();
+    try {
+      const res = await fetch("/api/nominate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ map: mapName, sender }),
+      });
+      const data = await res.json().catch(() => ({}));
+      showToast(data.message || (data.ok ? `已提名 ${mapName}` : "提名失败"));
+    } catch {
+      showToast("提名请求失败，请检查内网连接");
+    }
+  });
+
+  function renderMapExtras() {
+    if (!mapsPayload) return;
+    const pop = mapsPayload.popular || [];
+    const maxCnt = pop.length ? Math.max(1, Number(pop[0].count || 1)) : 1;
+    $("mapPopList").innerHTML = pop.length
+      ? pop.map((it, idx) => `
+          <div class="map-list-row">
+            <span style="display:flex;align-items:center;gap:10px;min-width:0">
+              <span class="rank-pill ${idx === 0 ? "r1" : idx === 1 ? "r2" : idx === 2 ? "r3" : ""}">#${idx + 1}</span>
+              <span class="mono">${escapeHtml(it.map)}</span>
+            </span>
+            <span style="display:flex;align-items:center;gap:10px;width:45%;max-width:240px">
+              <div class="bar" style="flex:1;height:6px"><div class="bar-fill warn" style="width:${((Number(it.count || 0) * 100) / maxCnt).toFixed(1)}%"></div></div>
+              <span class="meta">${Number(it.count || 0)} 次</span>
+            </span>
+          </div>`).join("")
+      : '<div style="color:var(--text-dim);font-size:13px">暂无换图统计</div>';
+
+    const rec = mapsPayload.recent || [];
+    $("mapRecList").innerHTML = rec.length
+      ? rec.map((it) => `
+          <div class="map-list-row">
+            <span class="mono">${escapeHtml(it.map)}</span>
+            <span class="meta">${escapeHtml(it.time)}</span>
+          </div>`).join("")
+      : '<div style="color:var(--text-dim);font-size:13px">暂无近期换图记录</div>';
+  }
+
+  async function loadMaps() {
+    try {
+      const res = await fetch("/api/maps", { cache: "no-store" });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      mapsPayload = await res.json();
+      $("mapTotalCnt").textContent = String(mapsPayload.total || 0);
+      const cats = mapsPayload.categories || {};
+      document.querySelectorAll("[data-map-cat]").forEach((btn) => {
+        const c = btn.dataset.mapCat;
+        const label = { all: "全部", hl: "HL1 主线", op: "针锋相对", ba: "蓝色行动", other: "社区/其他" }[c] || c;
+        btn.textContent = cats[c] !== undefined ? `${label} (${cats[c]})` : label;
+      });
+      renderMapGrid();
+      renderMapExtras();
+    } catch {
+      $("mapGrid").innerHTML = '<span style="color:var(--text-dim);font-size:13px">地图池加载失败，请稍后刷新</span>';
+    }
+  }
+
+  function switchMapTab(tab) {
+    activeMapTab = tab;
+    $("tabMapPool").classList.toggle("active", tab === "pool");
+    $("tabMapPop").classList.toggle("active", tab === "pop");
+    $("tabMapRec").classList.toggle("active", tab === "rec");
+    $("mapPoolPane").style.display = tab === "pool" ? "" : "none";
+    $("mapPopPane").style.display = tab === "pop" ? "" : "none";
+    $("mapRecPane").style.display = tab === "rec" ? "" : "none";
+  }
+
+  $("tabMapPool").addEventListener("click", () => switchMapTab("pool"));
+  $("tabMapPop").addEventListener("click", () => switchMapTab("pop"));
+  $("tabMapRec").addEventListener("click", () => switchMapTab("rec"));
+  $("mapSearch").addEventListener("input", renderMapGrid);
+  document.querySelectorAll("[data-map-cat]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      activeMapCat = btn.dataset.mapCat;
+      document.querySelectorAll("[data-map-cat]").forEach((b) => b.classList.toggle("active", b === btn));
+      renderMapGrid();
+    });
+  });
+
+  // Activity & Watchdog logs (Item 4)
+  async function loadActivity() {
+    try {
+      const res = await fetch("/api/activity", { cache: "no-store" });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      const data = await res.json();
+      const evs = data.events || [];
+      $("actJoinPane").innerHTML = evs.length
+        ? evs.map((e) => {
+            const isJoin = e.type === "join";
+            return `
+              <div class="map-list-row">
+                <span style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0">
+                  <span class="act-tag ${isJoin ? "join" : "leave"}">${isJoin ? "进服" : "离服"}</span>
+                  <span class="chat-name clickable" data-profile-q="${escapeHtml(e.steamid || e.name)}">${escapeHtml(e.name)}</span>
+                  ${roleBadgeHtml(e.role)}
+                </span>
+                <span class="meta">${escapeHtml(e.time)}</span>
+              </div>`;
+          }).join("")
+        : '<div style="color:var(--text-dim);font-size:13px">暂无近期进出服记录</div>';
+
+      const wds = data.watchdog || [];
+      $("actWdPane").innerHTML = wds.length
+        ? wds.map((w) => `
+            <div class="map-list-row">
+              <span style="font-size:12px;color:#dbe3ee">${escapeHtml(w.message)}</span>
+              <span class="meta" style="white-space:nowrap">${escapeHtml(w.time)}</span>
+            </div>`).join("")
+        : '<div style="color:var(--text-dim);font-size:13px">暂无看门狗日志</div>';
+    } catch {
+      $("actJoinPane").innerHTML = '<div style="color:var(--text-dim);font-size:13px">加载动态失败，请稍后刷新</div>';
+    }
+  }
+
+  $("tabActJoin").addEventListener("click", () => {
+    $("tabActJoin").classList.add("active");
+    $("tabActWd").classList.remove("active");
+    $("actJoinPane").style.display = "";
+    $("actWdPane").style.display = "none";
+  });
+  $("tabActWd").addEventListener("click", () => {
+    $("tabActWd").classList.add("active");
+    $("tabActJoin").classList.remove("active");
+    $("actJoinPane").style.display = "none";
+    $("actWdPane").style.display = "";
+  });
+
+  $("refreshBtn").addEventListener("click", () => {
+    fetchOverview();
+    if (activePlayerTab === "top") loadXpTop(true);
+    loadMaps();
+    loadActivity();
+    showToast("已手动刷新");
+  });
+
+  function fmtNum(n) {
+    const v = Number(n || 0);
+    if (!Number.isFinite(v)) return "0";
+    return v.toLocaleString("zh-CN");
+  }
+
+  function closeProfileModal() {
+    $("profileBackdrop").classList.remove("open");
+  }
+
+  function roleBadgeHtml(role) {
+    if (role === "owner") {
+      return `<span class="role-badge owner"><svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><path d="M5 16 3 5l5.5 5L12 4l3.5 6L21 5l-2 11H5zm0 2h14v2H5v-2z"/></svg>服主</span>`;
+    }
+    if (role === "admin") {
+      return `<span class="role-badge admin"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>管理员</span>`;
+    }
+    return "";
+  }
+
+  async function openPlayerProfile(query) {
+    const q = String(query || "").trim();
+    if (!q) return;
+    $("profileContent").innerHTML = `
+      <div class="pf-head">
+        <div class="pf-info"><div class="pf-name">正在读取玩家档案...</div><div class="pf-meta"><span>${escapeHtml(q)}</span></div></div>
+        <button class="pf-close" type="button" data-pf-close="1">&times;</button>
+      </div>
+      <div class="pf-sec" style="color:var(--text-muted);font-size:13px">加载中，请稍候...</div>`;
+    $("profileBackdrop").classList.add("open");
+
+    try {
+      const res = await fetch(`/api/player?q=${encodeURIComponent(q)}`, { cache: "no-store" });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok || !d.found) {
+        $("profileContent").innerHTML = `
+          <div class="pf-head">
+            <div class="pf-info"><div class="pf-name">未找到玩家档案</div></div>
+            <button class="pf-close" type="button" data-pf-close="1">&times;</button>
+          </div>
+          <div class="pf-sec" style="color:var(--text-muted);font-size:13px">${escapeHtml(d.message || "暂未查询到该玩家的存档记录。")}</div>`;
+        return;
+      }
+
+      const sid = d.steamid || "";
+      const nm = d.name || sid || "玩家";
+      const ch = escapeHtml((nm.trim().charAt(0) || "?").toUpperCase());
+      const avImg = sid ? `<img src="/api/avatar?steamid=${encodeURIComponent(sid)}&v=2" alt="" onerror="this.remove()">` : "";
+      const xp = d.xp || {};
+      const cb = d.combat || {};
+      const kills = Number(cb.kills || 0);
+      const hs = Number(cb.headshots || 0);
+      const hsRate = kills > 0 ? ((hs * 100) / kills).toFixed(1) + "%" : "-";
+      const xpCur = Number(xp.current || 0);
+      const xpNeed = Math.max(1, Number(xp.need || 1));
+      const xpPct = Math.min(100, Math.max(0, (xpCur * 100) / xpNeed));
+
+      const rec = d.records || null;
+      let recHtml = "";
+      if (rec) {
+        const mythic = rec.fastest_mythic_ms ? (Number(rec.fastest_mythic_ms) / 1000).toFixed(1) + "s" : "-";
+        recHtml = `
+          <div class="pf-sec">
+            <div class="pf-sec-title">5 项个人纪录</div>
+            <div class="pf-records">
+              <div class="pf-rec"><div class="pf-rec-k">最高连杀</div><div class="pf-rec-v">${fmtNum(rec.best_chain)}</div></div>
+              <div class="pf-rec"><div class="pf-rec-k">最高多杀</div><div class="pf-rec-v">${fmtNum(rec.best_multi)}</div></div>
+              <div class="pf-rec"><div class="pf-rec-k">单击纪录</div><div class="pf-rec-v">${fmtNum(rec.best_hit)}</div></div>
+              <div class="pf-rec"><div class="pf-rec-k">秒伤 DPS</div><div class="pf-rec-v">${fmtNum(rec.best_dps)}</div></div>
+              <div class="pf-rec"><div class="pf-rec-k">最快神话</div><div class="pf-rec-v">${escapeHtml(mythic)}</div></div>
+            </div>
+          </div>`;
+      }
+
+      const skills = Array.isArray(xp.unlocked_skills) ? xp.unlocked_skills : [];
+      const skillHtml = skills.length
+        ? `<div class="pf-tags">${skills.map((s) => `<span class="pf-tag">${escapeHtml(s)}</span>`).join("")}</div>`
+        : `<span style="font-size:12px;color:var(--text-dim)">暂未解锁转生技能</span>`;
+
+      const wmList = Array.isArray(d.weapon_mastery) ? d.weapon_mastery : [];
+      const wmHtml = wmList.map((w) => {
+        const lv = Number(w.level || 0);
+        const isMax = lv >= 100;
+        return `
+          <div class="pf-wm">
+            <div class="pf-wm-top">
+              <span>${escapeHtml(w.name || "")}</span>
+              <span class="pf-wm-lv ${isMax ? "max" : ""}">Lv.${lv}</span>
+            </div>
+            <div class="bar"><div class="bar-fill ${isMax ? "max" : (lv >= 60 ? "warn" : "")}" style="width:${Math.min(100, lv)}%"></div></div>
+          </div>`;
+      }).join("");
+
+      const mobs = Array.isArray(cb.top_killed_mobs) ? cb.top_killed_mobs : [];
+      const maxMob = mobs.length ? Math.max(1, Number(mobs[0].count || 1)) : 1;
+      const mobHtml = mobs.length
+        ? `<div class="pf-mobs">${mobs.map((m) => `
+            <div class="pf-mob">
+              <span>${escapeHtml(m.name || "")}</span>
+              <div class="bar"><div class="bar-fill warn" style="width:${Math.min(100, (Number(m.count || 0) * 100) / maxMob).toFixed(1)}%"></div></div>
+              <span class="pf-mob-cnt">${fmtNum(m.count)}</span>
+            </div>`).join("")}</div>`
+        : `<span style="font-size:12px;color:var(--text-dim)">暂无击杀统计</span>`;
+
+      $("profileContent").innerHTML = `
+        <div class="pf-head">
+          <div class="pf-av" aria-hidden="true">${ch}${avImg}</div>
+          <div class="pf-info">
+            <div class="pf-name">
+              <span>${escapeHtml(nm)}</span>
+              ${roleBadgeHtml(d.role)}
+              <span class="lv-pill">${Number(xp.prestige || 0) > 0 ? `<span class="p-tag">P${Number(xp.prestige)}</span>` : ""}Lv.${Number(xp.level || 1)}</span>
+            </div>
+            <div class="pf-meta">
+              <span class="mono">${escapeHtml(sid)}</span>
+              <span>钱包 <strong style="color:#fde68a">$${fmtNum(d.money)}</strong></span>
+              <span>累计在线 <strong>${escapeHtml(fmtMinutes(d.play_minutes))}</strong></span>
+              <span>${escapeHtml(d.first_seen || "-")} ~ ${escapeHtml(d.last_seen || "-")}</span>
+            </div>
+          </div>
+          <button class="pf-close" type="button" data-pf-close="1" title="关闭">&times;</button>
+        </div>
+
+        <div class="pf-sec">
+          <div class="pf-xp-box">
+            <div class="pf-xp-top">
+              <span>经验进度：<strong>${fmtNum(xpCur)}</strong> / ${fmtNum(xpNeed)} (${xpPct.toFixed(1)}%)</span>
+              <span>蓄水池 ${fmtNum(xp.pool)} · 转生币 <strong style="color:#fde68a">${fmtNum(xp.coins)}</strong> · 血/甲上限 <strong>${Number(xp.max_hp || 100)}/${Number(xp.max_ap || 100)}</strong></span>
+            </div>
+            <div class="bar"><div class="bar-fill warn" style="width:${xpPct.toFixed(1)}%"></div></div>
+          </div>
+        </div>
+
+        <div class="pf-sec">
+          <div class="pf-sec-title">战斗总览</div>
+          <div class="pf-grid-6">
+            <div class="pf-stat"><div class="pf-stat-k">总击杀</div><div class="pf-stat-v">${fmtNum(kills)}</div></div>
+            <div class="pf-stat"><div class="pf-stat-k">爆头</div><div class="pf-stat-v">${fmtNum(hs)}</div><div class="pf-stat-sub">爆头率 ${hsRate}</div></div>
+            <div class="pf-stat"><div class="pf-stat-k">死亡</div><div class="pf-stat-v">${fmtNum(cb.deaths)}</div></div>
+            <div class="pf-stat"><div class="pf-stat-k">救人</div><div class="pf-stat-v">${fmtNum(cb.revives)}</div></div>
+            <div class="pf-stat"><div class="pf-stat-k">总输出</div><div class="pf-stat-v">${fmtNum(cb.damage_dealt)}</div></div>
+            <div class="pf-stat"><div class="pf-stat-k">总承伤</div><div class="pf-stat-v">${fmtNum(cb.damage_taken)}</div></div>
+          </div>
+        </div>
+
+        ${recHtml}
+
+        <div class="pf-sec">
+          <div class="pf-sec-title">已解锁转生技能 (${skills.length} / 11)</div>
+          ${skillHtml}
+        </div>
+
+        <div class="pf-sec">
+          <div class="pf-sec-title">武器专精 (${wmList.length} 组)</div>
+          <div class="pf-wm-grid">${wmHtml}</div>
+        </div>
+
+        <div class="pf-sec">
+          <div class="pf-sec-title">常杀怪物 Top 5</div>
+          ${mobHtml}
+        </div>`;
+    } catch {
+      $("profileContent").innerHTML = `
+        <div class="pf-head">
+          <div class="pf-info"><div class="pf-name">读取失败</div></div>
+          <button class="pf-close" type="button" data-pf-close="1">&times;</button>
+        </div>
+        <div class="pf-sec" style="color:var(--text-muted);font-size:13px">网络或后端接口异常，请稍后重试。</div>`;
+    }
+  }
+
+  document.addEventListener("click", (e) => {
+    const pfTarget = e.target.closest("[data-profile-q]");
+    if (pfTarget) {
+      openPlayerProfile(pfTarget.dataset.profileQ);
+      return;
+    }
+    if (e.target.closest("[data-pf-close]")) {
+      closeProfileModal();
+    }
+  });
+
+  $("profileBackdrop").addEventListener("click", (e) => {
+    if (e.target === $("profileBackdrop")) closeProfileModal();
+  });
+
+  $("modalCloseBtn").addEventListener("click", closeModal);
+  $("modalBackdrop").addEventListener("click", (e) => {
+    if (e.target === $("modalBackdrop")) closeModal();
+  });
+  // Admin Console (Item 10)
+  let adminToken = "";
+  try { adminToken = sessionStorage.getItem("sven_admin_tok") || ""; } catch {}
+
+  async function adminFetch(path, opts = {}) {
+    const headers = Object.assign({ Authorization: "Bearer " + adminToken }, opts.headers || {});
+    const res = await fetch(path, Object.assign({}, opts, { headers, cache: "no-store" }));
+    const data = await res.json().catch(() => ({}));
+    return { status: res.status, data };
+  }
+
+  function showAdminLoggedIn(ok) {
+    $("adminLoginPane").style.display = ok ? "none" : "";
+    $("adminMainPane").style.display = ok ? "" : "none";
+  }
+
+  async function loadAdminLogs() {
+    $("admLogBox").textContent = "加载中...";
+    const { status, data } = await adminFetch("/api/admin/logs");
+    if (status === 401 || status === 403) { showAdminLoggedIn(false); return; }
+    const asTxt = (data.as_logs || []).join("\n");
+    const gmTxt = (data.game_logs || []).join("\n");
+    $("admLogBox").textContent = "=== AngelScript ===\n" + asTxt + "\n\n=== Game Log ===\n" + gmTxt;
+  }
+
+  async function loadAdminRoles() {
+    const { status, data } = await adminFetch("/api/admin/admins");
+    if (status === 401 || status === 403) { showAdminLoggedIn(false); return; }
+    const roles = data.roles || {};
+    const entries = Object.entries(roles);
+    $("admRolesList").innerHTML = entries.length
+      ? entries.map(([sid, r]) => `
+          <div class="map-list-row">
+            <span style="display:flex;align-items:center;gap:8px"><span class="mono">${escapeHtml(sid)}</span>${roleBadgeHtml(r)}</span>
+            <button class="chip-btn sans" type="button" data-adm-del="${escapeHtml(sid)}" style="padding:3px 9px;color:#fca5a5">移除</button>
+          </div>`).join("")
+      : '<span style="color:var(--text-dim);font-size:12px">暂无记录</span>';
+  }
+
+  $("adminBtn").addEventListener("click", async () => {
+    $("adminLoginErr").textContent = "";
+    $("adminBackdrop").classList.add("open");
+    if (adminToken) {
+      const { status } = await adminFetch("/api/admin/admins");
+      if (status === 200) { showAdminLoggedIn(true); loadAdminRoles(); return; }
+      adminToken = "";
+      try { sessionStorage.removeItem("sven_admin_tok"); } catch {}
+    }
+    showAdminLoggedIn(false);
+    $("adminTokenInput").focus();
+  });
+
+  $("adminCloseBtn").addEventListener("click", () => $("adminBackdrop").classList.remove("open"));
+  $("adminBackdrop").addEventListener("click", (e) => { if (e.target === $("adminBackdrop")) $("adminBackdrop").classList.remove("open"); });
+
+  $("adminLoginBtn").addEventListener("click", async () => {
+    adminToken = ($("adminTokenInput").value || "").trim();
+    const { status, data } = await adminFetch("/api/admin/admins");
+    if (status === 200) {
+      try { sessionStorage.setItem("sven_admin_tok", adminToken); } catch {}
+      $("adminTokenInput").value = "";
+      $("adminLoginErr").textContent = "";
+      showAdminLoggedIn(true);
+      loadAdminRoles();
+    } else {
+      adminToken = "";
+      $("adminLoginErr").textContent = data.message || "口令错误或未配置";
+    }
+  });
+
+  $("adminLogoutBtn").addEventListener("click", () => {
+    adminToken = "";
+    try { sessionStorage.removeItem("sven_admin_tok"); } catch {}
+    showAdminLoggedIn(false);
+  });
+
+  document.querySelectorAll("[data-adm-tab]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const t = btn.dataset.admTab;
+      document.querySelectorAll("[data-adm-tab]").forEach((b) => b.classList.toggle("active", b === btn));
+      $("admTabCtrl").style.display = t === "ctrl" ? "" : "none";
+      $("admTabLogs").style.display = t === "logs" ? "" : "none";
+      $("admTabMap").style.display = t === "map" ? "" : "none";
+      $("admTabAdmins").style.display = t === "admins" ? "" : "none";
+      if (t === "logs") loadAdminLogs();
+      if (t === "admins") loadAdminRoles();
+    });
+  });
+
+  $("admRefreshLogsBtn").addEventListener("click", loadAdminLogs);
+
+  $("admAnnBtn").addEventListener("click", async () => {
+    const message = ($("admAnnInput").value || "").trim();
+    const { data } = await adminFetch("/api/admin/announce", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ message }),
+    });
+    if (data.ok) $("admAnnInput").value = "";
+    showToast(data.message || "操作完成");
+  });
+
+  $("admRtdOnBtn").addEventListener("click", async () => {
+    const { data } = await adminFetch("/api/admin/rtd_config", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ op: "enabled", value: "1" }),
+    });
+    showToast(data.message || "操作完成");
+  });
+  $("admRtdOffBtn").addEventListener("click", async () => {
+    const { data } = await adminFetch("/api/admin/rtd_config", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ op: "enabled", value: "0" }),
+    });
+    showToast(data.message || "操作完成");
+  });
+  $("admRtdCdBtn").addEventListener("click", async () => {
+    const value = Number($("admRtdCdInput").value);
+    const { data } = await adminFetch("/api/admin/rtd_config", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ op: "cd", value }),
+    });
+    showToast(data.message || "操作完成");
+  });
+  $("admRestartBtn").addEventListener("click", async () => {
+    if (!confirm("确认重启 svencoop-watchdog？这会短暂断开当前在线玩家。")) return;
+    const { data } = await adminFetch("/api/admin/restart", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: "{}",
+    });
+    showToast(data.message || "已下发重启");
+  });
+  $("admMapBtn").addEventListener("click", async () => {
+    const map = ($("admMapInput").value || "").trim();
+    const { data } = await adminFetch("/api/admin/changelevel", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ map }),
+    });
+    showToast(data.message || "操作完成");
+  });
+  $("admAddBtn").addEventListener("click", async () => {
+    const steamid = ($("admNewSid").value || "").trim();
+    const role = $("admNewRole").value;
+    const { data } = await adminFetch("/api/admin/admins", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "add", steamid, role }),
+    });
+    showToast(data.message || "操作完成");
+    if (data.ok) { $("admNewSid").value = ""; loadAdminRoles(); }
+  });
+  $("admRolesList").addEventListener("click", async (e) => {
+    const del = e.target.closest("button[data-adm-del]");
+    if (!del) return;
+    const steamid = del.dataset.admDel;
+    if (!confirm(`确认从 admins.txt 移除 ${steamid}？`)) return;
+    const { data } = await adminFetch("/api/admin/admins", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "remove", steamid }),
+    });
+    showToast(data.message || "操作完成");
+    if (data.ok) loadAdminRoles();
+  });
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      closeModal();
+      closeProfileModal();
+      $("adminBackdrop").classList.remove("open");
+    }
+  });
+
+  fetchOverview();
+  loadMaps();
+  loadActivity();
+  refreshTimer = setInterval(() => {
+    if (!document.hidden) fetchOverview();
+  }, REFRESH_MS);
+  setInterval(() => {
+    if (!document.hidden) loadActivity();
+  }, 15000);
+  setInterval(updateCooldownTicks, 1000);
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) fetchOverview();
+  });
+})();
+</script>
+</body>
+</html>
+"""
+
+
+class StatusWebHandler(BaseHTTPRequestHandler):
+    def send_json(self, code, obj):
+        body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def send_html(self, code, html_text):
+        body = html_text.encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def send_bytes(self, code, data, content_type, cache_control="public, max-age=3600"):
+        self.send_response(code)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Cache-Control", cache_control)
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self):
+        parsed = urllib.parse.urlsplit(self.path)
+        path = parsed.path.rstrip("/") or "/"
+        qs = urllib.parse.parse_qs(parsed.query)
+        if path in ("/", "/index.html"):
+            self.send_html(200, INDEX_HTML)
+        elif path == "/health":
+            self.send_json(200, {"ok": True, "service": "svencoop-status-web"})
+        elif path == "/api/overview":
+            self.send_json(200, build_overview())
+        elif path == "/api/avatar":
+            sid = qs.get("steamid", [""])[0]
+            code, data, ctype = get_cached_steam_avatar(sid)
+            if code == 200 and data and ctype:
+                self.send_bytes(200, data, ctype)
+            else:
+                self.send_json(code, {"ok": False, "error": "Avatar unavailable"})
+        elif path == "/api/admin/logs":
+            client_ip = self.client_address[0] if self.client_address else "local"
+            code, msg = verify_admin_request(self.headers.get("Authorization", ""), client_ip)
+            if code != 200:
+                self.send_json(code, {"ok": False, "message": msg})
+                return
+            self.send_json(200, get_admin_logs())
+        elif path == "/api/admin/admins":
+            client_ip = self.client_address[0] if self.client_address else "local"
+            code, msg = verify_admin_request(self.headers.get("Authorization", ""), client_ip)
+            if code != 200:
+                self.send_json(code, {"ok": False, "message": msg})
+                return
+            self.send_json(200, {"ok": True, "roles": get_admin_roles()})
+        elif path == "/api/activity":
+            self.send_json(200, get_activity_payload())
+        elif path == "/api/maps":
+            payload = dict(get_maps_payload())
+            payload["nominated"] = get_nominated_maps()
+            self.send_json(200, payload)
+        elif path == "/api/xp_top":
+            try:
+                limit = int(qs.get("limit", ["20"])[0])
+            except (ValueError, TypeError):
+                limit = 20
+            limit = max(1, min(50, limit))
+            try:
+                code, data = call_bot_api("GET", f"/api/xp_top?limit={limit}", timeout=4.0)
+                if code == 200 and isinstance(data, dict):
+                    roles = get_admin_roles()
+                    for row in (data.get("top") or []):
+                        if isinstance(row, dict):
+                            sid = str(row.get("steamid") or "")
+                            row["role"] = roles.get(sid, "")
+                    self.send_json(200, data)
+                else:
+                    self.send_json(502, {"top": [], "message": "内网 API 返回异常"})
+            except Exception:
+                self.send_json(502, {"top": [], "message": "无法连接游戏内网 API"})
+        elif path == "/api/player":
+            q = (qs.get("q", [""])[0] or "").strip()
+            if not q or len(q) > 64:
+                self.send_json(400, {"found": False, "message": "无效的玩家查询参数"})
+                return
+            try:
+                code, data = call_bot_api(
+                    "GET",
+                    f"/api/player?q={urllib.parse.quote(q, safe='')}",
+                    timeout=4.0,
+                )
+                if code == 200 and isinstance(data, dict):
+                    if data.get("found"):
+                        sid = str(data.get("steamid") or "")
+                        data["role"] = get_admin_roles().get(sid, "")
+                    self.send_json(200, data)
+                else:
+                    self.send_json(502, {"found": False, "message": "内网 API 返回异常"})
+            except Exception:
+                self.send_json(502, {"found": False, "message": "无法连接游戏内网 API"})
+        else:
+            self.send_json(404, {"error": "Not found"})
+
+    def do_POST(self):
+        path = self.path.split("?", 1)[0].rstrip("/") or "/"
+        is_admin_post = path.startswith("/api/admin/")
+        if not is_admin_post and path not in ("/api/rtd", "/api/chat", "/api/supply", "/api/nominate"):
+            self.send_json(404, {"error": "Not found"})
+            return
+
+        ctype = (self.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
+        if ctype != "application/json":
+            self.send_json(415, {"ok": False, "status": "unsupported_media_type", "message": "Expected application/json"})
+            return
+
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            length = -1
+        if length < 0 or length > 4096:
+            self.send_json(400, {"ok": False, "status": "bad_request", "message": "Invalid Content-Length"})
+            return
+
+        raw = self.rfile.read(length) if length > 0 else b"{}"
+        try:
+            payload = json.loads(raw.decode("utf-8"))
+        except Exception:
+            self.send_json(400, {"ok": False, "status": "bad_json", "message": "Invalid JSON"})
+            return
+        if not isinstance(payload, dict):
+            self.send_json(400, {"ok": False, "status": "bad_json", "message": "Expected JSON object"})
+            return
+
+        if path == "/api/rtd":
+            code, body = trigger_web_rtd(payload.get("steamid", ""), voter=payload.get("voter", ""))
+            self.send_json(code, body)
+            return
+
+        if is_admin_post:
+            client_ip = self.client_address[0] if self.client_address else "local"
+            acode, amsg = verify_admin_request(self.headers.get("Authorization", ""), client_ip)
+            if acode != 200:
+                self.send_json(acode, {"ok": False, "message": amsg})
+                return
+            if path == "/api/admin/announce":
+                code, body = queue_admin_announce(payload.get("message", ""))
+            elif path == "/api/admin/rtd_config":
+                code, body = queue_admin_rtd_cfg(payload.get("op", ""), payload.get("value", ""))
+            elif path == "/api/admin/changelevel":
+                code, body = admin_changelevel(payload.get("map", ""))
+            elif path == "/api/admin/restart":
+                code, body = admin_restart_watchdog()
+            elif path == "/api/admin/admins":
+                code, body = modify_admins_file(
+                    payload.get("action", ""),
+                    payload.get("steamid", ""),
+                    payload.get("role", "admin"),
+                    payload.get("note", ""),
+                )
+            else:
+                code, body = 404, {"ok": False, "message": "Not found"}
+            self.send_json(code, body)
+            return
+
+        if path == "/api/nominate":
+            client_ip = self.client_address[0] if self.client_address else "local"
+            code, body = queue_web_nomination(
+                payload.get("map", ""),
+                sender=payload.get("sender", ""),
+                client_ip=client_ip,
+            )
+            self.send_json(code, body)
+            return
+
+        if path == "/api/supply":
+            is_online = True
+            try:
+                c, d = call_bot_api("GET", "/api/status", timeout=1.5)
+                is_online = (c == 200 and bool(d.get("online")))
+            except Exception:
+                is_online = True
+            code, body = trigger_web_supply_drop(payload.get("sender", ""), is_online=is_online)
+            self.send_json(code, body)
+            return
+
+        # /api/chat: verify game server online quickly without blocking
+        is_online = True
+        try:
+            c, d = call_bot_api("GET", "/api/status", timeout=1.5)
+            is_online = (c == 200 and bool(d.get("online")))
+        except Exception:
+            is_online = True  # allow queueing if botapi is briefly busy
+        client_ip = self.client_address[0] if self.client_address else "local"
+        code, body = send_web_chat_message(
+            payload.get("sender", ""),
+            payload.get("message", ""),
+            client_ip=client_ip,
+            is_online=is_online,
+        )
+        self.send_json(code, body)
+
+    def log_message(self, fmt, *args):
+        pass
+
+
+def main():
+    t = threading.Thread(target=_metrics_sampler_loop, daemon=True)
+    t.start()
+    servers = []
+    threads = []
+    for host in BIND_HOSTS:
+        if host == "0.0.0.0":
+            raise RuntimeError("Refusing to bind 0.0.0.0")
+        try:
+            srv = ThreadingHTTPServer((host, BIND_PORT), StatusWebHandler)
+        except OSError as exc:
+            print(f"[StatusWeb] Skip {host}:{BIND_PORT} ({exc})", flush=True)
+            continue
+        servers.append(srv)
+        print(f"[StatusWeb] Listening on http://{host}:{BIND_PORT}/ (private mesh only)", flush=True)
+        th = threading.Thread(target=srv.serve_forever, daemon=True)
+        th.start()
+        threads.append(th)
+
+    if not servers:
+        raise RuntimeError(f"Failed to bind any configured address: {BIND_HOSTS}")
+
+    try:
+        while any(th.is_alive() for th in threads):
+            time.sleep(1.0)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        for srv in servers:
+            try:
+                srv.shutdown()
+                srv.server_close()
+            except Exception:
+                pass
+
+
+if __name__ == "__main__":
+    main()

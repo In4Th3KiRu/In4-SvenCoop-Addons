@@ -4788,6 +4788,8 @@ void Pulse(CBasePlayer@ p,Profile@ d,Field@ a)
 void ShieldDamage(DamageInfo@ hit,CBasePlayer@ p)
 {
     if(p is null) return;
+    CustomKeyvalues@ tkv=p.GetCustomKeyvalues();
+    if(tkv !is null && tkv.HasKeyvalue("$i_sfe_true_kill") && tkv.GetKeyvalue("$i_sfe_true_kill").GetInteger()!=0) return;
     Profile@ d=profiles[p.entindex()];
     if(d is null) return;
     if(d.guardU>g_Engine.time) hit.flDamage*=0.2f;

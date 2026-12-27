@@ -13,6 +13,7 @@ const float  ATTN_NEARBY   = 0.50f;  // 较大听距，保证附近队友清晰�
 const float  ATTN_BIG      = 0.25f;  // 大奖/红包/爆炸/天雷更大听距
 const string BOT_RTD_REQ_FILE = "scripts/plugins/store/bot_rtd_req.txt";
 const string BOT_RTD_RES_FILE = "scripts/plugins/store/bot_rtd_res.txt";
+const string WEB_SUPPLY_REQ_FILE = "scripts/plugins/store/web_supply_req.txt";
 const int    BOT_RTD_CHECK_TICKS = 2; // 每 0.4s 轮询一次 QQ 机器人强制骰子请求
 
 // 20 个效果 ID
@@ -71,6 +72,7 @@ bool  g_rtdEnabled   = true;
 bool  g_internalHit  = false;
 int   g_botRtdTickCount = 0;
 string g_lastBotRtdId = "";
+string g_lastSupplyId = "";
 string g_lastEffectDetail = "";
 
 void PluginInit()
@@ -160,6 +162,30 @@ void PlayNearbySFX(CBasePlayer@ p, const string& in file, float attn = ATTN_NEAR
 {
     if (p is null || !p.IsConnected()) return;
     g_SoundSystem.EmitSoundDyn(p.edict(), ch, SFX_DIR + file, 1.0f, attn, 0, PITCH_NORM);
+}
+
+void RemoveSfxAnchor(EHandle hEnt)
+{
+    if (hEnt.IsValid())
+        g_EntityFuncs.Remove(hEnt.GetEntity());
+}
+
+// 独立实体发声：避免与玩家实体上的 KillSoundFX / PlayerXP / 受伤 / 死亡音效通道互相覆盖截断
+void PlayDetachedSFX(CBasePlayer@ p, const Vector& in pos, const string& in file, float attn = ATTN_BIG, float lifeSec = 4.0f)
+{
+    Vector sfxPos = pos + Vector(0, 0, 24.0f);
+    CBaseEntity@ anchor = g_EntityFuncs.Create("info_target", sfxPos, Vector(0, 0, 0), false);
+    if (anchor !is null)
+    {
+        anchor.pev.solid = SOLID_NOT;
+        anchor.pev.movetype = MOVETYPE_NONE;
+        g_SoundSystem.EmitSoundDyn(anchor.edict(), CHAN_BODY, SFX_DIR + file, 1.0f, attn, 0, PITCH_NORM);
+        g_Scheduler.SetTimeout("RemoveSfxAnchor", lifeSec, EHandle(anchor));
+    }
+    else if (p !is null && p.IsConnected())
+    {
+        g_SoundSystem.EmitSoundDyn(p.edict(), CHAN_AUTO, SFX_DIR + file, 1.0f, attn, 0, PITCH_NORM);
+    }
 }
 
 void AddPlayerBonus(CBasePlayer@ p, const string& in key, int add)
@@ -427,38 +453,71 @@ HookReturnCode OnMonsterDamage(DamageInfo@ hit)
 
 void DetonateTimebomb(CBasePlayer@ p, RTDState@ st)
 {
-    Vector pos = p.pev.origin;
-    // 爆炸时播放 aa3（使用 CHAN_STATIC，死亡也不截断，附近队友清晰听见）
-    PlayNearbySFX(p, "aa3.wav", ATTN_BIG, CHAN_STATIC);
+    Vector pos = p.Center();
+    // 爆炸时在独立实体上播放 aa3.wav（不与玩家身上的不屈/殉道者/升级/连杀音效争抢通道，死亡也不截断）
+    PlayDetachedSFX(p, pos, "aa3.wav", ATTN_BIG, 2.5f);
     DrawExplosion(pos);
-    DrawRing(pos, 255, 80, 30, 280.0f);
-    g_PlayerFuncs.ScreenShake(pos, 18.0f, 120.0f, 2.0f, 520.0f);
+    DrawRing(pos, 255, 80, 30, 450.0f);
+    g_PlayerFuncs.ScreenShake(pos, 18.0f, 120.0f, 2.0f, 640.0f);
+
+    // 改用全实体槽位扫描（与 LightFarm / MonsterHealthBar 一致），避免 FindEntityInSphere 漏检贴脸怪物
+    array<EHandle> victims;
+    for (int i = g_Engine.maxClients + 1; i < g_Engine.maxEntities; ++i)
+    {
+        CBaseEntity@ mob = g_EntityFuncs.Instance(i);
+        if (mob is null || mob is p || mob.IsPlayer() || !mob.IsMonster())
+            continue;
+        if ((mob.Center() - pos).Length() > 450.0f)
+            continue;
+        if (!mob.IsAlive() || mob.IsPlayerAlly() || mob.pev.takedamage == DAMAGE_NO || mob.GetClassname() == "wm_snark")
+            continue;
+        victims.insertLast(EHandle(mob));
+    }
 
     g_internalHit = true;
-    p.GetCustomKeyvalues().SetKeyvalue("$f_sfe_proc", g_Engine.time); // 人体炸弹不归属到手持武器
+    CustomKeyvalues@ pkv = p.GetCustomKeyvalues();
+    if (pkv !is null) pkv.SetKeyvalue("$f_sfe_proc", g_Engine.time); // 人体炸弹不归属到手持武器
     int blasted = 0;
-    CBaseEntity@ mob = null;
-    while ((@mob = g_EntityFuncs.FindEntityInSphere(mob, pos, 280.0f)) !is null)
+    int killed = 0;
+    for (uint i = 0; i < victims.length(); ++i)
     {
-        if (mob.IsMonster() && !mob.IsPlayer() && mob.IsAlive() && !mob.IsPlayerAlly())
-        {
-            Vector push = mob.pev.origin - pos;
-            push.z = 0.0f;
-            float len = push.Length();
-            if (len > 1.0f) push = push * (520.0f / len);
-            push.z = 320.0f;
-            mob.pev.velocity = mob.pev.velocity + push;
-            mob.TakeDamage(p.pev, p.pev, 380.0f, DMG_BLAST);
-            ++blasted;
-        }
+        CBaseEntity@ t = victims[i].GetEntity();
+        if (t is null || !t.IsAlive()) continue;
+
+        Vector push = t.pev.origin - pos;
+        push.z = 0.0f;
+        float len = push.Length();
+        if (len > 1.0f) push = push * (520.0f / len);
+        push.z = 320.0f;
+        t.pev.velocity = t.pev.velocity + push;
+        // 必死自爆的高威爆炸伤害（2000 DMG_BLAST），可稳定炸死普通怪堆并重创精英怪（仍尊重 LightFarm 防爆/不屈等词条）
+        t.TakeDamage(p.pev, p.pev, 2000.0f, DMG_BLAST | DMG_ALWAYSGIB);
+        ++blasted;
+
+        CBaseEntity@ after = victims[i].GetEntity();
+        if (after is null || !after.IsAlive())
+            ++killed;
     }
     g_internalHit = false;
-    p.GetCustomKeyvalues().SetKeyvalue("$f_sfe_proc", 0.0f);
+    if (pkv !is null) pkv.SetKeyvalue("$f_sfe_proc", 0.0f);
 
-    Broadcast(string(p.pev.netname) + " 的【人体定时炸弹】轰然引爆！（顺带炸飞了 " + blasted + " 只敌怪）");
+    Broadcast(string(p.pev.netname) + " 的【人体定时炸弹】轰然引爆！（命中 " + blasted + " 只敌怪，击杀 " + killed + " 只）");
     ClearEffect(p, true);
     if (p.IsAlive())
-        p.TakeDamage(p.pev, p.pev, 9999.0f, DMG_BLAST);
+    {
+        // 强制必死：通过 $i_sfe_true_kill 跳过玩家不屈（免死/无敌窗口）、异常抗性、新手保护与 WeaponMastery 护盾
+        CustomKeyvalues@ kv = p.GetCustomKeyvalues();
+        if (kv !is null) kv.SetKeyvalue("$i_sfe_true_kill", 1);
+        p.pev.takedamage = DAMAGE_AIM;
+        p.pev.flags &= ~FL_GODMODE;
+        p.TakeDamage(p.pev, p.pev, 99999.0f, DMG_BLAST | DMG_ALWAYSGIB);
+        if (p.IsAlive())
+        {
+            p.pev.health = 0.0f;
+            p.Killed(p.pev, GIB_ALWAYS);
+        }
+        if (kv !is null) kv.SetKeyvalue("$i_sfe_true_kill", 0);
+    }
 }
 
 void RunBlackHolePulse(CBasePlayer@ p)
@@ -499,6 +558,7 @@ void RTDTick()
     {
         g_botRtdTickCount = 0;
         CheckBotRtdQueue();
+        CheckWebSupplyQueue();
     }
 
     const float now = g_Engine.time;
@@ -676,6 +736,81 @@ CBasePlayer@ FindPlayerBySteamId(const string& in targetSteamId)
     return null;
 }
 
+void CheckWebSupplyQueue()
+{
+    File@ f = g_FileSystem.OpenFile(WEB_SUPPLY_REQ_FILE, OpenFile::READ);
+    if (f is null || !f.IsOpen()) return;
+
+    array<string> lines;
+    while (!f.EOFReached())
+    {
+        string line;
+        f.ReadLine(line);
+        line.Trim();
+        if (!line.IsEmpty())
+            lines.insertLast(line);
+    }
+    f.Close();
+    if (lines.length() == 0) return;
+
+    File@ cf = g_FileSystem.OpenFile(WEB_SUPPLY_REQ_FILE, OpenFile::WRITE);
+    if (cf !is null && cf.IsOpen()) cf.Close();
+
+    for (uint i = 0; i < lines.length(); ++i)
+    {
+        array<string>@ parts = lines[i].Split("|");
+        if (parts.length() >= 4 && parts[0] == "RTD_CFG")
+        {
+            string cId = parts[1];
+            string op = parts[2];
+            string val = parts[3];
+            if (cId.IsEmpty() || cId == g_lastSupplyId) continue;
+            g_lastSupplyId = cId;
+            if (op == "enabled")
+            {
+                g_rtdEnabled = (val == "1");
+                Broadcast("[系统] 管理员已" + (g_rtdEnabled ? "开启" : "暂停") + "幸运骰子 (!rtd) 功能。");
+            }
+            else if (op == "cd")
+            {
+                int sec = atoi(val);
+                if (sec >= 0 && sec <= 300)
+                {
+                    g_cooldown = float(sec);
+                    Broadcast("[系统] 管理员已将游戏内 !rtd 冷却调整为 " + sec + " 秒。");
+                }
+            }
+            continue;
+        }
+        if (parts.length() < 3 || parts[0] != "SUPPLY") continue;
+        string reqId = parts[1];
+        string sender = CleanBotField(parts[2]);
+        if (reqId.IsEmpty() || reqId == g_lastSupplyId) continue;
+        g_lastSupplyId = reqId;
+        if (sender.IsEmpty()) sender = "神秘访客";
+
+        int count = 0;
+        CBaseEntity@ sfxHost = null;
+        for (int j = 1; j <= g_Engine.maxClients; ++j)
+        {
+            CBasePlayer@ q = g_PlayerFuncs.FindPlayerByIndex(j);
+            if (q is null || !q.IsConnected()) continue;
+            AddPlayerBonus(q, "$i_sfe_gold", 500);
+            if (q.IsAlive())
+            {
+                float qMaxH = (q.pev.max_health > 0.0f) ? q.pev.max_health : 100.0f;
+                if (q.pev.health < qMaxH) q.pev.health = qMaxH;
+                DrawRing(q.pev.origin, 255, 215, 65, 110.0f);
+                if (sfxHost is null) @sfxHost = q;
+            }
+            ++count;
+        }
+        if (sfxHost !is null)
+            PlayNearbySFX(cast<CBasePlayer@>(sfxHost), "van.wav", ATTN_BIG);
+        Broadcast("[网页补给] " + sender + " 为全服 " + count + " 位玩家投喂了暖心补给（回满血 + $500 金币）！");
+    }
+}
+
 void CheckBotRtdQueue()
 {
     File@ f = g_FileSystem.OpenFile(BOT_RTD_REQ_FILE, OpenFile::READ);
@@ -705,6 +840,8 @@ void CheckBotRtdQueue()
         if (parts.length() < 3 || parts[0] != "REQ") continue;
         string reqId = parts[1];
         string steamId = parts[2];
+        string reqSrc = (parts.length() >= 4) ? parts[3] : "qq";
+        string reqVoter = (parts.length() >= 5) ? CleanBotField(parts[4]) : "";
         if (reqId.IsEmpty() || steamId.IsEmpty() || reqId == g_lastBotRtdId) continue;
         g_lastBotRtdId = reqId;
 
@@ -735,10 +872,20 @@ void CheckBotRtdQueue()
             continue;
         }
 
-        // QQ群投票强制触发：无视个人冷却，不修改其原冷却计时，先清除旧效果
+        // 远程投票强制触发：无视个人冷却，不修改其原冷却计时，先清除旧效果
         ClearEffect(target, true);
         int rolled = PickWeightedEffect();
-        Broadcast("[QQ群投票] " + pName + " 被群友强制掷了一次幸运骰子！");
+        if (reqSrc == "web")
+        {
+            if (!reqVoter.IsEmpty())
+                Broadcast("[网页投票] " + reqVoter + " 给 " + pName + " 强制掷了一次幸运骰子！");
+            else
+                Broadcast("[网页投票] " + pName + " 被网页访客强制掷了一次幸运骰子！");
+        }
+        else
+        {
+            Broadcast("[QQ群投票] " + pName + " 被群友强制掷了一次幸运骰子！");
+        }
         ExecuteEffect(target, st, rolled);
         WriteBotRtdResult(reqId, "ok", rolled, GetEffectName(rolled), pName, g_lastEffectDetail);
     }
@@ -867,7 +1014,7 @@ void ExecuteEffect(CBasePlayer@ p, RTDState@ st, int ev)
         st.effect = RTD_TIMEBOMB; st.endAt = now + 10.0f; st.bombSecLeft = 11;
         SaveVisual(p, st);
         p.pev.renderfx = kRenderFxGlowShell; p.pev.renderamt = 14; p.pev.rendercolor = Vector(255, 35, 35);
-        PlayNearbySFX(p, "aa2.wav", ATTN_BIG);
+        PlayDetachedSFX(p, p.pev.origin, "aa2.wav", ATTN_BIG, 3.5f);
         Broadcast(name + " 摇出了【13. 人体定时炸弹】！10 秒后原地自爆，队友快跑、敌怪受死！");
     }
     else if (ev == RTD_DRUNK)

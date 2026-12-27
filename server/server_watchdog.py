@@ -91,6 +91,7 @@ def ensure_helpers():
         ("geoip_watcher.py", "geoip", "geoip_watcher.py"),
         ("fastdl_server.py", "fastdl", "fastdl_server.py (Tailscale FastDL)"),
         ("bot_api_server.py", "botapi", "bot_api_server.py (QQ Bot 内网 API)"),
+        ("status_web_server.py", "statusweb", "status_web_server.py (Tailscale 状态监测站)"),
     ]
     for script_name, screen_name, label in helpers:
         script_path = os.path.join(SVEN_DIR, script_name)
@@ -123,8 +124,8 @@ def handle_stop(signum, frame):
     running = False
     log(f"收到停止信号 ({signum})，正在优雅关闭所有服务...")
     stop_sven()
-    run_sh("pkill -f geoip_watcher.py || true; pkill -f fastdl_server.py || true; pkill -f bot_api_server.py || true; "
-           "screen -ls | awk '/\\.(geoip|fastdl|botapi)/{print $1}' | xargs -r -I{} screen -X -S {} quit 2>/dev/null || true; "
+    run_sh("pkill -f geoip_watcher.py || true; pkill -f fastdl_server.py || true; pkill -f bot_api_server.py || true; pkill -f status_web_server.py || true; "
+           "screen -ls | awk '/\\.(geoip|fastdl|botapi|statusweb)/{print $1}' | xargs -r -I{} screen -X -S {} quit 2>/dev/null || true; "
            "screen -wipe 2>/dev/null || true")
     log("所有服务已停止，看门狗退出。")
     sys.exit(0)

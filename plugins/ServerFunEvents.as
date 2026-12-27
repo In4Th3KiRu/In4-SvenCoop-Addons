@@ -714,9 +714,54 @@ int CountAlivePlayers()
     return n;
 }
 
+void WriteWebWorldState()
+{
+    File@ wf = g_FileSystem.OpenFile("scripts/plugins/store/bot_events.txt", OpenFile::WRITE);
+    if (wf is null || !wf.IsOpen()) return;
+
+    if (g_activeEvent != EV_NONE)
+    {
+        int left = int(g_eventEndAt - g_Engine.time);
+        if (left < 0) left = 0;
+        string evNm = EventName(g_activeEvent);
+        evNm.Replace("|", "/"); evNm.Replace("\r", ""); evNm.Replace("\n", "");
+        wf.Write("EVENT|" + g_activeEvent + "|" + left + "|" + evNm + "\n");
+    }
+
+    int written = 0;
+    for (uint i = 0; i < g_tracks.length() && written < 4; ++i)
+    {
+        BossDamageTrack@ tr = g_tracks[i];
+        if (tr is null) continue;
+        CBaseEntity@ v = tr.victim.GetEntity();
+        if (v is null || !v.IsAlive() || v.pev.health <= 0.0f) continue;
+
+        string mvpName = "";
+        int mvpDmg = 0;
+        for (uint j = 0; j < tr.entries.length(); ++j)
+        {
+            BossDamageEntry@ e = tr.entries[j];
+            if (e !is null && int(e.dmg) > mvpDmg)
+            {
+                mvpDmg = int(e.dmg);
+                mvpName = e.name;
+            }
+        }
+        mvpName.Replace("|", "/"); mvpName.Replace("\r", ""); mvpName.Replace("\n", "");
+        string bName = tr.displayName;
+        bName.Replace("|", "/"); bName.Replace("\r", ""); bName.Replace("\n", "");
+        int curHp = int(v.pev.health);
+        int maxHp = (int(tr.maxHp) > curHp) ? int(tr.maxHp) : curHp;
+        wf.Write("BOSS|" + tr.tier + "|" + curHp + "|" + maxHp + "|" + mvpName + "|" + mvpDmg + "|" + bName + "\n");
+        ++written;
+    }
+    wf.Close();
+}
+
 void DirectorTick()
 {
     const float now = g_Engine.time;
+    WriteWebWorldState();
 
     if (g_activeEvent != EV_NONE)
     {

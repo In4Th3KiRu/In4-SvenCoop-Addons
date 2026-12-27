@@ -380,12 +380,15 @@ def _safe_unlink(path):
         pass
 
 
-def trigger_bot_rtd(steamid, timeout_sec=BOT_RTD_TIMEOUT_SEC, poll_sec=BOT_RTD_POLL_SEC):
+def trigger_bot_rtd(steamid, timeout_sec=BOT_RTD_TIMEOUT_SEC, poll_sec=BOT_RTD_POLL_SEC, source="qq", voter=""):
     sid = str(steamid or "").strip()
     if not STEAMID_STRICT_RE.match(sid):
         return 400, {"ok": False, "status": "invalid_steamid", "error": "Invalid SteamID"}
     if not is_svends_alive():
         return 200, {"ok": False, "status": "server_offline", "error": "游戏服务器未运行"}
+
+    clean_src = "web" if str(source or "").strip().lower() == "web" else "qq"
+    clean_voter = re.sub(r"[\r\n|]+", " ", str(voter or "")).strip()[:24]
 
     req_path = os.path.join(STORE_DIR, BOT_RTD_REQ_FILE)
     res_path = os.path.join(STORE_DIR, BOT_RTD_RES_FILE)
@@ -400,7 +403,10 @@ def trigger_bot_rtd(steamid, timeout_sec=BOT_RTD_TIMEOUT_SEC, poll_sec=BOT_RTD_P
         os.makedirs(STORE_DIR, exist_ok=True)
         _safe_unlink(res_path)
         with open(tmp_path, "w", encoding="utf-8", newline="\n") as f:
-            f.write(f"REQ|{req_id}|{sid}\n")
+            if clean_src != "qq" or clean_voter:
+                f.write(f"REQ|{req_id}|{sid}|{clean_src}|{clean_voter}\n")
+            else:
+                f.write(f"REQ|{req_id}|{sid}\n")
         os.replace(tmp_path, req_path)
 
         deadline = time.monotonic() + max(0.2, float(timeout_sec))
@@ -715,7 +721,11 @@ class BotAPIHandler(BaseHTTPRequestHandler):
             self.send_json(400, {"ok": False, "status": "bad_json", "error": "Expected JSON object"})
             return
 
-        code, body = trigger_bot_rtd(payload.get("steamid", ""))
+        code, body = trigger_bot_rtd(
+            payload.get("steamid", ""),
+            source=payload.get("source", "qq"),
+            voter=payload.get("voter", ""),
+        )
         self.send_json(code, body)
 
     def log_message(self, fmt, *args):

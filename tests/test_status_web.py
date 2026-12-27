@@ -1,0 +1,542 @@
+"""Offline tests for server/status_web_server.py."""
+import json
+import tempfile
+import threading
+import time
+import unittest
+import urllib.error
+import urllib.request
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+from unittest.mock import patch
+
+from server import status_web_server as web
+
+
+class StatusWebTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.cd_file = self.root / "web_rtd_cooldowns.json"
+        self.tok_file = self.root / "bot_api_token.txt"
+        self.tok_file.write_text("super-secret-token-xyz\n", encoding="utf-8")
+
+        p1 = patch.object(web, "COOLDOWN_FILE", str(self.cd_file))
+        p2 = patch.object(web, "TOKEN_FILE", str(self.tok_file))
+        p1.start()
+        p2.start()
+        self.addCleanup(p1.stop)
+        self.addCleanup(p2.stop)
+
+        with web._rtd_lock:
+            web._rtd_cooldowns.clear()
+            web._rtd_inflight.clear()
+            web._recent_rtd.clear()
+            web._cooldowns_loaded = False
+
+    def test_bind_host_is_not_wildcard(self):
+        self.assertNotEqual(web.BIND_HOST, "0.0.0.0")
+        self.assertNotIn("0.0.0.0", web.BIND_HOSTS)
+        self.assertGreaterEqual(len(web.BIND_HOSTS), 2)
+        self.assertEqual(web.BIND_PORT, 8082)
+        self.assertEqual(web.RTD_COOLDOWN_SEC, 180)
+
+    def test_proc_parsers_and_uptime_format(self):
+        s1 = web.parse_proc_stat("cpu  100 0 50 800 50 0 0 0 0 0\n")
+        s2 = web.parse_proc_stat("cpu  150 0 70 830 50 0 0 0 0 0\n")
+        self.assertEqual(web.compute_cpu_percent(s1, s2), 70.0)
+        self.assertEqual(web.compute_cpu_percent(s1, s1), 0.0)
+
+        mem_text = (
+            "MemTotal:        2000000 kB\n"
+            "MemFree:          300000 kB\n"
+            "MemAvailable:     500000 kB\n"
+        )
+        used, total, pct = web.parse_proc_meminfo(mem_text)
+        self.assertEqual(total, 2000000 * 1024)
+        self.assertEqual(used, 1500000 * 1024)
+        self.assertEqual(pct, 75.0)
+
+        self.assertEqual(web.parse_proc_uptime("93784.12 12345.00\n"), 93784)
+        self.assertEqual(web.format_uptime_cn(93784), "1天 2小时 3分")
+        self.assertEqual(web.format_uptime_cn(3720), "1小时 2分")
+        self.assertEqual(web.format_uptime_cn(120), "2分钟")
+
+    def test_rtd_cooldown_enforced_and_persisted(self):
+        now = [1000.0]
+        sid = "STEAM_0:1:00000000"
+        ok_resp = (200, {
+            "ok": True,
+            "status": "ok",
+            "effect_id": 8,
+            "effect_name": "天降横财",
+            "player_name": "In4",
+            "detail": "+$2400 金币",
+        })
+
+        with patch.object(web, "call_bot_api", return_value=ok_resp) as mocked:
+            code, body = web.trigger_web_rtd(sid, now_fn=lambda: now[0])
+            self.assertEqual(code, 200)
+            self.assertTrue(body["ok"])
+            self.assertEqual(body["remaining_sec"], 180)
+            self.assertEqual(mocked.call_count, 1)
+
+            # 42 seconds later -> still in 180s cooldown, must NOT call bot_api again
+            now[0] = 1042.2
+            code, body = web.trigger_web_rtd(sid, now_fn=lambda: now[0])
+            self.assertEqual(code, 429)
+            self.assertFalse(body["ok"])
+            self.assertEqual(body["status"], "cooldown")
+            self.assertEqual(body["remaining_sec"], 138)
+            self.assertEqual(body["message"], "roll骰子冷却中，请138秒后再试")
+            self.assertEqual(mocked.call_count, 1)
+
+            # Simulate process restart -> cooldown reloaded from JSON
+            with web._rtd_lock:
+                web._rtd_cooldowns.clear()
+                web._cooldowns_loaded = False
+            left, until = web.get_rtd_cooldown_left(sid, now=now[0])
+            self.assertEqual(left, 138)
+            self.assertAlmostEqual(until, 1180.0, places=1)
+
+            # After 180s -> allowed again
+            now[0] = 1180.1
+            code, body = web.trigger_web_rtd(sid, now_fn=lambda: now[0])
+            self.assertEqual(code, 200)
+            self.assertTrue(body["ok"])
+            self.assertEqual(mocked.call_count, 2)
+
+    def test_failed_rtd_does_not_consume_cooldown(self):
+        now = [2000.0]
+        sid = "STEAM_0:1:00000001"
+        dead_resp = (200, {"ok": False, "status": "dead", "player_name": "Mate"})
+
+        with patch.object(web, "call_bot_api", return_value=dead_resp):
+            code, body = web.trigger_web_rtd(sid, now_fn=lambda: now[0])
+            self.assertEqual(code, 200)
+            self.assertFalse(body["ok"])
+            self.assertEqual(body["status"], "dead")
+            self.assertIn("未消耗冷却", body["message"])
+
+        left, _ = web.get_rtd_cooldown_left(sid, now=now[0])
+        self.assertEqual(left, 0)
+
+    def test_http_endpoints_and_no_token_leak(self):
+        fake_status = (200, {
+            "online": True,
+            "hostname": "Test Server",
+            "address": "127.0.0.1:27015",
+            "game": "Sven Co-op 5.26",
+            "map": "osprey",
+            "max_players": 8,
+            "player_count": 1,
+            "players": [{
+                "name": "PlayerOne",
+                "steamid": "STEAM_0:1:12345",
+                "frags": 42,
+                "minutes": 18,
+                "prestige": 1,
+                "level": 55,
+            }],
+            "updated_at": int(time.time()),
+            "snapshot_stale": False,
+        })
+
+        with patch.object(web, "call_bot_api", return_value=fake_status):
+            srv = ThreadingHTTPServer(("127.0.0.1", 0), web.StatusWebHandler)
+            port = srv.server_address[1]
+            t = threading.Thread(target=srv.serve_forever, daemon=True)
+            t.start()
+            self.addCleanup(srv.server_close)
+            self.addCleanup(srv.shutdown)
+
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=2) as r:
+                html = r.read().decode("utf-8")
+                self.assertEqual(r.status, 200)
+                self.assertNotIn("super-secret-token-xyz", html)
+                self.assertIn("投票 RTD", html)
+                self.assertIn("转生排行榜", html)
+                self.assertIn("execCommand(\"copy\")", html)
+                self.assertIn("resolveGameAddress", html)
+
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/overview", timeout=2) as r:
+                raw = r.read().decode("utf-8")
+                self.assertNotIn("super-secret-token-xyz", raw)
+                ov = json.loads(raw)
+                self.assertEqual(ov["game"]["players"][0]["name"], "PlayerOne")
+                self.assertEqual(ov["game"]["players"][0]["rtd_cooldown_left"], 0)
+
+            # Non-JSON POST -> 415
+            bad_req = urllib.request.Request(
+                f"http://127.0.0.1:{port}/api/rtd",
+                data=b"steamid=STEAM_0:1:12345",
+                method="POST",
+                headers={"Content-Type": "application/x-www-form-urlencoded"},
+            )
+            with self.assertRaises(urllib.error.HTTPError) as ctx:
+                urllib.request.urlopen(bad_req, timeout=2)
+            self.assertEqual(ctx.exception.code, 415)
+            ctx.exception.close()
+
+            # Invalid steamid -> 400
+            bad_sid = urllib.request.Request(
+                f"http://127.0.0.1:{port}/api/rtd",
+                data=json.dumps({"steamid": "bad;id"}).encode("utf-8"),
+                method="POST",
+                headers={"Content-Type": "application/json"},
+            )
+            with self.assertRaises(urllib.error.HTTPError) as ctx2:
+                urllib.request.urlopen(bad_sid, timeout=2)
+            self.assertEqual(ctx2.exception.code, 400)
+            ctx2.exception.close()
+
+    def test_watchdog_registers_status_web(self):
+        watchdog_src = Path("server/server_watchdog.py").read_text(encoding="utf-8")
+        self.assertIn("status_web_server.py", watchdog_src)
+        self.assertIn("statusweb", watchdog_src)
+
+    def test_steam_avatar_conversion_and_cache(self):
+        self.assertEqual(web.steamid_to_steam64("STEAM_0:1:12345"), 76561197960290419)
+        self.assertIsNone(web.steamid_to_steam64("../etc/passwd"))
+
+        h = "84ea12a6e51ee01aaa0ecefda40d5df97b0fea19"
+        urls = web.extract_steam_avatar_urls(
+            f'<img src="https://steamcdn-a.akamaihd.net/steamcommunity/public/images/avatars/84/{h}.jpg">'
+        )
+        self.assertEqual(urls[0], f"https://avatars.steamstatic.com/{h}_medium.jpg")
+        self.assertFalse(web.is_allowed_avatar_url("https://evil.example.com/a.jpg"))
+        self.assertEqual(web.extract_steam_avatar_urls("https://evil.example.com/a.jpg"), [])
+
+        fake_jpg = b"\xff\xd8\xff\xe0" + b"\x00" * 32
+        cache_dir = self.root / "avatars"
+        with patch.object(web, "AVATAR_CACHE_DIR", str(cache_dir)), \
+             patch.object(web, "_fetch_remote_avatar_bytes", return_value=(fake_jpg, "image/jpeg")) as mocked:
+            with web._avatar_lock:
+                web._avatar_fail_until.clear()
+                web._avatar_inflight.clear()
+            c1, d1, t1 = web.get_cached_steam_avatar("STEAM_0:1:00000000")
+            c2, d2, t2 = web.get_cached_steam_avatar("STEAM_0:1:00000000")
+            self.assertEqual((c1, d1, t1), (200, fake_jpg, "image/jpeg"))
+            self.assertEqual((c2, d2, t2), (200, fake_jpg, "image/jpeg"))
+            self.assertEqual(mocked.call_count, 1)
+
+            c_bad, _, _ = web.get_cached_steam_avatar("bad-id")
+            self.assertEqual(c_bad, 400)
+
+    def test_admins_txt_role_parsing(self):
+        sample = (
+            "// comment line\n"
+            "*STEAM_0:1:11111111 #owner\n"
+            "STEAM_0:1:22222222 // admin\n"
+            "STEAM_0:1:11111111\n"  # owner must take precedence
+            "INVALID_ID\n"
+        )
+        roles = web.parse_admins_txt(sample)
+        self.assertEqual(roles["STEAM_0:1:11111111"], "owner")
+        self.assertEqual(roles["STEAM_0:1:22222222"], "admin")
+        self.assertNotIn("INVALID_ID", roles)
+
+        admins_file = self.root / "admins.txt"
+        admins_file.write_text("*STEAM_0:1:12345 #Owner\n", encoding="utf-8")
+        fake_status = (200, {
+            "online": True, "hostname": "T", "address": "127.0.0.1:27015",
+            "game": "Sven", "map": "osprey", "max_players": 8, "player_count": 1,
+            "players": [{"name": "Boss", "steamid": "STEAM_0:1:12345", "frags": 1, "minutes": 2, "prestige": 0, "level": 1}],
+            "updated_at": int(time.time()), "snapshot_stale": False,
+        })
+        with patch.object(web, "ADMINS_FILE", str(admins_file)), \
+             patch.object(web, "call_bot_api", return_value=fake_status):
+            with web._admins_lock:
+                web._admins_cache["mtime"] = -1.0
+                web._admins_cache["roles"] = {}
+            ov = web.build_overview()
+            self.assertEqual(ov["game"]["players"][0]["role"], "owner")
+
+    def test_web_chat_queue_and_game_log_sync(self):
+        store_dir = self.root / "store"
+        store_dir.mkdir(parents=True, exist_ok=True)
+        in_file = store_dir / "web_chat_in.txt"
+        log_file = store_dir / "web_chat_log.txt"
+        hist_file = self.root / "web_chat_history.json"
+        admins_file = self.root / "admins.txt"
+        admins_file.write_text("*STEAM_0:1:12345 #owner\n", encoding="utf-8")
+
+        with patch.object(web, "STORE_DIR", str(store_dir)), \
+             patch.object(web, "WEB_CHAT_IN_FILE", str(in_file)), \
+             patch.object(web, "WEB_CHAT_LOG_FILE", str(log_file)), \
+             patch.object(web, "WEB_CHAT_HISTORY_FILE", str(hist_file)), \
+             patch.object(web, "ADMINS_FILE", str(admins_file)):
+            with web._chat_lock:
+                web._chat_history.clear()
+                web._chat_seen_keys.clear()
+                web._chat_seen_order.clear()
+                web._chat_last_send_by_ip.clear()
+                web._chat_history_loaded = False
+            with web._admins_lock:
+                web._admins_cache["mtime"] = -1.0
+                web._admins_cache["roles"] = {}
+
+            # Empty message rejected
+            code, body = web.send_web_chat_message("Alice", "   ", client_ip="10.0.0.1", now_fn=lambda: 100.0)
+            self.assertEqual(code, 400)
+
+            # Valid Chinese message queued cleanly
+            code, body = web.send_web_chat_message("浅蓝", "大家好|换行\n测试", client_ip="10.0.0.1", now_fn=lambda: 100.0)
+            self.assertEqual(code, 200)
+            self.assertTrue(body["ok"])
+            queued = in_file.read_text(encoding="utf-8").strip()
+            self.assertTrue(queued.startswith("CHAT|"))
+            self.assertIn("|浅蓝|大家好/换行 测试", queued)
+
+            # Rate limit blocks immediate resend from same IP
+            code2, _ = web.send_web_chat_message("浅蓝", "刷屏", client_ip="10.0.0.1", now_fn=lambda: 100.5)
+            self.assertEqual(code2, 429)
+
+            # Sync game chat log (pure UTF-8 Chinese, team flag, owner role, dedup)
+            log_file.write_text(
+                "MSG|555111|1|0|STEAM_0:1:12345|Boss|纯中文你好\n"
+                "MSG|555111|2|1|STEAM_0:1:99999|Mate|队内消息\n",
+                encoding="utf-8",
+            )
+            msgs1 = web.get_chat_messages(now_fn=lambda: 105.0)
+            msgs2 = web.get_chat_messages(now_fn=lambda: 106.0)
+            self.assertEqual(len(msgs1), 3)
+            self.assertEqual(len(msgs2), 3)  # no duplicates
+            self.assertEqual(msgs1[0]["source"], "web")
+            self.assertEqual(msgs1[1]["message"], "纯中文你好")
+            self.assertEqual(msgs1[1]["role"], "owner")
+            self.assertTrue(msgs1[2]["team"])
+
+            # Verify BotStatsBridge.as uses GetCommand() and avoids $s_* or HUD 1-4
+            as_src = Path("plugins/BotStatsBridge.as").read_text(encoding="utf-8")
+            self.assertIn("pParams.GetCommand()", as_src)
+            self.assertIn("[来源于网站]", as_src)
+            self.assertNotIn("pParams.GetArguments()", as_src)
+
+    def test_player_profile_proxy_and_validation(self):
+        admins_file = self.root / "admins.txt"
+        admins_file.write_text("*STEAM_0:1:12345 #owner\n", encoding="utf-8")
+        fake_player = (200, {
+            "found": True,
+            "name": "PlayerOne",
+            "steamid": "STEAM_0:1:12345",
+            "first_seen": "2026-12-01",
+            "last_seen": "2026-12-27",
+            "play_minutes": 120,
+            "xp": {"prestige": 2, "level": 45, "current": 100, "need": 500, "pool": 0, "coins": 1, "max_hp": 125, "max_ap": 125, "unlocked_skills": ["玩家不屈"]},
+            "money": 250000,
+            "combat": {"kills": 100, "deaths": 3, "headshots": 40, "damage_dealt": 9000, "damage_taken": 500, "revives": 2, "top_killed_mobs": []},
+            "weapon_mastery": [{"name": "手枪", "level": 100}],
+            "records": {"best_chain": 30, "best_multi": 5, "best_hit": 1200, "best_dps": 3400, "fastest_mythic_ms": 9500},
+        })
+        with patch.object(web, "ADMINS_FILE", str(admins_file)), \
+             patch.object(web, "call_bot_api", return_value=fake_player):
+            with web._admins_lock:
+                web._admins_cache["mtime"] = -1.0
+                web._admins_cache["roles"] = {}
+            srv = ThreadingHTTPServer(("127.0.0.1", 0), web.StatusWebHandler)
+            port = srv.server_address[1]
+            t = threading.Thread(target=srv.serve_forever, daemon=True)
+            t.start()
+            self.addCleanup(srv.server_close)
+            self.addCleanup(srv.shutdown)
+
+            with self.assertRaises(urllib.error.HTTPError) as ctx:
+                urllib.request.urlopen(f"http://127.0.0.1:{port}/api/player?q=", timeout=2)
+            self.assertEqual(ctx.exception.code, 400)
+            ctx.exception.close()
+
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/player?q=STEAM_0:1:12345", timeout=2) as r:
+                raw = r.read().decode("utf-8")
+                self.assertNotIn("super-secret-token-xyz", raw)
+                d = json.loads(raw)
+                self.assertTrue(d["found"])
+                self.assertEqual(d["role"], "owner")
+                self.assertEqual(d["records"]["best_chain"], 30)
+
+    def test_xp_top_proxy_enriches_roles(self):
+        admins_file = self.root / "admins.txt"
+        admins_file.write_text("*STEAM_0:1:12345 #owner\n", encoding="utf-8")
+        fake_top = (200, {
+            "server_name": "Test",
+            "total_players": 2,
+            "top": [
+                {"rank": 1, "name": "Boss", "steamid": "STEAM_0:1:12345", "prestige": 10, "level": 50, "total_xp": 999999, "total_kills": 5000},
+                {"rank": 2, "name": "Buddy", "steamid": "STEAM_0:1:54321", "prestige": 1, "level": 20, "total_xp": 12345, "total_kills": 100},
+            ],
+        })
+        with patch.object(web, "ADMINS_FILE", str(admins_file)), \
+             patch.object(web, "call_bot_api", return_value=fake_top):
+            with web._admins_lock:
+                web._admins_cache["mtime"] = -1.0
+                web._admins_cache["roles"] = {}
+            srv = ThreadingHTTPServer(("127.0.0.1", 0), web.StatusWebHandler)
+            port = srv.server_address[1]
+            t = threading.Thread(target=srv.serve_forever, daemon=True)
+            t.start()
+            self.addCleanup(srv.server_close)
+            self.addCleanup(srv.shutdown)
+
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/xp_top?limit=999", timeout=2) as r:
+                raw = r.read().decode("utf-8")
+                self.assertNotIn("super-secret-token-xyz", raw)
+                d = json.loads(raw)
+                self.assertEqual(d["top"][0]["role"], "owner")
+                self.assertEqual(d["top"][1]["role"], "")
+
+    def test_mapvote_and_map_history_parsing(self):
+        cfg = (
+            "// comment\n"
+            "addvotemap hl_c01_a1\n"
+            "addvotemap of1a1\n"
+            "addvotemap ba_tram1\n"
+            "addvotemap osprey\n"
+            "addvotemap osprey\n"  # duplicate ignored
+        )
+        maps = web.parse_mapvote_cfg(cfg)
+        self.assertEqual(len(maps), 4)
+        self.assertEqual({m["name"]: m["cat"] for m in maps}, {
+            "hl_c01_a1": "hl", "of1a1": "op", "ba_tram1": "ba", "osprey": "other",
+        })
+
+        log_dir = self.root / "logs"
+        log_dir.mkdir(parents=True, exist_ok=True)
+        (log_dir / "2026-12-27.log").write_text(
+            'L 27/12/2026 - 10:00:00: Started map "osprey" (CRC "1")\n'
+            'L 27/12/2026 - 11:00:00: Started map "ba_security1" (CRC "2")\n'
+            'L 27/12/2026 - 12:00:00: Started map "osprey" (CRC "1")\n',
+            encoding="utf-8",
+        )
+        map_file = self.root / "mapvote.cfg"
+        map_file.write_text(cfg, encoding="utf-8")
+        with patch.object(web, "MAPVOTE_FILE", str(map_file)), \
+             patch.object(web, "LOGS_DIR", str(log_dir)):
+            payload = web.get_maps_payload(force=True)
+            self.assertEqual(payload["total"], 4)
+            self.assertEqual(payload["popular"][0], {"map": "osprey", "count": 2})
+            self.assertEqual(payload["recent"][0]["map"], "osprey")
+            self.assertEqual(payload["recent"][0]["time"], "2026-12-27 12:00:00")
+
+    def test_activity_and_watchdog_parsing(self):
+        log_dir = self.root / "logs2"
+        log_dir.mkdir(parents=True, exist_ok=True)
+        (log_dir / "2026-12-27.log").write_text(
+            'L 27/12/2026 - 10:00:00: "Boss<1><STEAM_0:1:12345><player>" has entered the game\n'
+            'L 27/12/2026 - 10:05:00: "Boss<1><STEAM_0:1:12345><player>" disconnected\n',
+            encoding="utf-8",
+        )
+        wd_file = self.root / "watchdog.log"
+        wd_file.write_text("[2026-12-27 10:00:01] 已自动启动 Sven Co-op 服务端\n", encoding="utf-8")
+        admins_file = self.root / "admins.txt"
+        admins_file.write_text("*STEAM_0:1:12345 #owner\n", encoding="utf-8")
+        with patch.object(web, "LOGS_DIR", str(log_dir)), \
+             patch.object(web, "WATCHDOG_LOG_FILE", str(wd_file)), \
+             patch.object(web, "ADMINS_FILE", str(admins_file)):
+            with web._admins_lock:
+                web._admins_cache["mtime"] = -1.0
+                web._admins_cache["roles"] = {}
+            payload = web.get_activity_payload(force=True)
+            self.assertEqual(len(payload["events"]), 2)
+            self.assertEqual(payload["events"][0]["type"], "leave")
+            self.assertEqual(payload["events"][0]["role"], "owner")
+            self.assertEqual(payload["events"][1]["type"], "join")
+            self.assertEqual(payload["watchdog"][0]["time"], "2026-12-27 10:00:01")
+
+    def test_rtd_daily_stats_tracking(self):
+        stats_file = self.root / "web_rtd_stats.json"
+        with patch.object(web, "RTD_STATS_FILE", str(stats_file)):
+            with web._rtd_lock:
+                web._rtd_stats_cache.update({"date": "", "players": {}, "total_rolls": 0, "loaded": False})
+                web.record_rtd_stat_locked("STEAM_0:1:1", "LuckyOne", 19, 1798336800.0)
+                web.record_rtd_stat_locked("STEAM_0:1:2", "DoomOne", 20, 1798336800.0)
+            snap = web.get_rtd_stats_snapshot(1798336800.0)
+            self.assertEqual(snap["total_rolls"], 2)
+            self.assertEqual(snap["lucky_top"][0]["name"], "LuckyOne")
+            self.assertEqual(snap["lucky_top"][0]["rare_good"], 1)
+            self.assertEqual(snap["unlucky_top"][0]["name"], "DoomOne")
+            self.assertEqual(snap["unlucky_top"][0]["rare_bad"], 1)
+
+    def test_world_events_parser(self):
+        ev_file = self.root / "bot_events.txt"
+        ev_file.write_text(
+            "EVENT|3|95|三倍金币狂潮\n"
+            "BOSS|5|12000|40000|In4|18500|[世界BOSS] 巨兽\n",
+            encoding="utf-8",
+        )
+        with patch.object(web, "BOT_EVENTS_FILE", str(ev_file)):
+            we = web.get_world_events()
+            self.assertEqual(we["event"]["name"], "三倍金币狂潮")
+            self.assertEqual(we["event"]["left_sec"], 95)
+            self.assertEqual(len(we["bosses"]), 1)
+            self.assertEqual(we["bosses"][0]["tier"], 5)
+            self.assertEqual(we["bosses"][0]["pct"], 30.0)
+            self.assertEqual(we["bosses"][0]["mvp_name"], "In4")
+
+    def test_web_supply_global_cooldown(self):
+        store_dir = self.root / "sup_store"
+        store_dir.mkdir(parents=True, exist_ok=True)
+        req_file = store_dir / "web_supply_req.txt"
+        cd_file = self.root / "web_supply_cooldown.json"
+        with patch.object(web, "STORE_DIR", str(store_dir)), \
+             patch.object(web, "WEB_SUPPLY_REQ_FILE", str(req_file)), \
+             patch.object(web, "WEB_SUPPLY_CD_FILE", str(cd_file)):
+            with web._supply_lock:
+                web._supply_until = 0.0
+                web._supply_loaded = True
+            c1, b1 = web.trigger_web_supply_drop("浅蓝", now_fn=lambda: 5000.0, is_online=True)
+            self.assertEqual(c1, 200)
+            self.assertTrue(b1["ok"])
+            self.assertIn("SUPPLY|", req_file.read_text(encoding="utf-8"))
+            c2, b2 = web.trigger_web_supply_drop("另一个人", now_fn=lambda: 5120.0, is_online=True)
+            self.assertEqual(c2, 429)
+            self.assertEqual(b2["status"], "cooldown")
+
+    def test_web_map_nomination_validation(self):
+        store_dir = self.root / "nom_store"
+        store_dir.mkdir(parents=True, exist_ok=True)
+        req_file = store_dir / "web_nom_req.txt"
+        map_file = self.root / "mapvote.cfg"
+        map_file.write_text("addvotemap osprey\n", encoding="utf-8")
+        with patch.object(web, "STORE_DIR", str(store_dir)), \
+             patch.object(web, "WEB_NOM_REQ_FILE", str(req_file)), \
+             patch.object(web, "MAPVOTE_FILE", str(map_file)), \
+             patch.object(web, "LOGS_DIR", str(self.root / "no_logs")):
+            web.get_maps_payload(force=True)
+            with web._nom_lock:
+                web._nom_last_by_ip.clear()
+            c_bad, _ = web.queue_web_nomination("bad;map", "A", "10.0.0.1", now_fn=lambda: 100.0)
+            self.assertEqual(c_bad, 400)
+            c_miss, _ = web.queue_web_nomination("not_in_pool", "A", "10.0.0.1", now_fn=lambda: 100.0)
+            self.assertEqual(c_miss, 404)
+            c_ok, b_ok = web.queue_web_nomination("osprey", "浅蓝", "10.0.0.1", now_fn=lambda: 100.0)
+            self.assertEqual(c_ok, 200)
+            self.assertTrue(b_ok["ok"])
+            self.assertIn("|osprey|浅蓝", req_file.read_text(encoding="utf-8"))
+
+    def test_admin_auth_fail_closed_and_admins_edit(self):
+        tok_file = self.root / "web_admin_token.txt"
+        admins_file = self.root / "admins_edit.txt"
+        admins_file.write_text("*STEAM_0:1:11111 #owner\n", encoding="utf-8")
+        with patch.object(web, "ADMIN_TOKEN_FILE", str(tok_file)), \
+             patch.object(web, "ADMINS_FILE", str(admins_file)):
+            with web._admin_auth_lock:
+                web._admin_fails_by_ip.clear()
+            # Missing token file -> fail closed (403)
+            c, _ = web.verify_admin_request("Bearer anything", "10.0.0.2")
+            self.assertEqual(c, 403)
+
+            tok_file.write_text("admin-secret-999\n", encoding="utf-8")
+            c_bad, _ = web.verify_admin_request("Bearer wrong", "10.0.0.2")
+            self.assertEqual(c_bad, 401)
+            c_ok, _ = web.verify_admin_request("Bearer admin-secret-999", "10.0.0.2")
+            self.assertEqual(c_ok, 200)
+
+            with web._admins_lock:
+                web._admins_cache["mtime"] = -1.0
+            c_add, b_add = web.modify_admins_file("add", "STEAM_0:1:22222", "admin", "friend")
+            self.assertEqual(c_add, 200)
+            self.assertEqual(b_add["roles"]["STEAM_0:1:22222"], "admin")
+            c_rm, b_rm = web.modify_admins_file("remove", "STEAM_0:1:22222")
+            self.assertEqual(c_rm, 200)
+            self.assertNotIn("STEAM_0:1:22222", b_rm["roles"])

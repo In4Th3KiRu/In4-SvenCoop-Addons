@@ -1008,6 +1008,10 @@ HookReturnCode OnPlayerTakeDamage(DamageInfo@ info)
     XPProfile@ d = GetProfile(p);
     if (d is null) return HOOK_CONTINUE;
 
+    // RollTheDice 自爆必死：跳过不屈无敌窗口、异常抗性、新手保护与不屈免死（不消耗不屈冷却）
+    if (XPValue(p, "$i_sfe_true_kill") != 0)
+        return HOOK_CONTINUE;
+
     const float now = g_Engine.time;
     d.lastHurtTime = now;
 

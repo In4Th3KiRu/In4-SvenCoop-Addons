@@ -8,7 +8,12 @@
 
 const float LIVE_TICK = 3.0f;
 const float SAVE_TICK = 20.0f;
+const float CHAT_TICK = 0.4f;
 const int   MAX_MOBS_TRACKED = 24;
+const string WEB_CHAT_IN_FILE  = "scripts/plugins/store/web_chat_in.txt";
+const string WEB_CHAT_LOG_FILE = "scripts/plugins/store/web_chat_log.txt";
+const uint   WEB_CHAT_MAX_LINES = 40;
+const uint   WEB_CHAT_MAX_BYTES = 180;
 
 class BotPlayerStats
 {
@@ -45,16 +50,23 @@ uint                   g_killCursor = 0;
 
 CScheduledFunction@ g_liveTimer = null;
 CScheduledFunction@ g_saveTimer = null;
+CScheduledFunction@ g_chatTimer = null;
+
+array<string>       g_chatLines;
+int                 g_chatBootId = 0;
+int                 g_chatSeq = 0;
+string              g_lastWebChatId = "";
 
 void PluginInit()
 {
     g_Module.ScriptInfo.SetAuthor("In4_Server");
-    g_Module.ScriptInfo.SetContactInfo("BotStatsBridge 1.0 - Live Status & Combat Stats Exporter for QQ Bot");
+    g_Module.ScriptInfo.SetContactInfo("BotStatsBridge 1.1 - Live Status, Stats & Web Chat Bridge");
 
     g_Hooks.RegisterHook(Hooks::Player::ClientPutInServer,  @OnJoin);
     g_Hooks.RegisterHook(Hooks::Player::ClientDisconnect,   @OnLeave);
     g_Hooks.RegisterHook(Hooks::Player::PlayerKilled,       @OnPlayerKilled);
     g_Hooks.RegisterHook(Hooks::Player::PlayerTakeDamage,   @OnPlayerDamage);
+    g_Hooks.RegisterHook(Hooks::Player::ClientSay,          @OnClientSay);
     g_Hooks.RegisterHook(Hooks::Monster::MonsterTakeDamage, @OnMonsterDamage);
     g_Hooks.RegisterHook(Hooks::Monster::MonsterKilled,     @OnMonsterKilled);
     g_Hooks.RegisterHook(Hooks::Game::MapChange,            @OnMapChange);
@@ -75,6 +87,10 @@ void Cleanup()
         g_Scheduler.RemoveTimer(g_saveTimer);
     @g_saveTimer = null;
 
+    if (g_chatTimer !is null && !g_chatTimer.HasBeenRemoved())
+        g_Scheduler.RemoveTimer(g_chatTimer);
+    @g_chatTimer = null;
+
     SaveAll();
     for (uint i = 0; i < g_stats.length(); ++i)
         @g_stats[i] = null;
@@ -94,9 +110,13 @@ void MapInit()
     Cleanup();
     g_mobHits.resize(g_Engine.maxEntities);
     g_killCursor = 0;
+    g_chatBootId = Math.RandomLong(100000, 999999);
+    g_chatSeq = 0;
+    g_chatLines.resize(0);
 
     @g_liveTimer = g_Scheduler.SetInterval("WriteLiveSnapshot", LIVE_TICK, g_Scheduler.REPEAT_INFINITE_TIMES);
     @g_saveTimer = g_Scheduler.SetInterval("SaveAll",           SAVE_TICK, g_Scheduler.REPEAT_INFINITE_TIMES);
+    @g_chatTimer = g_Scheduler.SetInterval("CheckWebChatQueue", CHAT_TICK, g_Scheduler.REPEAT_INFINITE_TIMES);
     WriteLiveSnapshot();
 }
 
@@ -118,6 +138,114 @@ string CleanField(const string& in s)
     outStr.Replace("\n", "");
     outStr.Replace("|", "/");
     return outStr;
+}
+
+string TruncateUtf8Safe(const string& in s, uint maxBytes)
+{
+    uint len = s.Length();
+    if (len <= maxBytes) return s;
+    uint cut = maxBytes;
+    while (cut > 0)
+    {
+        uint8 ch = uint8(s[cut]);
+        if ((ch & 0xC0) != 0x80) break;
+        --cut;
+    }
+    return s.SubString(0, cut);
+}
+
+bool IsChatCommand(const string& in s)
+{
+    if (s.Length() < 2) return false;
+    uint8 c0 = uint8(s[0]);
+    if (c0 != 0x21 && c0 != 0x2F && c0 != 0x2E) return false; // ! / .
+    uint8 c1 = uint8(s[1]);
+    return (c1 >= 0x41 && c1 <= 0x5A) || (c1 >= 0x61 && c1 <= 0x7A);
+}
+
+void FlushWebChatLog()
+{
+    File@ wf = g_FileSystem.OpenFile(WEB_CHAT_LOG_FILE, OpenFile::WRITE);
+    if (wf is null || !wf.IsOpen()) return;
+    for (uint i = 0; i < g_chatLines.length(); ++i)
+        wf.Write(g_chatLines[i] + "\n");
+    wf.Close();
+}
+
+void CheckWebChatQueue()
+{
+    File@ f = g_FileSystem.OpenFile(WEB_CHAT_IN_FILE, OpenFile::READ);
+    if (f is null || !f.IsOpen()) return;
+
+    array<string> lines;
+    while (!f.EOFReached())
+    {
+        string line;
+        f.ReadLine(line);
+        line.Trim();
+        if (!line.IsEmpty())
+            lines.insertLast(line);
+    }
+    f.Close();
+
+    if (lines.length() == 0) return;
+
+    // Clear queue immediately to prevent duplicate broadcasts
+    File@ cf = g_FileSystem.OpenFile(WEB_CHAT_IN_FILE, OpenFile::WRITE);
+    if (cf !is null && cf.IsOpen())
+        cf.Close();
+
+    for (uint i = 0; i < lines.length(); ++i)
+    {
+        array<string>@ parts = lines[i].Split("|");
+        if (parts.length() >= 3 && parts[0] == "ANNOUNCE")
+        {
+            string aId = parts[1];
+            string aBody = CleanField(parts[2]);
+            if (aId.IsEmpty() || aBody.IsEmpty() || aId == g_lastWebChatId) continue;
+            g_lastWebChatId = aId;
+            string annMsg = TruncateUtf8Safe("[服主公告] " + aBody, WEB_CHAT_MAX_BYTES);
+            g_EngineFuncs.ServerPrint(annMsg + "\n");
+            g_PlayerFuncs.ClientPrintAll(HUD_PRINTTALK, annMsg + "\n");
+            g_PlayerFuncs.ClientPrintAll(HUD_PRINTCENTER, TruncateUtf8Safe(aBody, 120) + "\n");
+            continue;
+        }
+        if (parts.length() < 4 || parts[0] != "CHAT") continue;
+        string msgId = parts[1];
+        string sender = CleanField(parts[2]);
+        string body = CleanField(parts[3]);
+        if (msgId.IsEmpty() || body.IsEmpty() || msgId == g_lastWebChatId) continue;
+        g_lastWebChatId = msgId;
+
+        if (sender.IsEmpty()) sender = "访客";
+        string outMsg = "[来源于网站] " + sender + ": " + body;
+        outMsg = TruncateUtf8Safe(outMsg, WEB_CHAT_MAX_BYTES);
+        g_EngineFuncs.ServerPrint(outMsg + "\n");
+        g_PlayerFuncs.ClientPrintAll(HUD_PRINTTALK, outMsg + "\n");
+    }
+}
+
+HookReturnCode OnClientSay(SayParameters@ pParams)
+{
+    if (pParams is null) return HOOK_CONTINUE;
+    CBasePlayer@ p = pParams.GetPlayer();
+    if (p is null || !p.IsConnected()) return HOOK_CONTINUE;
+
+    // MUST use GetCommand() in 5.26 so pure Chinese/CJK UTF-8 bytes are preserved
+    string msg = CleanField(pParams.GetCommand());
+    msg.Trim();
+    if (msg.IsEmpty() || IsChatCommand(msg)) return HOOK_CONTINUE;
+
+    int isTeam = (pParams.GetSayType() == ClientSayType::CLIENTSAY_SAYTEAM) ? 1 : 0;
+    string sid = CleanField(g_EngineFuncs.GetPlayerAuthId(p.edict()));
+    string nm = CleanField(string(p.pev.netname));
+    ++g_chatSeq;
+    string rec = "MSG|" + g_chatBootId + "|" + g_chatSeq + "|" + isTeam + "|" + sid + "|" + nm + "|" + TruncateUtf8Safe(msg, 160);
+    g_chatLines.insertLast(rec);
+    while (g_chatLines.length() > WEB_CHAT_MAX_LINES)
+        g_chatLines.removeAt(0);
+    FlushWebChatLog();
+    return HOOK_CONTINUE;
 }
 
 string SteamKeyFromId(const string& in id)

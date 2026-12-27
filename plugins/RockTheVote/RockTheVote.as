@@ -165,6 +165,7 @@ void reset() {
 	g_playerStates.resize(0);
 	g_playerStates.resize(33);
 	g_nomList.resize(0);
+	writeWebNomList();
 	g_lastRtvList.resize(0);
 	g_Scheduler.RemoveTimer(g_timer);
 	loadAllMapLists();
@@ -202,7 +203,64 @@ void loadCrossPluginAfkState() {
 	}
 }
 
+string g_lastWebNomId = "";
+
+void writeWebNomList() {
+	File@ wf = g_FileSystem.OpenFile("scripts/plugins/store/web_nom_list.txt", OpenFile::WRITE);
+	if (wf is null || !wf.IsOpen()) return;
+	for (uint i = 0; i < g_nomList.size(); i++) {
+		wf.Write(g_nomList[i] + "\n");
+	}
+	wf.Close();
+}
+
+void checkWebNomQueue() {
+	File@ f = g_FileSystem.OpenFile("scripts/plugins/store/web_nom_req.txt", OpenFile::READ);
+	if (f is null || !f.IsOpen()) return;
+
+	array<string> lines;
+	while (!f.EOFReached()) {
+		string line;
+		f.ReadLine(line);
+		line.Trim();
+		if (!line.IsEmpty()) lines.insertLast(line);
+	}
+	f.Close();
+	if (lines.size() == 0) return;
+
+	File@ cf = g_FileSystem.OpenFile("scripts/plugins/store/web_nom_req.txt", OpenFile::WRITE);
+	if (cf !is null && cf.IsOpen()) cf.Close();
+
+	for (uint i = 0; i < lines.size(); i++) {
+		array<string>@ parts = lines[i].Split("|");
+		if (parts.size() < 4 || parts[0] != "NOM") continue;
+		string reqId = parts[1];
+		string mapname = parts[2];
+		string sender = parts[3];
+		if (reqId.IsEmpty() || mapname.IsEmpty() || reqId == g_lastWebNomId) continue;
+		g_lastWebNomId = reqId;
+		if (sender.IsEmpty()) sender = "访客";
+
+		if (mapname.ToLowercase() == string(g_Engine.mapname).ToLowercase()) continue;
+		if (!g_EngineFuncs.IsMapValid(mapname)) continue;
+
+		bool exists = false;
+		for (uint j = 0; j < g_nomList.size(); j++) {
+			if (g_nomList[j].ToLowercase() == mapname.ToLowercase()) { exists = true; break; }
+		}
+		if (exists) continue;
+
+		uint maxNoms = Math.min(uint(g_MaxMapsToVote.GetInt()), 6);
+		if (g_nomList.size() >= maxNoms) continue;
+
+		g_nomList.insertLast(mapname);
+		writeWebNomList();
+		g_PlayerFuncs.ClientPrintAll(HUD_PRINTTALK, "[网页提名] " + sender + " 提名了地图: " + mapname + " (" + g_nomList.size() + "/" + maxNoms + ")\n");
+	}
+}
+
 void autoStartRtvCheck() {
+	checkWebNomQueue();
 	loadCrossPluginAfkState();
 
 	if (canAutoStartRtv()) {
@@ -569,6 +627,7 @@ void reset_failsafe() {
 	g_playerStates.resize(0);
 	g_playerStates.resize(33);
 	g_nomList.resize(0);
+	writeWebNomList();
 	g_lastRtvList.resize(0);
 	g_generating_rtv_list = false;
 	g_autostart_allowed = true;
@@ -858,6 +917,7 @@ bool tryNominate(CBasePlayer@ plr, string mapname, bool isRandom) {
 	g_playerStates[eidx].nom = mapname;
 	
 	g_nomList.insertLast(mapname);
+	writeWebNomList();
 	
 	if (oldNomMap.IsEmpty()) {
 		g_PlayerFuncs.SayTextAll(plr, "[RTV] " + plr.pev.netname + (isRandom ? " randomly" : "") + " nominated \"" + mapname + "\".\n");
