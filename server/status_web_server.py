@@ -124,13 +124,9 @@ def mask_player_name(name):
     n = len(s)
     if n <= 1:
         return "*"
-    if n == 2:
-        return s[0] + "*"
-    if n <= 4:
-        return s[0] + "**" + s[-1]
     if n <= 6:
-        return s[0] + "***" + s[-1]
-    return s[:3] + "***" + s[-3:]
+        return s[0] + "*" * (n - 1)
+    return s[:3] + "*" * (n - 3)
 
 
 def _mask_player_rows(rows, name_key="name"):

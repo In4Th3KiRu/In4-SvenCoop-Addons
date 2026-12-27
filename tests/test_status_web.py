@@ -724,7 +724,7 @@ class StatusWebTest(unittest.TestCase):
                 self.assertNotIn("STEAM_0:1:12345", raw_act)
                 act = json.loads(raw_act)
                 self.assertEqual(len(act["events"]), 1)
-                self.assertEqual(act["events"][0]["name"], "B**s")
+                self.assertEqual(act["events"][0]["name"], "B***")
                 self.assertEqual(act["events"][0]["steamid"], "")
                 self.assertEqual(act["watchdog"], [])
 
@@ -734,9 +734,17 @@ class StatusWebTest(unittest.TestCase):
                     self.assertNotIn("In4Th3KiRu", raw_top)
                     self.assertNotIn("STEAM_0:1:12345", raw_top)
                     top = json.loads(raw_top)
-                    self.assertEqual(top["top"][0]["name"], "In4***iRu")
+                    self.assertEqual(top["top"][0]["name"], "In4*******")
                     self.assertEqual(top["top"][0]["steamid"], "")
                     self.assertEqual(top["top"][0].get("role", ""), "")
+
+            self.assertEqual(web.mask_player_name(""), "匿名玩家")
+            self.assertEqual(web.mask_player_name("STEAM_0:1:12345"), "匿名玩家")
+            self.assertEqual(web.mask_player_name("A"), "*")
+            self.assertEqual(web.mask_player_name("ab"), "a*")
+            self.assertEqual(web.mask_player_name("ahusky"), "a*****")
+            self.assertEqual(web.mask_player_name("abcdefg"), "abc****")
+            self.assertEqual(web.mask_player_name("In4Th3KiRu"), "In4*******")
 
             for blocked_get in ("/api/admin/logs", "/api/admin/admins", "/api/player?q=In4", "/api/avatar?steamid=STEAM_0:1:12345"):
                 with self.assertRaises(urllib.error.HTTPError) as ctx:
