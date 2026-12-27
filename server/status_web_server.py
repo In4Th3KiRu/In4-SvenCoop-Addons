@@ -4468,10 +4468,6 @@ INDEX_HTML = r"""<!DOCTYPE html>
         </section>
       </div>
     </div>
-    <div class="enc-banner" role="note">
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
-      <span><strong>本服采用 Tailscale / WireGuard 全程加密</strong> · 游戏联机与内网管理不暴露公网端口</span>
-    </div>
   </div>
 
   <!-- 视图 2：排行榜（左：转生排行榜 Top 20 | 右：今日 RTD 欧皇/非酋榜） -->
@@ -4762,6 +4758,11 @@ INDEX_HTML = r"""<!DOCTYPE html>
         </a>
       </div>
     </div>
+  </div>
+
+  <div class="enc-banner" id="encBanner" role="note" style="margin-top:18px">
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
+    <span><strong>本服采用 Tailscale / WireGuard 全程加密</strong> · 游戏联机与内网管理不暴露公网端口</span>
   </div>
 
   <footer class="foot" id="pageFoot">
@@ -5839,6 +5840,8 @@ INDEX_HTML = r"""<!DOCTYPE html>
     document.querySelectorAll(".view-pane").forEach((pane) => {
       pane.classList.toggle("active", pane.id === `view-${view}`);
     });
+    const encBanner = $("encBanner");
+    if (encBanner) encBanner.style.display = view === "links" ? "none" : "";
     if (view === "rank") { loadXpTop(false); loadDailyBoards(); }
     if (view === "wiki" && !wikiPayload) loadWiki();
     if (view === "news" && !annPayload) loadAnnouncements();
