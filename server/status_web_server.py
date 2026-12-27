@@ -27,6 +27,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 BIND_HOST = "127.0.0.1"
 BIND_HOSTS = ("127.0.0.1", "127.0.0.2")
 BIND_PORT = 8082
+PUBLIC_READONLY_HOST = "127.0.0.1"
+PUBLIC_READONLY_PORT = 8083
 BOT_API_BASE = "http://127.0.0.1:8081"
 SVEN_DIR = "/path/to/svends"
 TOKEN_FILE = os.path.join(SVEN_DIR, "bot_api_token.txt")
@@ -99,11 +101,12 @@ JOIN_LEAVE_RE = re.compile(
 WATCHDOG_LINE_RE = re.compile(r"^\[([^\]]+)\]\s*(.+)$")
 
 
-def get_activity_payload(force=False, now_fn=time.time):
+def get_activity_payload(force=False, now_fn=time.time, include_watchdog=True):
     now = now_fn()
     with _activity_lock:
         if not force and _activity_cache["data"] is not None and (now - _activity_cache["ts"]) < 10.0:
-            return _activity_cache["data"]
+            cached = _activity_cache["data"]
+            return cached if include_watchdog else {"events": cached["events"], "watchdog": []}
 
     roles = get_admin_roles()
     events = []
@@ -148,7 +151,7 @@ def get_activity_payload(force=False, now_fn=time.time):
     with _activity_lock:
         _activity_cache["ts"] = now
         _activity_cache["data"] = payload
-    return payload
+    return payload if include_watchdog else {"events": payload["events"], "watchdog": []}
 
 
 WIKI_DATA = json.loads(r'''{"weapons":[{"name":"撬棍","code":"crowbar","group":"近战","passive":"近战击杀恢复血甲各 5～50，随等级提高，满级攻速加成 100%。二觉每三挥释放射程 720 的剑气，三觉每杀再回血甲各 25，四觉击杀可延长 0.5 秒，额外最多 15 秒，拔刀斩除外。五觉普通挥击用 5 条射线，大招用 9 条。击杀可减冷却 1 秒。","awaken":"远击 → 剑气 → 血甲75 → 延时 → 万剑归宗","ults":[{"tier":"满级","name":"黑山剑圣","dur":"18 秒","cd":"60 秒","desc":"移速和伤害各 ×2、攻速 ×3，近战距离 96，适合边跑边清怪。"},{"tier":"三觉","name":"拔刀斩","dur":"20 秒","cd":"65 秒","desc":"5 次冲刺斩，命中 ×8，减伤 90%，击杀补 1 次。"},{"tier":"五觉","name":"万剑归宗","dur":"25 秒","cd":"80 秒","desc":"移速达 250%，每杀回血甲各 100，周期攻击 420 内最多 12 个目标。"}]},{"name":"管钳","code":"pipewrench","group":"近战","passive":"共享近战击杀回复和等级攻速。一觉伤害 ×2，二觉追加冲击，三觉对精英 ×1.5，四觉攻速 ×4，五觉重击追加 50% 折算生命伤害。","awaken":"重锤 → 冲击 → 破甲 → 加速 → 一锤定音","ults":[{"tier":"满级","name":"雷神降临","dur":"18 秒","cd":"60 秒","desc":"距离 128，重击 ×6，附带溅射和最多 5 个目标的连锁。"},{"tier":"三觉","name":"大地震颤","dur":"20 秒","cd":"65 秒","desc":"砸地冲击覆盖 500 范围，伤害 ×8。"},{"tier":"五觉","name":"一拳超人","dur":"20 秒","cd":"90 秒","desc":"减伤 90%，重击 ×30，另加 30% 折算生命伤害。"}]},{"name":"Glock","code":"glock","group":"手枪","passive":"双枪会给你答案。连续击杀从第 2 杀起每层攻速 +3%，无固定层数上限，吸血 20%。一觉攻速 ×1.5，二觉吸血升至 40%，三觉每层提至 5%，四觉断连短暂保留一半层数，五觉追加 2 次攻击。","awaken":"拔枪 → 吸血 → 枪斗术 → 保留层数 → 双枪完全体","ults":[{"tier":"满级","name":"子弹时间","dur":"12 秒","cd":"50 秒","desc":"只强化自己，移速 ×2、攻速 ×4、减伤 75%，自动瞄准，不改变全服时间。"},{"tier":"三觉","name":"双枪完全体","dur":"15 秒","cd":"45 秒","desc":"伤害 ×3、吸血 100%，周期攻击最多 5 个目标，击杀延长 0.3 秒，最多额外 15 秒。"},{"tier":"五觉","name":"永动机","dur":"10 秒","cd":"60 秒","desc":"攻速 ×4，周期打击最多 8 个目标。每杀增伤 20%、回血甲各 20，刷新 10 秒窗口，总时长最多 60 秒。"}]},{"name":"沙漠之鹰","code":"eagle","group":"手枪","passive":"手炮。命中引爆，初始半径 160。一觉伤害 ×1.75，二觉半径 240，三觉在 0.2 秒后复爆，四觉追加破片，五觉每 5 发打出重炮。","awaken":"大口径 → 高爆 → 复爆 → 破片 → 人间大炮","ults":[{"tier":"满级","name":"黑洞手炮","dur":"15 秒","cd":"50 秒","desc":"伤害 ×5，半径 400，吸引周围敌人 2 秒。"},{"tier":"三觉","name":"轨道轰炸已授权","dur":"12 秒","cd":"60 秒","desc":"延迟 0.5 秒轰击 450 范围，造成 3000 加 10% 折算生命伤害。"},{"tier":"五觉","name":"一枪一个小太阳","dur":"20 秒","cd":"65 秒","desc":"伤害 ×6、爆炸半径 ×3、射速 ×2.5，每 3 发追加 1500 伤害。"}]},{"name":"左轮","code":"357","group":"手枪","passive":"幸运的卢克。子弹贯穿，处决按目标生命加 1 计算，减伤可能使敌人存活。一觉射速 ×2，二觉加宽判定，三觉弹射 2 个目标，四觉第六弹免费并爆炸，五觉每 6 杀触发前方处决。","awaken":"快枪 → 宽弹道 → 弹射 → 第六弹 → 死神之眼","ults":[{"tier":"满级","name":"最后的六发","dur":"30 秒","cd":"45 秒","desc":"最多打出 6 发特殊弹。第 2、4 发连锁，第 3 发爆炸，第 5 发聚怪，第 6 发范围处决。"},{"tier":"三觉","name":"弹射猎杀","dur":"15 秒","cd":"55 秒","desc":"射速 ×4，最多弹射 20 个目标。"},{"tier":"五觉","name":"死神之眼","dur":"15 秒","cd":"60 秒","desc":"每 0.2 秒搜寻 1600 内最多 3 个目标，击杀减 1 秒冷却。"}]},{"name":"MP5","code":"mp5","group":"冲锋枪","passive":"满级基础伤害 300%。持续打同一目标最高 ×4，二觉穿透，三觉集中火力上限 ×6，五觉在大招中追加 4 次攻击。","awaken":"精准 → 穿甲 → 集中 → 延时 → 智能杀戮","ults":[{"tier":"满级","name":"超级瞄准已部署","dur":"12 秒","cd":"50 秒","desc":"自动锁头，主射伤害 ×2，消除扩散和后坐力。"},{"tier":"三觉","name":"智能追踪弹","dur":"18 秒","cd":"55 秒","desc":"额外伤害倍率 ×1.5，周期追击最多 3 个目标。"},{"tier":"五觉","name":"清除协议","dur":"20 秒","cd":"70 秒","desc":"额外倍率 ×2，周期攻击最多 10 个目标，每 10 杀触发爆炸，击杀另减 0.5 秒冷却。"}]},{"name":"单 UZI","code":"uzi","group":"冲锋枪","passive":"满级基础伤害 300%。一觉移速 130%，二觉移动攻击 ×3，三觉空中攻击 ×2，四觉击杀后 2 秒移速 180%，五觉移动射击追加 2 次攻击。","awaken":"轻量 → 跑打 → 空中 → 机动 → 追踪","ults":[{"tier":"满级","name":"超级瞄准已部署","dur":"12 秒","cd":"50 秒","desc":"自动锁头，主射伤害 ×2，消除扩散和后坐力。"},{"tier":"三觉","name":"极速猎杀","dur":"18 秒","cd":"55 秒","desc":"移速 300%，移动射击 ×5。"},{"tier":"五觉","name":"闪电侠","dur":"25 秒","cd":"75 秒","desc":"移速 300%，减伤 75%，周期追击最多 6 个目标。"}]},{"name":"双 UZI","code":"uziakimbo","group":"冲锋枪","passive":"满级基础伤害 300%。一觉弹匣上限提高到 300，二觉追加 1 个目标，三觉追加 2 个，四觉持续扫射可达 ×4，五觉大招中追加 7 次攻击。","awaken":"扩容 → 双目标 → 弹幕 → 扫射 → 死亡华尔兹","ults":[{"tier":"满级","name":"超级瞄准已部署","dur":"12 秒","cd":"50 秒","desc":"自动锁头，主射伤害 ×2，消除扩散和后坐力。"},{"tier":"三觉","name":"左右开弓","dur":"18 秒","cd":"55 秒","desc":"命中时追加 3 次攻击。"},{"tier":"五觉","name":"死亡华尔兹","dur":"25 秒","cd":"80 秒","desc":"移速 250%，周期扫射最多 12 个目标。"}]},{"name":"M16","code":"m16","group":"M16","passive":"主弹匣 60～160，满级主射伤害 500%。子弹每 3 杀回 1 发榴弹，榴弹每 3 杀回 2 发，分开计数。二觉门槛降至 2 杀，三觉集束，四觉半径 330，五觉第一招每 8 发附送榴弹。","awaken":"穿甲 → 榴弹补给 → 集束 → 覆盖 → 战争机器","ults":[{"tier":"满级","name":"超级瞄准已部署","dur":"12 秒","cd":"50 秒","desc":"自动锁头，主射伤害 ×2，消除扩散和后坐力。"},{"tier":"三觉","name":"榴弹齐射","dur":"15 秒","cd":"60 秒","desc":"每 0.15 秒追加免费榴弹，主射每 5 发也发射榴弹。"},{"tier":"五觉","name":"战争机器","dur":"25 秒","cd":"85 秒","desc":"减伤 50%，额外倍率 ×2.5，每 5 发追加榴弹，每 10 杀触发轰击。"}]},{"name":"霰弹枪","code":"shotgun","group":"霰弹枪","passive":"穿甲子弹。每级伤害 +2%，满级合计 +200%，弹丸从 6 增至 12。穿甲走独立伤害判定。一觉 16 丸，二觉扩散减半，三觉穿透 2 个目标，四觉距离 120 内 ×4，五觉 24 丸。","awaken":"装药 → 缩口 → 穿透 → 近战 → 众生平等","ults":[{"tier":"满级","name":"化身张维克","dur":"15 秒","cd":"8 秒","desc":"移速 ×1.5、攻速 ×2、伤害 ×3，爆炸弹和临时无限弹，每杀回 10 生命、5 护甲。"},{"tier":"三觉","name":"龙息弹","dur":"20 秒","cd":"45 秒","desc":"攻速 ×3，追加 5 次灼烧，击杀引爆。"},{"tier":"五觉","name":"众生平等","dur":"20 秒","cd":"70 秒","desc":"24 丸按双倍模拟 48 丸，攻速 ×4，扩散降至 20%，穿透 5 个目标，每杀回血甲各 20。"}]},{"name":"M249","code":"m249","group":"机枪","passive":"子弹风暴。满级基础伤害 500%，持续开火逐发加速，最高 ×5。一觉击杀回匣提升至 10%，二觉稳定，三觉预热，四觉溅射，五觉每 80 发触发三倍爆发。","awaken":"弹链 → 稳定 → 预热 → 压制 → 金属风暴","ults":[{"tier":"满级","name":"钢铁堡垒","dur":"15 秒","cd":"25 秒","desc":"伤害 ×2，减伤 50%，每杀回 15 护甲。"},{"tier":"三觉","name":"火力全开","dur":"20 秒","cd":"50 秒","desc":"补充弹链并强化穿透，适合长走廊。"},{"tier":"五觉","name":"金属风暴","dur":"25 秒","cd":"75 秒","desc":"持续扫射时附加自动打击，最多覆盖 5 个目标。"}]},{"name":"迷你机枪","code":"minigun","group":"机枪","passive":"一觉移动 ×1.5，二觉缩短启动，三觉开火减伤，四觉对精英 ×3，五觉射击时减伤 70%。","awaken":"外骨骼 → 启动 → 装甲 → 贫铀 → 堡垒","ults":[{"tier":"满级","name":"重装机兵","dur":"20 秒","cd":"70 秒","desc":"移速 ×2、伤害 ×4、减伤 80%，无限弹链。"},{"tier":"三觉","name":"战争要塞","dur":"25 秒","cd":"75 秒","desc":"保护 1000 内的队友，提供 50% 减伤。"},{"tier":"五觉","name":"毁灭机甲","dur":"30 秒","cd":"90 秒","desc":"额外倍率 ×6，周期打击最多 10 个目标。"}]},{"name":"狙击枪","code":"sniperrifle","group":"狙击枪","passive":"30～60 发连狙，基础每分钟 300 发，贯穿目标。一觉间隔 0.15 秒，二觉远距离最高 ×4，三觉爆头回 30 发，四觉穿透每段增伤 50%，五觉爆头引爆。","awaken":"快射 → 猎杀 → 回弹 → 反器材 → 死神","ults":[{"tier":"满级","name":"致命一击","dur":"10 秒","cd":"15 秒","desc":"伤害 ×4，击杀补满弹匣。"},{"tier":"三觉","name":"鹰眼","dur":"18 秒","cd":"55 秒","desc":"自动瞄准，开火间隔 0.1 秒。"},{"tier":"五觉","name":"反物质狙击","dur":"20 秒","cd":"75 秒","desc":"使用宽度参数 150 的强化贯穿射线，附加五倍攻击。"}]},{"name":"弩","code":"crossbow","group":"弩","passive":"命中点范围伤害半径从 160 升至 280。一觉发射间隔 0.5 秒，二觉爆炸 ×2，三觉追加 2 箭，四觉击杀连锁，五觉大招追加 6 箭。","awaken":"弓弦 → 爆破 → 三箭 → 连锁 → 七箭","ults":[{"tier":"满级","name":"连发弩箭","dur":"10 秒","cd":"8 秒","desc":"间隔缩至 0.15 秒，临时无限弹，爆炸伤害 ×2。"},{"tier":"三觉","name":"爆裂箭雨","dur":"18 秒","cd":"50 秒","desc":"箭雨周期打击最多 5 个目标。"},{"tier":"五觉","name":"万箭齐发","dur":"25 秒","cd":"80 秒","desc":"箭雨覆盖最多 9 个目标，适合密集怪群。"}]},{"name":"RPG","code":"rpg","group":"火箭/传送","passive":"每 2 杀返 60 发，受库存上限限制。一觉伤害 ×2，五觉每 5 次命中触发强化核爆。","awaken":"高爆 → 高速 → 集束 → 五发 → 核弹","ults":[{"tier":"满级","name":"火箭风暴","dur":"10 秒","cd":"30 秒","desc":"临时无限弹，三发火箭相隔 0.09 秒发射，近墙仍要留出距离。"},{"tier":"三觉","name":"蜂巢导弹","dur":"15 秒","cd":"60 秒","desc":"追加 5 路模拟导弹攻击，不额外生成 5 个实体。"},{"tier":"五觉","name":"末日审判","dur":"20 秒","cd":"90 秒","desc":"伤害 ×11，追加 10 次辐射伤害，每 10 杀引爆。"}]},{"name":"传送枪","code":"displacer","group":"火箭/传送","passive":"主射速度 ×3，五觉每 3 次命中触发黑洞。与 RPG 共用专精等级，各练各的觉醒。","awaken":"节能 → 扩张 → 引力 → 坍缩 → 黑洞","ults":[{"tier":"满级","name":"传送枪风暴","dur":"10 秒","cd":"30 秒","desc":"连发 3 枚传送枪原生主射能量球，临时无限弹。"},{"tier":"三觉","name":"黑洞发生器","dur":"18 秒","cd":"60 秒","desc":"在 600 范围持续聚怪 5 秒。"},{"tier":"五觉","name":"虚空坍缩","dur":"25 秒","cd":"90 秒","desc":"以瞄准点为中心吸引 1000 内敌人，周期追加 4% 折算生命伤害。"}]},{"name":"高斯枪","code":"gauss","group":"能量武器","passive":"每杀回 10 能量。一觉强化蓄力，二觉每杀回 30，三觉宽度 ×2，四觉连锁 5 个目标，五觉蓄力追加脉冲。","awaken":"电容 → 回能 → 扩散 → 连锁 → 电磁炮","ults":[{"tier":"满级","name":"超电磁炮","dur":"12 秒","cd":"50 秒","desc":"伤害 ×5，强化宽光束。"},{"tier":"三觉","name":"电磁轨道炮","dur":"18 秒","cd":"60 秒","desc":"强化贯穿并产生 300 范围冲击。"},{"tier":"五觉","name":"天基离子炮","dur":"25 秒","cd":"90 秒","desc":"伤害 ×11，追加 480 范围打击。"}]},{"name":"胶子炮","code":"egon","group":"能量武器","passive":"每杀回 10 能量，持续照射提高伤害。二觉加宽光束，三觉分裂，四觉持续分解强化，五觉附加折算生命伤害。","awaken":"节能 → 扩宽 → 分裂 → 分解 → 湮灭","ults":[{"tier":"满级","name":"物质分解","dur":"15 秒","cd":"60 秒","desc":"最多分解 5 个目标，周期追加 2.5% 折算生命伤害。"},{"tier":"三觉","name":"等离子网络","dur":"20 秒","cd":"65 秒","desc":"连接最多 12 个目标，死亡引爆。"},{"tier":"五觉","name":"物质湮灭","dur":"25 秒","cd":"90 秒","desc":"最多 20 个目标，周期追加 10% 折算生命伤害和最高 2000 的递增伤害。"}]},{"name":"电击枪","code":"shockrifle","group":"能量武器","passive":"一觉提高 30% 充能，二觉伤害 ×2，四觉有 30% 麻痹机会，五觉每 10 发触发连锁。","awaken":"充能 → 高压 → 传导 → 麻痹 → 雷霆","ults":[{"tier":"满级","name":"十万伏特","dur":"12 秒","cd":"45 秒","desc":"射速 ×4，每秒落雷。"},{"tier":"三觉","name":"雷云风暴","dur":"20 秒","cd":"65 秒","desc":"雷云周期攻击最多 5 个目标。"},{"tier":"五觉","name":"雷神领域","dur":"25 秒","cd":"90 秒","desc":"移速 200%，最多攻击 25 个目标，伤害含 500 和 2.5% 折算生命。"}]},{"name":"蜂巢枪","code":"hornetgun","group":"能量武器","passive":"一觉强化自然补充 30%，二觉附毒，三觉追加 2 路攻击，四觉击杀传播，五觉重复追击。","awaken":"繁殖 → 毒刺 → 蜂群 → 寄生 → 天灾","ults":[{"tier":"满级","name":"蜂群天灾","dur":"15 秒","cd":"55 秒","desc":"蜂群自动追击敌人。"},{"tier":"三觉","name":"蜂后降临","dur":"25 秒","cd":"65 秒","desc":"周期打击最多 3 个目标，并提供 15 生命、10 护甲回复。"},{"tier":"五觉","name":"虫群之心","dur":"30 秒","cd":"90 秒","desc":"向最多 15 个目标传播蜂群攻击。"}]},{"name":"虫子","code":"snark","group":"虫群","passive":"满级基础伤害 300%。一觉虫子生命 ×2，二觉有 30% 机会获得精英词条，三觉可进化，四觉提升品质，五觉可出神话。","awaken":"培育 → 词条 → 进化 → 大师球 → 神话","ults":[{"tier":"满级","name":"宝可梦大师","dur":"10 秒","cd":"30 秒","desc":"强化手动投出的虫子，精英、稀有、史诗、传说的基础抽取权重为 10、20、40、30，另受觉醒影响。"},{"tier":"三觉","name":"大师球","dur":"20 秒","cd":"65 秒","desc":"尝试召出最多 5 只，传说和神话各 50%，召唤物持续 30 秒。"},{"tier":"五觉","name":"神兽降临","dur":"45 秒","cd":"100 秒","desc":"召出 1 只持续 45 秒的神兽，8 个词条，生命 ×100，咬击倍率 ×20。"}]},{"name":"抓钩","code":"grapple","group":"抓钩","passive":"吸血从 50% 提升至 75%，二觉伤害 ×2，三觉补 10 护甲，四觉减伤，五觉强化吞噬。","awaken":"汲取 → 强化 → 吞噬 → 强韧 → 深渊","ults":[{"tier":"满级","name":"深渊巨口","dur":"12 秒","cd":"45 秒","desc":"吸引 500 范围内的目标。"},{"tier":"三觉","name":"暴食","dur":"25 秒","cd":"60 秒","desc":"吞噬普通敌人，每次回 50 生命、增伤 20%，最多 20 层。"},{"tier":"五觉","name":"克苏鲁降临","dur":"25 秒","cd":"80 秒","desc":"触手攻击 800 内最多 8 个目标。"}]},{"name":"孢子发射器","code":"sporelauncher","group":"孢子","passive":"毒伤从 100 成长至 300。一觉强化 ×2，二觉对精英 ×1.5，四觉击杀留下毒云。","awaken":"强化 → 腐蚀 → 毒雾 → 传染 → 生化","ults":[{"tier":"满级","name":"T病毒泄漏","dur":"15 秒","cd":"50 秒","desc":"范围 ×2，射速 ×4。"},{"tier":"三觉","name":"瘟疫传播","dur":"20 秒","cd":"65 秒","desc":"染毒目标死亡时继续传播毒素。"},{"tier":"五觉","name":"生化危机","dur":"30 秒","cd":"90 秒","desc":"1000 范围周期追加 4% 折算生命伤害。"}]},{"name":"手雷","code":"handgrenade","group":"手雷","passive":"每 3 杀回 1 枚。一觉伤害 ×2，二觉范围 ×2，四觉追加 5 次爆破，五觉一次投掷 5 枚。","awaken":"装药 → 高爆 → 强化 → 集束 → 爆破","ults":[{"tier":"满级","name":"地毯式轰炸","dur":"8 秒","cd":"60 秒","desc":"向瞄准区域分批投下 40 次轰炸。"},{"tier":"三觉","name":"集束炸弹","dur":"18 秒","cd":"65 秒","desc":"爆炸追加 3 路集束攻击。"},{"tier":"五觉","name":"火力洗地","dur":"25 秒","cd":"90 秒","desc":"周期轰击最多 4 个目标。"}]},{"name":"遥控炸药","code":"satchel","group":"炸药","passive":"对精英伤害 ×2，二觉装药 ×3，三觉扩大爆炸，五觉追加轰炸。","awaken":"部署 → 装药 → 广域 → 感应 → 拆迁","ults":[{"tier":"满级","name":"炸弹已安放","dur":"15 秒","cd":"50 秒","desc":"跨武器标记最多 15 个目标，延迟 3 秒起爆，也可右键引爆。"},{"tier":"三觉","name":"人体炸弹","dur":"20 秒","cd":"65 秒","desc":"接近敌人时触发感应爆炸，最多处理 2 个目标。"},{"tier":"五觉","name":"连锁反应","dur":"25 秒","cd":"85 秒","desc":"连锁最多 5 个目标，每杀叠加 50% 直伤加成，最多 +1000%。"}]},{"name":"绊雷","code":"tripmine","group":"绊雷","passive":"击杀回 1 枚，一觉强化伤害 ×2，五觉强化激光。","awaken":"安装 → 穿透 → 识别 → 修复 → 射线","ults":[{"tier":"满级","name":"红色警戒","dur":"20 秒","cd":"60 秒","desc":"部署旋转激光，持续扫过周边。"},{"tier":"三觉","name":"自动防御炮台","dur":"30 秒","cd":"75 秒","desc":"部署定点防御，攻击最多 2 个目标。"},{"tier":"五觉","name":"激光切割室","dur":"35 秒","cd":"100 秒","desc":"覆盖 800 范围，对敌人减速 70%。"}]},{"name":"医疗包","code":"medkit","group":"医疗","passive":"每累计 100 点有效治疗和补甲获得 1 点进度，危急救援加 2 点，复活加 10 点。二觉加快治疗，三觉补甲，四觉群疗。","awaken":"强化 → 救援 → 回甲 → 群疗 → 圣光","ults":[{"tier":"满级","name":"英雄不朽","dur":"10 秒","cd":"90 秒","desc":"救起 1000 内符合条件的队友，提供恢复和 5 秒保护。"},{"tier":"三觉","name":"纳米激素","dur":"25 秒","cd":"90 秒","desc":"周期回复血甲各 25，队友伤害 ×2.5，减伤 60%。"},{"tier":"五觉","name":"天使降临","dur":"30 秒","cd":"120 秒","desc":"群体复活，周期回复血甲各 50，伤害 ×3，减伤 80%，附带保命效果。"}]},{"name":"火焰喷射器","code":"flamethrower","group":"火焰","passive":"预留武器，能否取得取决于地图和服务端。一觉伤害 ×2，三觉灼烧叠层，四觉传播火焰。","awaken":"强化 → 点燃 → 叠层 → 蔓延 → 炼狱","ults":[{"tier":"满级","name":"炼狱降临","dur":"12 秒","cd":"50 秒","desc":"伤害 ×4、射速 ×2。"},{"tier":"三觉","name":"不灭之火","dur":"20 秒","cd":"65 秒","desc":"追加 6 次持续灼烧。"},{"tier":"五觉","name":"太阳神","dur":"30 秒","cd":"90 秒","desc":"对 750 范围内的敌人持续造成火焰伤害。"}]}],"skills":[{"name":"玩家不屈","effect":"遭遇致命伤时保住至少半血，击退周围敌人并无敌 2.5 秒，冷却 45 秒","tip":"趁无敌撤离火力区"},{"name":"纳米再生","effect":"脱战 5 秒后，每秒恢复最大生命、护甲的 5%","tip":"提高上限也能提高回复量"},{"name":"异常抗性","effect":"免摔伤，火、毒、酸、电、溺水伤害减免 70%，爆炸减免 35%","tip":"爆炸仍能伤到自己"},{"name":"空中二段跳","effect":"腾空后再次按跳跃","tip":"起跳后松开再按"},{"name":"战利品磁铁","effect":"吸取 260 范围内视线可达的合格掉落，一次最多 4 件，跳过带地图关联的物品","tip":"隔墙物品要绕过去"},{"name":"连锁闪电","effect":"击杀后电击 280 范围最多 4 个目标，按目标生命上限的 20% 计算，限制在 60～400，冷却 6 秒","tip":"先处理小怪引发连锁"},{"name":"战地天使","effect":"自动救起 380 内符合复活条件的倒地队友，冷却 25 秒","tip":"与队友保持近距离"},{"name":"赏金猎人","effect":"联动商店八折，击杀金钱奖励从 30 提至 90","tip":"优先给经常用 `!buy` 的玩家"},{"name":"殉道者 EMP","effect":"死亡时击退 350 内敌人，并按生命上限的 25% 造成 80～500 伤害","tip":"不屈成功保命时没有死亡触发"},{"name":"战地军需官","effect":"每 8 秒给 300 内队友补 15 生命和当前武器备弹","tip":"守点时集中站位"},{"name":"轻量化低重力","effect":"个人重力系数调至 0.72","tip":"精确跳台不习惯时可关掉"}],"rtd_effects":[{"id":1,"name":"绝对无敌","type":"good","desc":"短时间内免疫伤害。"},{"id":2,"name":"幽灵隐身","type":"good","desc":"短时间内隐身，怪物难以锁定。"},{"id":3,"name":"高压反伤盾","type":"good","desc":"短时间内反弹受到的伤害。"},{"id":4,"name":"登月弹簧腿","type":"good","desc":"短时间内大幅提升跳跃能力。"},{"id":5,"name":"无限弹匣","type":"good","desc":"短时间内无需换弹，火力拉满。"},{"id":6,"name":"准星黑洞","type":"good","desc":"持续吸引准星附近的敌人。"},{"id":7,"name":"狂暴嗜血","type":"good","desc":"攻击与击杀获得生命回复强化。"},{"id":8,"name":"天降横财","type":"good","desc":"立即获得一笔随机金币奖励。"},{"id":9,"name":"顿悟时刻","type":"good","desc":"立即获得一笔随机经验奖励。"},{"id":10,"name":"满状态补给","type":"good","desc":"立刻回满生命、护甲并补充状态。"},{"id":11,"name":"欧皇发红包","type":"good","desc":"自己触发后全队一起沾光领奖励。"},{"id":12,"name":"猎头蟹大礼包","type":"bad","desc":"身边突然刷出一批猎头蟹。"},{"id":13,"name":"人体定时炸弹","type":"bad","desc":"倒计时结束后触发大范围爆炸。"},{"id":14,"name":"醉酒模式","type":"bad","desc":"短时间内视角晃动、走位发飘。"},{"id":15,"name":"火烧屁股","type":"bad","desc":"短时间内持续灼烧掉血。"},{"id":16,"name":"吃自己闪光弹","type":"bad","desc":"短时间内致盲白屏。"},{"id":17,"name":"铅球绑腿","type":"bad","desc":"短时间内移动速度大幅下降。"},{"id":18,"name":"随机换位恶作剧","type":"bad","desc":"随机与另一名玩家互换位置。"},{"id":19,"name":"超级大满贯","type":"rare_good","desc":"稀有欧皇大奖，多重正面增益齐开。"},{"id":20,"name":"晴天霹雳","type":"rare_bad","desc":"稀有大坑，当场触发雷击惩罚。"}],"commands":[{"cmd":"!xp stats","group":"角色与转生","desc":"查看当前等级、经验进度、转生次数与属性。"},{"cmd":"!xp prestige","group":"角色与转生","desc":"达到转生要求后进行转生并获取转生币。"},{"cmd":"!xp skills","group":"角色与转生","desc":"查看并购买 11 个转生被动技能。"},{"cmd":"!xp stat","group":"角色与转生","desc":"消耗转生币提升最大生命或护甲上限。"},{"cmd":"!xp aura","group":"角色与转生","desc":"切换角色称号与光环外观。"},{"cmd":"!xp gear auto","group":"角色与转生","desc":"武器光环自动跟随觉醒进度（可改 rgb / off）。"},{"cmd":"!wm","group":"武器与大招","desc":"查看当前手持武器的专精等级。"},{"cmd":"!wm all","group":"武器与大招","desc":"查看全部 18 组武器专精总览。"},{"cmd":"!aw info","group":"武器与大招","desc":"查看当前武器距离下一觉还差多少进度。"},{"cmd":"!aw all","group":"武器与大招","desc":"查看全部武器的觉醒阶段与收藏奖励。"},{"cmd":"!ult","group":"武器与大招","desc":"打开当前武器的换招菜单。"},{"cmd":"!ult auto","group":"武器与大招","desc":"自动装备当前武器已解锁的最高阶大招。"},{"cmd":"!wm r2","group":"武器与大招","desc":"切换大招施放方式（r1 单按 / r2 双击 / r3 长按）。"},{"cmd":"!wm cast","group":"武器与大招","desc":"直接施放当前武器已装备的大招。"},{"cmd":"!buy","group":"实用与娱乐","desc":"打开持久化商店购买武器、补给或入口。"},{"cmd":"!rtd","group":"实用与娱乐","desc":"免费摇一次幸运骰子（20 种随机效果）。"},{"cmd":"!nv","group":"实用与娱乐","desc":"开关个人夜视仪（也可双击手电筒键 F）。"},{"cmd":"!fx","group":"实用与娱乐","desc":"调整个人武器特效、档位与五觉配色。"},{"cmd":"!sfx","group":"实用与娱乐","desc":"调整命中、爆头与击杀个人音效。"},{"cmd":"!record","group":"实用与娱乐","desc":"查看上一轮战斗结算与 5 项个人纪录。"},{"cmd":"!nom","group":"地图与投票","desc":"在游戏内提名下一张想玩的地图。"},{"cmd":"rtv","group":"地图与投票","desc":"发起提前换图投票。"}]}''')
@@ -168,9 +171,9 @@ DEFAULT_ANNOUNCEMENTS = {
             "date": "2026-12-27",
             "tag": "new",
             "tag_label": "综合更新",
-            "title": "新增 AoMDC 恐怖战役、状态站升级与刷怪优化",
+            "title": "新增 5 部经典第三方战役、状态站升级与 FastDL 提速",
             "items": [
-                "新增半条命经典恐怖模组《Afraid of Monsters: Director's Cut》（AoMDC）完整联机战役（含选关大厅与多结局主线入口），全服爽服插件正常生效。",
+                "新增《Half-Life: Decay》《Half-Life: Echoes》《Field Intensity》《Poke646 / Vendetta》及《Afraid of Monsters: Director's Cut》（AoMDC）共 5 部大型经典联机战役，并在地图池建立独立战役分类。",
                 "优化了内网高速下载服务（FastDL），提升未预装依赖包玩家进图下载多文件地图的速度。",
                 "新增「百科图鉴」与「服务器公告」页面，方便随时查阅玩法图鉴与近期更新。",
                 "优化了刷怪逻辑与分裂机制，改善局部区域刷怪体验。",
@@ -178,6 +181,7 @@ DEFAULT_ANNOUNCEMENTS = {
                 "修复了幸运骰子部分效果的触发表现与音效问题。",
                 "升级内网状态监测网站：新增玩家档案跳转 Steam 主页、今日榜单（击杀/在线时长/升级/死亡/爆头/连杀/欧皇/非酋）、聊天传话与全服暖心补给。",
                 "优化状态站动态背景与交互动效体验。",
+                "新增公网只读状态访问入口，未加入内网的伙伴也可直接查看在线状态、排行榜、百科图鉴与地图池（游戏联机与网页互动功能仍仅限内网）。",
             ],
         },
         {
@@ -246,8 +250,16 @@ def classify_map(name):
         return "op"
     if low.startswith("ba_"):
         return "ba"
-    if low.startswith("aomdc") or low.startswith("aom_"):
+    if low.startswith("aomdc") or low.startswith("aom_") or low.startswith("afraidofmonsters"):
         return "aomdc"
+    if low.startswith("dy_"):
+        return "decay"
+    if low.startswith("echoes"):
+        return "echoes"
+    if low.startswith("fi_"):
+        return "fi"
+    if low.startswith("poke646") or low.startswith("po_") or low.startswith("pv_"):
+        return "poke646"
     return "other"
 
 
@@ -548,6 +560,10 @@ def get_maps_payload(force=False, now_fn=time.time):
             "op": cats.get("op", 0),
             "ba": cats.get("ba", 0),
             "aomdc": cats.get("aomdc", 0),
+            "decay": cats.get("decay", 0),
+            "echoes": cats.get("echoes", 0),
+            "fi": cats.get("fi", 0),
+            "poke646": cats.get("poke646", 0),
             "other": cats.get("other", 0),
         },
         "maps": maps,
@@ -1845,7 +1861,7 @@ def trigger_web_supply_drop(sender="", now_fn=time.time, is_online=True):
     }
 
 
-def build_overview(now_fn=time.time):
+def build_overview(now_fn=time.time, public_readonly=False):
     now = now_fn()
     system = get_system_snapshot()
 
@@ -1909,6 +1925,7 @@ def build_overview(now_fn=time.time):
 
     return {
         "server_time": int(now),
+        "public_readonly": bool(public_readonly),
         "rtd_cooldown_sec": RTD_COOLDOWN_SEC,
         "supply_cooldown_left": sup_left,
         "supply_cooldown_until": round(sup_until, 2),
@@ -2777,6 +2794,50 @@ INDEX_HTML = r"""<!DOCTYPE html>
   .rtd-btn.loading {
     opacity: 0.78;
     cursor: wait;
+  }
+  .ro-disabled,
+  .rtd-btn.ro-disabled,
+  .chip-btn.ro-disabled,
+  .chat-send-btn.ro-disabled {
+    opacity: 0.48 !important;
+    filter: grayscale(0.85);
+    cursor: not-allowed !important;
+    border-color: rgba(255, 255, 255, 0.14) !important;
+    background: rgba(255, 255, 255, 0.05) !important;
+    color: var(--text-dim) !important;
+    box-shadow: none !important;
+    transform: none !important;
+  }
+  .ro-disabled::after,
+  .rtd-btn.ro-disabled::after {
+    display: none !important;
+  }
+  .chat-composer.ro-locked .chat-input {
+    opacity: 0.52;
+    cursor: not-allowed;
+    background: rgba(255, 255, 255, 0.03);
+  }
+  .map-pill.ro-nom-disabled {
+    cursor: not-allowed;
+    opacity: 0.76;
+  }
+  .map-pill.ro-nom-disabled:hover {
+    border-color: var(--border-strong);
+    background: rgba(255, 255, 255, 0.04);
+    color: var(--text-muted);
+    transform: none;
+  }
+  .ro-notice-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 9px;
+    border-radius: 999px;
+    border: 1px solid rgba(148, 163, 184, 0.35);
+    background: rgba(148, 163, 184, 0.12);
+    color: #cbd5e1;
+    font-size: 11px;
+    font-weight: 600;
   }
   .spin {
     width: 13px;
@@ -3928,7 +3989,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
         <h1 class="brand-title" id="srvName">Sven Co-op 服务器状态监测</h1>
         <div class="brand-sub">
           <span class="badge badge-offline" id="statusBadge"><span class="dot"></span><span id="statusText">连接中</span></span>
-          <span class="badge badge-ts">仅限 Tailscale / WireGuard 内网</span>
+          <span class="badge badge-ts" id="netBadge">仅限 Tailscale / WireGuard 内网</span>
           <span id="gameVer">Sven Co-op 5.26</span>
         </div>
       </div>
@@ -4085,7 +4146,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
           <div class="section-head">
             <h2 class="section-title">在线玩家 &amp; 投票 RTD</h2>
             <div class="section-meta">
-              <span class="meta-pill">RTD 冷却: <strong>3 分钟/人</strong></span>
+              <span class="meta-pill" id="rtdCdPill">RTD 冷却: <strong>3 分钟/人</strong></span>
               <button class="chip-btn sans" id="supplyBtn" type="button" title="每 30 分钟可向全服免费投喂一次暖心补给（回满血 + $500）">
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 12v10H4V12M2 7h20v5H2zM12 22V7M12 7H7.5a2.5 2.5 0 1 1 0-5C11 2 12 7 12 7zM12 7h4.5a2.5 2.5 0 1 0 0-5C13 2 12 7 12 7z"/></svg>
                 <span id="supplyBtnText">全服暖心补给</span>
@@ -4135,7 +4196,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
                   <span>发送</span>
                 </button>
               </div>
-              <div class="chat-hint">支持中文直传 · 每 2 秒限 1 条 · 自动过滤 !buy / !xp 等指令</div>
+              <div class="chat-hint" id="chatHint">支持中文直传 · 每 2 秒限 1 条 · 自动过滤 !buy / !xp 等指令</div>
             </form>
           </div>
         </section>
@@ -4260,7 +4321,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
       <div class="stack-col">
         <div class="section-head">
           <h2 class="section-title">地图池检索 &amp; 提名</h2>
-          <div class="section-meta"><span class="meta-pill">点击地图即可 <strong>网页提名 (nom)</strong></span></div>
+          <div class="section-meta"><span class="meta-pill" id="mapNomHint">点击地图即可 <strong>网页提名 (nom)</strong></span></div>
         </div>
         <div class="panel" id="mapPoolPane">
           <div class="map-toolbar">
@@ -4269,7 +4330,11 @@ INDEX_HTML = r"""<!DOCTYPE html>
             <button class="cat-chip" data-map-cat="hl" type="button">HL1 主线</button>
             <button class="cat-chip" data-map-cat="op" type="button">针锋相对</button>
             <button class="cat-chip" data-map-cat="ba" type="button">蓝色行动</button>
-            <button class="cat-chip" data-map-cat="aomdc" type="button">aomdc</button>
+            <button class="cat-chip" data-map-cat="aomdc" type="button">AoMDC</button>
+            <button class="cat-chip" data-map-cat="decay" type="button">衰变</button>
+            <button class="cat-chip" data-map-cat="echoes" type="button">回声</button>
+            <button class="cat-chip" data-map-cat="fi" type="button">场强</button>
+            <button class="cat-chip" data-map-cat="poke646" type="button">Poke646</button>
             <button class="cat-chip" data-map-cat="other" type="button">社区/其他</button>
           </div>
           <div class="map-grid" id="mapGrid"><span style="color:var(--text-dim);font-size:13px">正在加载地图池...</span></div>
@@ -4292,7 +4357,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
 
   <!-- 视图 4：动态日志（左：进出服动态 | 右：看门狗重启记录） -->
   <div class="view-pane" id="view-logs" role="tabpanel">
-    <div class="split-equal">
+    <div class="split-equal" id="logsSplit">
       <div class="stack-col">
         <div class="section-head">
           <h2 class="section-title">进出服动态</h2>
@@ -4301,7 +4366,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
         <div class="panel"><div class="act-list" id="actJoinPane"><span style="color:var(--text-dim);font-size:13px">正在加载进出服动态...</span></div></div>
       </div>
 
-      <div class="stack-col">
+      <div class="stack-col" id="actWdCol">
         <div class="section-head">
           <h2 class="section-title">看门狗重启记录</h2>
           <div class="section-meta"><span class="meta-pill">自动每 15 秒同步</span></div>
@@ -4311,7 +4376,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
     </div>
   </div>
 
-  <footer class="foot">
+  <footer class="foot" id="pageFoot">
     本页面仅通过 Tailscale / WireGuard 加密内网提供服务 · 每名玩家强制 RTD 独立冷却 180 秒
   </footer>
 </div>
@@ -4421,6 +4486,8 @@ INDEX_HTML = r"""<!DOCTYPE html>
 <script>
 (() => {
   const REFRESH_MS = 3000;
+  const PUBLIC_READONLY = Boolean(window.__SC_PUBLIC_READONLY__);
+  const RO_TIP = "仅加入内网用户可用";
   let state = null;
   let serverOffsetMs = 0; // localNow + serverOffsetMs ≈ serverNow
   let lastFetchOkAt = 0;
@@ -4561,7 +4628,12 @@ INDEX_HTML = r"""<!DOCTYPE html>
 
       let btnClass = "rtd-btn";
       let btnInner = `${ICONS.dice}<span>投票 RTD</span>`;
-      if (isLoading) {
+      let btnTitle = "为该玩家投掷一次幸运骰子";
+      if (PUBLIC_READONLY) {
+        btnClass = "rtd-btn ro-disabled";
+        btnInner = `${ICONS.dice}<span>投票 RTD</span>`;
+        btnTitle = RO_TIP;
+      } else if (isLoading) {
         btnClass += " loading";
         btnInner = `<span class="spin"></span><span>投掷中...</span>`;
       } else if (left > 0) {
@@ -4602,7 +4674,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
           <td class="num">${Number(p.frags || 0)}</td>
           <td class="num">${escapeHtml(fmtMinutes(p.minutes))}</td>
           <td class="right">
-            <button type="button" class="${btnClass}" data-rtd-sid="${escapeHtml(sid)}" data-rtd-name="${escapeHtml(nm)}">${btnInner}</button>
+            <button type="button" class="${btnClass}" data-rtd-sid="${escapeHtml(sid)}" data-rtd-name="${escapeHtml(nm)}" title="${escapeHtml(btnTitle)}"${PUBLIC_READONLY ? ' aria-disabled="true"' : ""}>${btnInner}</button>
           </td>
         </tr>`;
     }).join("");
@@ -4663,6 +4735,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
 
   function resolveGameAddress(fallbackAddr) {
     const fallback = String(fallbackAddr || "127.0.0.1:27015");
+    if (PUBLIC_READONLY) return fallback;
     const port = fallback.includes(":") ? fallback.split(":").pop() : "27015";
     const host = (location.hostname || "").trim();
     if (host && host !== "localhost" && host !== "127.0.0.1") {
@@ -4779,6 +4852,13 @@ INDEX_HTML = r"""<!DOCTYPE html>
     const btn = $("supplyBtn");
     const txt = $("supplyBtnText");
     if (!btn || !txt) return;
+    if (PUBLIC_READONLY) {
+      btn.classList.add("ro-disabled");
+      btn.setAttribute("aria-disabled", "true");
+      btn.title = RO_TIP;
+      txt.textContent = "全服暖心补给（仅内网）";
+      return;
+    }
     const left = Math.max(0, Math.ceil(supplyUntilSec - serverNowSec()));
     if (left > 0) {
       const m = Math.floor(left / 60);
@@ -4790,6 +4870,10 @@ INDEX_HTML = r"""<!DOCTYPE html>
   }
 
   $("supplyBtn").addEventListener("click", async () => {
+    if (PUBLIC_READONLY) {
+      showToast(RO_TIP);
+      return;
+    }
     const sender = ($("chatNick")?.value || "").trim();
     try {
       const res = await fetch("/api/supply", {
@@ -5049,7 +5133,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
   }
 
   function updateCooldownTicks() {
-    if (state && state.game && Array.isArray(state.game.players)) {
+    if (!PUBLIC_READONLY && state && state.game && Array.isArray(state.game.players)) {
       for (const p of state.game.players) {
         const sid = p.steamid;
         if (!sid || inflightPlayers.has(sid)) continue;
@@ -5068,7 +5152,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
         }
       }
     }
-    if (supplyUntilSec > 0) syncSupplyBtn(supplyUntilSec);
+    if (!PUBLIC_READONLY && supplyUntilSec > 0) syncSupplyBtn(supplyUntilSec);
     if (modalCooldown) {
       const sec = Math.max(0, Math.ceil(modalCooldown.untilSec - serverNowSec()));
       const el = $("modalCdSec");
@@ -5092,12 +5176,18 @@ INDEX_HTML = r"""<!DOCTYPE html>
       renderAll(data);
     } catch (err) {
       const banner = $("errorBanner");
-      banner.textContent = "无法连接到状态监测后端，请确认 Tailscale 连接正常（正在自动重试...）";
+      banner.textContent = PUBLIC_READONLY
+        ? "无法连接到状态监测后端，正在自动重试..."
+        : "无法连接到状态监测后端，请确认 Tailscale 连接正常（正在自动重试...）";
       banner.classList.add("show");
     }
   }
 
   async function handleRtdClick(sid, playerName) {
+    if (PUBLIC_READONLY) {
+      showToast(RO_TIP);
+      return;
+    }
     if (!sid || inflightPlayers.has(sid)) return;
 
     const p = state?.game?.players?.find((x) => x.steamid === sid);
@@ -5176,6 +5266,10 @@ INDEX_HTML = r"""<!DOCTYPE html>
 
   $("chatForm").addEventListener("submit", async (e) => {
     e.preventDefault();
+    if (PUBLIC_READONLY) {
+      showToast(RO_TIP);
+      return;
+    }
     const nickEl = $("chatNick");
     const msgEl = $("chatMsg");
     const btn = $("chatSendBtn");
@@ -5536,13 +5630,20 @@ INDEX_HTML = r"""<!DOCTYPE html>
     grid.innerHTML = list.map((m) => {
       const isCur = curMap && m.name.toLowerCase() === curMap;
       const isNom = noms.has(m.name.toLowerCase());
-      return `<button type="button" class="map-pill ${isCur ? "current" : (isNom ? "nominated" : "")}" data-nom-map="${escapeHtml(m.name)}" title="${isCur ? "当前正在游玩" : "点击提名此地图到 RTV 候选"}">${isCur ? '<span class="cur-dot"></span>' : ""}${escapeHtml(m.name)}${isNom ? " · 已提名" : ""}</button>`;
+      const cls = isCur ? "current" : (isNom ? "nominated" : "");
+      const roCls = PUBLIC_READONLY ? " ro-nom-disabled" : "";
+      const tip = PUBLIC_READONLY ? RO_TIP : (isCur ? "当前正在游玩" : "点击提名此地图到 RTV 候选");
+      return `<button type="button" class="map-pill ${cls}${roCls}" data-nom-map="${escapeHtml(m.name)}" title="${escapeHtml(tip)}"${PUBLIC_READONLY ? ' aria-disabled="true"' : ""}>${isCur ? '<span class="cur-dot"></span>' : ""}${escapeHtml(m.name)}${isNom ? " · 已提名" : ""}</button>`;
     }).join("");
   }
 
   $("mapGrid").addEventListener("click", async (e) => {
     const btn = e.target.closest("button[data-nom-map]");
     if (!btn) return;
+    if (PUBLIC_READONLY) {
+      showToast(RO_TIP);
+      return;
+    }
     const mapName = btn.dataset.nomMap;
     const sender = ($("chatNick")?.value || "").trim();
     try {
@@ -5595,7 +5696,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
       const cats = mapsPayload.categories || {};
       document.querySelectorAll("[data-map-cat]").forEach((btn) => {
         const c = btn.dataset.mapCat;
-        const label = { all: "全部", hl: "HL1 主线", op: "针锋相对", ba: "蓝色行动", aomdc: "aomdc", other: "社区/其他" }[c] || c;
+        const label = { all: "全部", hl: "HL1 主线", op: "针锋相对", ba: "蓝色行动", aomdc: "AoMDC", decay: "衰变", echoes: "回声", fi: "场强", poke646: "Poke646", other: "社区/其他" }[c] || c;
         btn.textContent = cats[c] !== undefined ? `${label} (${cats[c]})` : label;
       });
       renderMapGrid();
@@ -5940,6 +6041,10 @@ INDEX_HTML = r"""<!DOCTYPE html>
   }
 
   $("adminBtn").addEventListener("click", async () => {
+    if (PUBLIC_READONLY) {
+      showToast(RO_TIP);
+      return;
+    }
     $("adminLoginErr").textContent = "";
     $("adminBackdrop").classList.add("open");
     if (adminToken) {
@@ -6062,6 +6167,44 @@ INDEX_HTML = r"""<!DOCTYPE html>
     }
   });
 
+  function applyPublicReadonlyUi() {
+    if (!PUBLIC_READONLY) return;
+    const netBadge = $("netBadge");
+    if (netBadge) netBadge.textContent = "公网只读预览 · 联机与互动仅限内网";
+    const adminBtn = $("adminBtn");
+    if (adminBtn) adminBtn.style.display = "none";
+    const rtdCdPill = $("rtdCdPill");
+    if (rtdCdPill) rtdCdPill.innerHTML = '投票 RTD: <strong>仅加入内网用户可用</strong>';
+    syncSupplyBtn(0);
+    const chatForm = $("chatForm");
+    if (chatForm) {
+      chatForm.classList.add("ro-locked");
+      chatForm.title = RO_TIP;
+      chatForm.addEventListener("click", () => showToast(RO_TIP));
+    }
+    const chatNick = $("chatNick");
+    if (chatNick) { chatNick.disabled = true; chatNick.placeholder = "仅内网"; chatNick.title = RO_TIP; }
+    const chatMsg = $("chatMsg");
+    if (chatMsg) { chatMsg.disabled = true; chatMsg.placeholder = "公网只读模式：仅加入内网用户可用"; chatMsg.title = RO_TIP; }
+    const chatSendBtn = $("chatSendBtn");
+    if (chatSendBtn) {
+      chatSendBtn.disabled = true;
+      chatSendBtn.classList.add("ro-disabled");
+      chatSendBtn.title = RO_TIP;
+    }
+    const chatHint = $("chatHint");
+    if (chatHint) chatHint.textContent = "仅加入内网用户可用 · 公网可实时浏览游戏内聊天";
+    const mapNomHint = $("mapNomHint");
+    if (mapNomHint) mapNomHint.innerHTML = '公网只读浏览 · <strong>地图提名仅加入内网用户可用</strong>';
+    const actWdCol = $("actWdCol");
+    if (actWdCol) actWdCol.style.display = "none";
+    const logsSplit = $("logsSplit");
+    if (logsSplit) logsSplit.style.gridTemplateColumns = "1fr";
+    const pageFoot = $("pageFoot");
+    if (pageFoot) pageFoot.textContent = "公网只读预览 · 游戏联机与所有网页互动功能仅加入内网用户可用";
+  }
+
+  applyPublicReadonlyUi();
   fetchOverview();
   loadMaps();
   loadActivity();
@@ -6266,7 +6409,19 @@ INDEX_HTML = r"""<!DOCTYPE html>
 """
 
 
+def render_index_html(public_readonly=False):
+    if not public_readonly:
+        return INDEX_HTML
+    return INDEX_HTML.replace(
+        "<script>\n(() => {",
+        "<script>window.__SC_PUBLIC_READONLY__=true;</script>\n<script>\n(() => {",
+        1,
+    )
+
+
 class StatusWebHandler(BaseHTTPRequestHandler):
+    public_readonly = False
+
     def send_json(self, code, obj):
         body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
         self.send_response(code)
@@ -6301,7 +6456,10 @@ class StatusWebHandler(BaseHTTPRequestHandler):
         path = parsed.path.rstrip("/") or "/"
         qs = urllib.parse.parse_qs(parsed.query)
         if path in ("/", "/index.html"):
-            self.send_html(200, INDEX_HTML)
+            self.send_html(200, render_index_html(public_readonly=self.public_readonly))
+        elif path == "/robots.txt":
+            raw = b"User-agent: *\nDisallow: /\n"
+            self.send_bytes(200, raw, "text/plain; charset=utf-8", cache_control="public, max-age=86400")
         elif path in ("/favicon.svg", "/favicon.ico"):
             raw = FAVICON_SVG.encode("utf-8")
             self.send_response(200)
@@ -6312,9 +6470,9 @@ class StatusWebHandler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(raw)
         elif path == "/health":
-            self.send_json(200, {"ok": True, "service": "svencoop-status-web"})
+            self.send_json(200, {"ok": True, "service": "svencoop-status-web", "readonly": bool(self.public_readonly)})
         elif path == "/api/overview":
-            self.send_json(200, build_overview())
+            self.send_json(200, build_overview(public_readonly=self.public_readonly))
         elif path == "/api/avatar":
             sid = qs.get("steamid", [""])[0]
             code, data, ctype = get_cached_steam_avatar(sid)
@@ -6323,6 +6481,9 @@ class StatusWebHandler(BaseHTTPRequestHandler):
             else:
                 self.send_json(code, {"ok": False, "error": "Avatar unavailable"})
         elif path == "/api/admin/logs":
+            if self.public_readonly:
+                self.send_json(403, {"ok": False, "status": "readonly", "message": "仅加入内网用户可用"})
+                return
             client_ip = self.client_address[0] if self.client_address else "local"
             code, msg = verify_admin_request(self.headers.get("Authorization", ""), client_ip)
             if code != 200:
@@ -6330,6 +6491,9 @@ class StatusWebHandler(BaseHTTPRequestHandler):
                 return
             self.send_json(200, get_admin_logs())
         elif path == "/api/admin/admins":
+            if self.public_readonly:
+                self.send_json(403, {"ok": False, "status": "readonly", "message": "仅加入内网用户可用"})
+                return
             client_ip = self.client_address[0] if self.client_address else "local"
             code, msg = verify_admin_request(self.headers.get("Authorization", ""), client_ip)
             if code != 200:
@@ -6341,7 +6505,7 @@ class StatusWebHandler(BaseHTTPRequestHandler):
         elif path == "/api/announcements":
             self.send_json(200, get_announcements_payload())
         elif path == "/api/activity":
-            self.send_json(200, get_activity_payload())
+            self.send_json(200, get_activity_payload(include_watchdog=not self.public_readonly))
         elif path == "/api/maps":
             payload = dict(get_maps_payload())
             payload["nominated"] = get_nominated_maps()
@@ -6393,6 +6557,9 @@ class StatusWebHandler(BaseHTTPRequestHandler):
             self.send_json(404, {"error": "Not found"})
 
     def do_POST(self):
+        if self.public_readonly:
+            self.send_json(403, {"ok": False, "status": "readonly", "message": "仅加入内网用户可用"})
+            return
         path = self.path.split("?", 1)[0].rstrip("/") or "/"
         is_admin_post = path.startswith("/api/admin/")
         if not is_admin_post and path not in ("/api/rtd", "/api/chat", "/api/supply", "/api/nominate"):
@@ -6494,6 +6661,10 @@ class StatusWebHandler(BaseHTTPRequestHandler):
         pass
 
 
+class PublicReadonlyStatusWebHandler(StatusWebHandler):
+    public_readonly = True
+
+
 def main():
     t = threading.Thread(target=_metrics_sampler_loop, daemon=True)
     t.start()
@@ -6501,16 +6672,18 @@ def main():
     td.start()
     servers = []
     threads = []
-    for host in BIND_HOSTS:
+    bind_specs = [(host, BIND_PORT, StatusWebHandler, "private mesh only") for host in BIND_HOSTS]
+    bind_specs.append((PUBLIC_READONLY_HOST, PUBLIC_READONLY_PORT, PublicReadonlyStatusWebHandler, "loopback public read-only"))
+    for host, port, handler_cls, label in bind_specs:
         if host == "0.0.0.0":
             raise RuntimeError("Refusing to bind 0.0.0.0")
         try:
-            srv = ThreadingHTTPServer((host, BIND_PORT), StatusWebHandler)
+            srv = ThreadingHTTPServer((host, port), handler_cls)
         except OSError as exc:
-            print(f"[StatusWeb] Skip {host}:{BIND_PORT} ({exc})", flush=True)
+            print(f"[StatusWeb] Skip {host}:{port} ({exc})", flush=True)
             continue
         servers.append(srv)
-        print(f"[StatusWeb] Listening on http://{host}:{BIND_PORT}/ (private mesh only)", flush=True)
+        print(f"[StatusWeb] Listening on http://{host}:{port}/ ({label})", flush=True)
         th = threading.Thread(target=srv.serve_forever, daemon=True)
         th.start()
         threads.append(th)

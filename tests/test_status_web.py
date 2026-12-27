@@ -392,16 +392,26 @@ class StatusWebTest(unittest.TestCase):
             "addvotemap hl_c01_a1\n"
             "addvotemap of1a1\n"
             "addvotemap ba_tram1\n"
+            "addvotemap afraidofmonsters_lobby\n"
             "addvotemap aom_intro\n"
             "addvotemap aomdc_1intro\n"
+            "addvotemap dy_accident1\n"
+            "addvotemap echoes-0\n"
+            "addvotemap fi_lobby\n"
+            "addvotemap poke646_lobby\n"
+            "addvotemap po_c0m1\n"
+            "addvotemap pv_intro\n"
             "addvotemap osprey\n"
             "addvotemap osprey\n"  # duplicate ignored
         )
         maps = web.parse_mapvote_cfg(cfg)
-        self.assertEqual(len(maps), 6)
+        self.assertEqual(len(maps), 13)
         self.assertEqual({m["name"]: m["cat"] for m in maps}, {
             "hl_c01_a1": "hl", "of1a1": "op", "ba_tram1": "ba",
-            "aom_intro": "aomdc", "aomdc_1intro": "aomdc", "osprey": "other",
+            "afraidofmonsters_lobby": "aomdc", "aom_intro": "aomdc", "aomdc_1intro": "aomdc",
+            "dy_accident1": "decay", "echoes-0": "echoes", "fi_lobby": "fi",
+            "poke646_lobby": "poke646", "po_c0m1": "poke646", "pv_intro": "poke646",
+            "osprey": "other",
         })
 
         log_dir = self.root / "logs"
@@ -417,8 +427,12 @@ class StatusWebTest(unittest.TestCase):
         with patch.object(web, "MAPVOTE_FILE", str(map_file)), \
              patch.object(web, "LOGS_DIR", str(log_dir)):
             payload = web.get_maps_payload(force=True)
-            self.assertEqual(payload["total"], 6)
-            self.assertEqual(payload["categories"]["aomdc"], 2)
+            self.assertEqual(payload["total"], 13)
+            self.assertEqual(payload["categories"]["aomdc"], 3)
+            self.assertEqual(payload["categories"]["decay"], 1)
+            self.assertEqual(payload["categories"]["echoes"], 1)
+            self.assertEqual(payload["categories"]["fi"], 1)
+            self.assertEqual(payload["categories"]["poke646"], 3)
             self.assertEqual(payload["popular"][0], {"map": "osprey", "count": 2})
             self.assertEqual(payload["recent"][0]["map"], "osprey")
             self.assertEqual(payload["recent"][0]["time"], "2026-12-27 12:00:00")
@@ -624,3 +638,69 @@ class StatusWebTest(unittest.TestCase):
                 self.assertIn("title", a["pinned"])
                 self.assertEqual(a["changelog"][0]["date"], "2026-12-28")
                 self.assertTrue(len(a["changelog"]) >= 5)
+
+    def test_public_readonly_listener_blocks_writes_and_admin(self):
+        self.assertEqual(web.PUBLIC_READONLY_HOST, "127.0.0.1")
+        self.assertEqual(web.PUBLIC_READONLY_PORT, 8083)
+
+        wd_file = self.root / "wd_ro.log"
+        wd_file.write_text("[2026-12-27 10:00:01] internal restart\n", encoding="utf-8")
+        log_dir = self.root / "logs_ro"
+        log_dir.mkdir(parents=True, exist_ok=True)
+        (log_dir / "2026-12-27.log").write_text(
+            'L 27/12/2026 - 10:00:00: "Boss<1><STEAM_0:1:12345><player>" has entered the game\n',
+            encoding="utf-8",
+        )
+        fake_status = (200, {
+            "online": True, "hostname": "In4 Server", "address": "127.0.0.1:27015",
+            "game": "Sven Co-op 5.26", "map": "osprey", "max_players": 8, "player_count": 0,
+            "players": [], "updated_at": int(time.time()), "snapshot_stale": False,
+        })
+        with patch.object(web, "WATCHDOG_LOG_FILE", str(wd_file)), \
+             patch.object(web, "LOGS_DIR", str(log_dir)), \
+             patch.object(web, "call_bot_api", return_value=fake_status):
+            with web._activity_lock:
+                web._activity_cache["data"] = None
+                web._activity_cache["ts"] = 0.0
+            srv = ThreadingHTTPServer(("127.0.0.1", 0), web.PublicReadonlyStatusWebHandler)
+            port = srv.server_address[1]
+            t = threading.Thread(target=srv.serve_forever, daemon=True)
+            t.start()
+            self.addCleanup(srv.server_close)
+            self.addCleanup(srv.shutdown)
+
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=2) as r:
+                html = r.read().decode("utf-8")
+                self.assertIn("window.__SC_PUBLIC_READONLY__=true;", html)
+                self.assertIn("仅加入内网用户可用", html)
+
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/robots.txt", timeout=2) as r:
+                txt = r.read().decode("utf-8")
+                self.assertIn("Disallow: /", txt)
+
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/overview", timeout=2) as r:
+                ov = json.loads(r.read().decode("utf-8"))
+                self.assertTrue(ov["public_readonly"])
+
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/activity", timeout=2) as r:
+                act = json.loads(r.read().decode("utf-8"))
+                self.assertEqual(len(act["events"]), 1)
+                self.assertEqual(act["watchdog"], [])
+
+            for admin_get in ("/api/admin/logs", "/api/admin/admins"):
+                with self.assertRaises(urllib.error.HTTPError) as ctx:
+                    urllib.request.urlopen(f"http://127.0.0.1:{port}{admin_get}", timeout=2)
+                self.assertEqual(ctx.exception.code, 403)
+                ctx.exception.close()
+
+            for post_path in ("/api/rtd", "/api/chat", "/api/supply", "/api/nominate", "/api/admin/restart"):
+                req = urllib.request.Request(
+                    f"http://127.0.0.1:{port}{post_path}",
+                    data=b"{}",
+                    method="POST",
+                    headers={"Content-Type": "application/json"},
+                )
+                with self.assertRaises(urllib.error.HTTPError) as ctx:
+                    urllib.request.urlopen(req, timeout=2)
+                self.assertEqual(ctx.exception.code, 403)
+                ctx.exception.close()
