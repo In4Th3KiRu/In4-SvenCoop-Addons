@@ -70,7 +70,7 @@
 | 插件脚本名 | 必须包含 / 依赖 | 备注 |
 |---|---|---|
 | `SdivBridge` | `SdivEmit.as` | 适配 `ProjectSvenDivision v0.9.21+`；无客户端插件的玩家零额外包 |
-| `In4Bridge` | 无 | 独立图形 UI 桥接 `v6`（搭配客户端 `in4-menu-ui v2.6.0+`，与 `SdivBridge` 完全隔离，纯 `$i_*` IPC） |
+| `In4Bridge` | 无 | 独立图形 UI 桥接 `v6`（搭配客户端 `in4-menu-ui v2.6.0+`，与 `SdivBridge` 完全隔离，纯 `$i_*` IPC；**仅玩家本地装 `in4-menu-ui` 无法使用，服主必须在服务端同步部署本桥接与配套插件**） |
 | `RollTheDice` | `FarmRecovery.as` | 需自备 `svencoop_addon/sound/rtdfx1/*.wav`（21 个 `22050Hz 16-bit Mono PCM`）；支持 `store/bot_rtd_req.txt` 队列触发 |
 | `KillSoundFX` | 无 | 需自备 `svencoop_addon/sound/killsfx3/*.wav`（实际常量路径是 **`killsfx3/`**：`hitmarker.wav`、`head.wav`、`finisher1.wav`、`finisher2.wav`、`streak1.wav`、`streak2.wav`、`streak3.wav`） |
 | `MonsterHealthBar` | 无 | 需自备 `svencoop_addon/sprites/div_hpbar2.spr`（精灵头朝向须为 `0` / `VP_PARALLEL_UPRIGHT`） |
