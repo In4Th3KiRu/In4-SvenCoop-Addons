@@ -4673,14 +4673,14 @@ INDEX_HTML = r"""<!DOCTYPE html>
           <div class="link-desc">面向 Sven Co-op 5.26 的独立 MetaHookSv + Dear ImGui 鼠标交互可视化菜单客户端插件，需配合服务端 In4Bridge.as 使用。</div>
           <div class="link-url">https://github.com/In4Th3KiRu/in4-menu-ui</div>
         </a>
-        <a class="link-card" href="https://in4th3kiru.github.io/In4-SvenCoop-Addons/" target="_blank" rel="noopener noreferrer">
+        <!--RO_STRIP_MANUAL_START--><a class="link-card" href="https://in4th3kiru.github.io/In4-SvenCoop-Addons/" target="_blank" rel="noopener noreferrer">
           <div class="link-head">
             <span class="link-repo"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 17 17 7"/><path d="M8 7h9v9"/></svg>在线玩家手册（GitHub Pages）</span>
             <span class="link-badges"><span class="link-badge self">玩家文档</span></span>
           </div>
           <div class="link-desc">包含联机安装指引、常用指令、18 组武器专精 / 28 把觉醒 / 84 个大招详表与可搜索地图池指南。</div>
           <div class="link-url">https://in4th3kiru.github.io/In4-SvenCoop-Addons/</div>
-        </a>
+        </a><!--RO_STRIP_MANUAL_END-->
       </div>
     </div>
 
@@ -6862,6 +6862,8 @@ def render_index_html(public_readonly=False):
     html = re.sub(r"<!--RO_STRIP_SUPPLY_START-->.*?<!--RO_STRIP_SUPPLY_END-->", "", html, flags=re.S)
     html = re.sub(r"<!--RO_STRIP_RECENT_START-->.*?<!--RO_STRIP_RECENT_END-->", "", html, flags=re.S)
     html = re.sub(r"<!--RO_STRIP_CHAT_START-->.*?<!--RO_STRIP_CHAT_END-->", "", html, flags=re.S)
+    html = re.sub(r"<!--RO_STRIP_MANUAL_START-->.*?<!--RO_STRIP_MANUAL_END-->", "", html, flags=re.S)
+    html = html.replace("<span>游戏进程</span>", "<span>后端服务</span>", 1)
     html = html.replace("<title>Sven Co-op 服务器状态监测</title>", "<title>In4 个人主机与项目状态看板</title>", 1)
     html = html.replace("仅限 Tailscale / WireGuard 内网", "个人只读状态展示")
     html = html.replace("Sven Co-op 服务器状态监测", "In4 个人主机与项目状态看板")
