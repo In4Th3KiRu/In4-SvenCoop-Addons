@@ -4933,7 +4933,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
 (() => {
   const PUBLIC_READONLY = Boolean(window.__SC_PUBLIC_READONLY__);
   const REFRESH_MS = PUBLIC_READONLY ? 10000 : 3000;
-  const RO_TIP = "仅加入内网用户可用";
+  const RO_TIP = PUBLIC_READONLY ? "当前为只读展示模式" : "仅加入内网用户可用";
   let state = null;
   let serverOffsetMs = 0; // localNow + serverOffsetMs ≈ serverNow
   let lastFetchOkAt = 0;
@@ -5057,8 +5057,12 @@ INDEX_HTML = r"""<!DOCTYPE html>
           <div class="empty-icon">
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
           </div>
-          <strong>${gameOnline ? "当前暂无玩家在线" : "游戏服务器当前离线"}</strong>
-          <span>${gameOnline ? `玩家进入服务器后将在 ${PUBLIC_READONLY ? 10 : 3} 秒内自动出现在此列表` : "请先启动 Sven Co-op 服务端后刷新页面"}</span>
+          <strong>${PUBLIC_READONLY
+            ? (gameOnline ? "当前暂无在线记录" : "后端服务暂未响应")
+            : (gameOnline ? "当前暂无玩家在线" : "游戏服务器当前离线")}</strong>
+          <span>${PUBLIC_READONLY
+            ? (gameOnline ? "状态数据每 10 秒自动只读同步" : "等待后端服务恢复后自动刷新")
+            : (gameOnline ? "玩家进入服务器后将在 3 秒内自动出现在此列表" : "请先启动 Sven Co-op 服务端后刷新页面")}</span>
         </div>`;
       return;
     }
@@ -6125,19 +6129,18 @@ INDEX_HTML = r"""<!DOCTYPE html>
       const isCur = curMap && m.name.toLowerCase() === curMap;
       const isNom = noms.has(m.name.toLowerCase());
       const cls = isCur ? "current" : (isNom ? "nominated" : "");
-      const roCls = PUBLIC_READONLY ? " ro-nom-disabled" : "";
-      const tip = PUBLIC_READONLY ? RO_TIP : (isCur ? "当前正在游玩" : "点击提名此地图到 RTV 候选");
-      return `<button type="button" class="map-pill ${cls}${roCls}" data-nom-map="${escapeHtml(m.name)}" title="${escapeHtml(tip)}"${PUBLIC_READONLY ? ' aria-disabled="true"' : ""}>${isCur ? '<span class="cur-dot"></span>' : ""}${escapeHtml(m.name)}${isNom ? " · 已提名" : ""}</button>`;
+      if (PUBLIC_READONLY) {
+        return `<span class="map-pill ${cls}" style="cursor:default"${isCur ? ' title="当前加载"' : ""}>${isCur ? '<span class="cur-dot"></span>' : ""}${escapeHtml(m.name)}</span>`;
+      }
+      const tip = isCur ? "当前正在游玩" : "点击提名此地图到 RTV 候选";
+      return `<button type="button" class="map-pill ${cls}" data-nom-map="${escapeHtml(m.name)}" title="${escapeHtml(tip)}">${isCur ? '<span class="cur-dot"></span>' : ""}${escapeHtml(m.name)}${isNom ? " · 已提名" : ""}</button>`;
     }).join("");
   }
 
   $("mapGrid").addEventListener("click", async (e) => {
+    if (PUBLIC_READONLY) return;
     const btn = e.target.closest("button[data-nom-map]");
     if (!btn) return;
-    if (PUBLIC_READONLY) {
-      showToast(RO_TIP);
-      return;
-    }
     const mapName = btn.dataset.nomMap;
     const sender = ($("chatNick")?.value || "").trim();
     try {
@@ -6929,6 +6932,7 @@ def render_index_html(public_readonly=False):
     html = re.sub(r"<!--RO_STRIP_LOGS_BTN_START-->.*?<!--RO_STRIP_LOGS_BTN_END-->", "", html, flags=re.S)
     html = re.sub(r"<!--RO_STRIP_LOGS_VIEW_START-->.*?<!--RO_STRIP_LOGS_VIEW_END-->", "", html, flags=re.S)
     html = re.sub(r"<!--RO_STRIP_ADDR_START-->.*?<!--RO_STRIP_ADDR_END-->", "", html, flags=re.S)
+    html = html.replace("仅加入内网用户可用", "当前为只读展示模式")
     html = re.sub(r"<!--.*?-->", "", html, flags=re.S)
     html = html.replace('.nav-btn[data-view-btn="links"] { grid-column: 1 / -1; }', '.nav-btn[data-view-btn="links"] { grid-column: span 2; }', 1)
     html = html.replace("<span>游戏进程</span>", "<span>后端服务</span>", 1)

@@ -698,6 +698,8 @@ class StatusWebTest(unittest.TestCase):
                 self.assertNotIn("recentBox", html.split("<script>", 1)[0])
                 self.assertNotIn("copyAddrBtn", html.split("<script>", 1)[0])
                 self.assertNotIn("127.0.0.1", html.split("<script>", 1)[0])
+                self.assertNotIn("仅加入内网用户可用", html)
+                self.assertIn("状态数据每 10 秒自动只读同步", html)
                 self.assertNotIn("在线玩家手册", html.split("<script>", 1)[0])
                 self.assertNotIn("view-wiki", html.split("<script>", 1)[0])
                 self.assertNotIn("view-logs", html.split("<script>", 1)[0])
