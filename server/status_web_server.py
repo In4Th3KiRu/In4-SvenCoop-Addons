@@ -101,6 +101,37 @@ JOIN_LEAVE_RE = re.compile(
 WATCHDOG_LINE_RE = re.compile(r"^\[([^\]]+)\]\s*(.+)$")
 
 
+def mask_player_name(name):
+    s = str(name or "").strip()
+    if not s or STEAMID_STRICT_RE.match(s):
+        return "匿名玩家"
+    n = len(s)
+    if n <= 1:
+        return "*"
+    if n == 2:
+        return s[0] + "*"
+    if n <= 4:
+        return s[0] + "**" + s[-1]
+    if n <= 6:
+        return s[0] + "***" + s[-1]
+    return s[:3] + "***" + s[-3:]
+
+
+def _mask_player_rows(rows, name_key="name"):
+    out = []
+    for r in (rows or []):
+        if not isinstance(r, dict):
+            continue
+        item = dict(r)
+        item[name_key] = mask_player_name(item.get(name_key, ""))
+        if "steamid" in item:
+            item["steamid"] = ""
+        if "role" in item:
+            item["role"] = ""
+        out.append(item)
+    return out
+
+
 def get_activity_payload(force=False, now_fn=time.time, include_watchdog=True):
     now = now_fn()
     with _activity_lock:
@@ -182,6 +213,7 @@ DEFAULT_ANNOUNCEMENTS = {
                 "升级内网状态监测网站：新增玩家档案跳转 Steam 主页、今日榜单（击杀/在线时长/升级/死亡/爆头/连杀/欧皇/非酋）、聊天传话与全服暖心补给。",
                 "优化状态站动态背景与交互动效体验。",
                 "新增公网只读状态访问入口，未加入内网的伙伴也可直接查看在线状态、排行榜、百科图鉴与地图池（游戏联机与网页互动功能仍仅限内网）。",
+                "优化公网只读站隐私保护策略（聊天与榜单脱敏匿名展示）。",
                 "新增「相关链接」板块，汇总本服与各类开源依赖的 GitHub 仓库并致谢。",
             ],
         },
@@ -1899,15 +1931,15 @@ def build_overview(now_fn=time.time, public_readonly=False):
                 sid = str(p.get("steamid") or "")
                 left, until = get_rtd_cooldown_left(sid, now) if sid else (0, 0.0)
                 enriched.append({
-                    "name": str(p.get("name") or sid or "未知玩家"),
-                    "steamid": sid,
-                    "role": admin_roles.get(sid, ""),
+                    "name": mask_player_name(p.get("name") or sid) if public_readonly else str(p.get("name") or sid or "未知玩家"),
+                    "steamid": "" if public_readonly else sid,
+                    "role": "" if public_readonly else admin_roles.get(sid, ""),
                     "frags": int(p.get("frags") or 0),
                     "minutes": int(p.get("minutes") or 0),
                     "prestige": int(p.get("prestige") or 0),
                     "level": int(p.get("level") or 1),
-                    "rtd_cooldown_left": left,
-                    "rtd_cooldown_until": round(until, 2),
+                    "rtd_cooldown_left": 0 if public_readonly else left,
+                    "rtd_cooldown_until": 0.0 if public_readonly else round(until, 2),
                 })
             game["players"] = enriched
             game["player_count"] = len(enriched)
@@ -1922,6 +1954,32 @@ def build_overview(now_fn=time.time, public_readonly=False):
     chat_messages = [] if public_readonly else get_chat_messages(now_fn=now_fn)
     rtd_stats = get_rtd_stats_snapshot(now)
     world_events = get_world_events(now_fn=now_fn)
+    if public_readonly:
+        recent = [
+            {
+                **r,
+                "player": mask_player_name(r.get("player", "")),
+                "voter": mask_player_name(r.get("voter", "")) if r.get("voter") else "",
+                "steamid": "",
+            }
+            for r in recent
+            if isinstance(r, dict)
+        ]
+        if isinstance(rtd_stats, dict):
+            rtd_stats = {
+                **rtd_stats,
+                "lucky_top": _mask_player_rows(rtd_stats.get("lucky_top")),
+                "unlucky_top": _mask_player_rows(rtd_stats.get("unlucky_top")),
+            }
+        if isinstance(world_events, dict) and isinstance(world_events.get("bosses"), list):
+            world_events = {
+                **world_events,
+                "bosses": [
+                    {**b, "mvp": mask_player_name(b.get("mvp", "")) if b.get("mvp") else ""}
+                    for b in world_events["bosses"]
+                    if isinstance(b, dict)
+                ],
+            }
     sup_left, sup_until = get_supply_cooldown_left(now_fn=now_fn)
 
     return {
@@ -4383,7 +4441,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
       <div class="stack-col">
         <div class="section-head">
           <h2 class="section-title">转生排行榜 Top 20</h2>
-          <div class="section-meta"><span class="meta-pill">点击玩家名查看完整战绩卡片</span></div>
+          <div class="section-meta"><span class="meta-pill" id="topHintPill">点击玩家名查看完整战绩卡片</span></div>
         </div>
         <div class="panel" id="topPanel">
           <div class="player-table-wrap" id="topWrap">
@@ -4937,7 +4995,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
         : `<span class="lv-pill">Lv.${level}</span>`;
 
       const av = avatarState.get(sid);
-      const skipImg = !sid || (av && av.status === "fail" && (Date.now() - av.ts) < 300000);
+      const skipImg = PUBLIC_READONLY || !sid || (av && av.status === "fail" && (Date.now() - av.ts) < 300000);
       const imgCls = (av && av.status === "ok") ? "loaded" : "";
       const avImg = skipImg
         ? ""
@@ -4950,16 +5008,26 @@ INDEX_HTML = r"""<!DOCTYPE html>
         roleHtml = `<span class="role-badge admin" title="服务器管理员"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>管理员</span>`;
       }
 
+      const pIdHtml = PUBLIC_READONLY
+        ? `<div class="p-identity">
+            <div class="p-avatar" aria-hidden="true">${avatar}</div>
+            <div style="min-width:0">
+              <div class="p-name"><span>${escapeHtml(nm)}</span></div>
+              <div class="p-sid">匿名玩家</div>
+            </div>
+          </div>`
+        : `<div class="p-identity clickable" data-profile-q="${escapeHtml(sid || nm)}" title="点击查看战绩卡片">
+            <div class="p-avatar" aria-hidden="true">${avatar}${avImg}</div>
+            <div style="min-width:0">
+              <div class="p-name"><span>${escapeHtml(nm)}</span>${roleHtml}</div>
+              <div class="p-sid">${escapeHtml(sid)}</div>
+            </div>
+          </div>`;
+
       return `
         <tr data-sid="${escapeHtml(sid)}">
           <td>
-            <div class="p-identity clickable" data-profile-q="${escapeHtml(sid || nm)}" title="点击查看战绩卡片">
-              <div class="p-avatar" aria-hidden="true">${avatar}${avImg}</div>
-              <div style="min-width:0">
-                <div class="p-name"><span>${escapeHtml(nm)}</span>${roleHtml}</div>
-                <div class="p-sid">${escapeHtml(sid)}</div>
-              </div>
-            </div>
+            ${pIdHtml}
           </td>
           <td>${lvHtml}</td>
           <td class="num">${Number(p.frags || 0)}</td>
@@ -5670,21 +5738,30 @@ INDEX_HTML = r"""<!DOCTYPE html>
         const sid = r.steamid || "";
         const nm = r.name || sid || "玩家";
         const ch = escapeHtml((nm.trim().charAt(0) || "?").toUpperCase());
-        const avImg = sid ? `<img src="/api/avatar?steamid=${encodeURIComponent(sid)}&v=2" alt="" decoding="async" class="loaded" onerror="this.remove()">` : "";
+        const avImg = (!PUBLIC_READONLY && sid) ? `<img src="/api/avatar?steamid=${encodeURIComponent(sid)}&v=2" alt="" decoding="async" class="loaded" onerror="this.remove()">` : "";
         const p = Number(r.prestige || 0);
         const lv = Number(r.level || 1);
         const lvHtml = p > 0 ? `<span class="lv-pill"><span class="p-tag">P${p}</span>Lv.${lv}</span>` : `<span class="lv-pill">Lv.${lv}</span>`;
+        const idCell = PUBLIC_READONLY
+          ? `<div class="p-identity">
+              <div class="p-avatar" aria-hidden="true">${ch}</div>
+              <div style="min-width:0">
+                <div class="p-name"><span>${escapeHtml(nm)}</span></div>
+                <div class="p-sid">匿名玩家</div>
+              </div>
+            </div>`
+          : `<div class="p-identity clickable" data-profile-q="${escapeHtml(sid || nm)}" title="点击查看战绩卡片">
+              <div class="p-avatar" aria-hidden="true">${ch}${avImg}</div>
+              <div style="min-width:0">
+                <div class="p-name"><span>${escapeHtml(nm)}</span>${roleBadgeHtml(r.role)}</div>
+                <div class="p-sid">${escapeHtml(sid)}</div>
+              </div>
+            </div>`;
         return `
           <tr>
             <td><span class="rank-pill ${rkCls}">#${rk}</span></td>
             <td>
-              <div class="p-identity clickable" data-profile-q="${escapeHtml(sid || nm)}" title="点击查看战绩卡片">
-                <div class="p-avatar" aria-hidden="true">${ch}${avImg}</div>
-                <div style="min-width:0">
-                  <div class="p-name"><span>${escapeHtml(nm)}</span>${roleBadgeHtml(r.role)}</div>
-                  <div class="p-sid">${escapeHtml(sid)}</div>
-                </div>
-              </div>
+              ${idCell}
             </td>
             <td>${lvHtml}</td>
             <td class="num">${escapeHtml(fmtBigNum(r.total_xp))}</td>
@@ -6041,8 +6118,9 @@ INDEX_HTML = r"""<!DOCTYPE html>
               <div class="map-list-row">
                 <span style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0">
                   <span class="act-tag ${isJoin ? "join" : "leave"}">${isJoin ? "进服" : "离服"}</span>
-                  <span class="chat-name clickable" data-profile-q="${escapeHtml(e.steamid || e.name)}">${escapeHtml(e.name)}</span>
-                  ${roleBadgeHtml(e.role)}
+                  ${PUBLIC_READONLY
+                    ? `<span class="chat-name">${escapeHtml(e.name)}</span>`
+                    : `<span class="chat-name clickable" data-profile-q="${escapeHtml(e.steamid || e.name)}">${escapeHtml(e.name)}</span>${roleBadgeHtml(e.role)}`}
                 </span>
                 <span class="meta">${escapeHtml(e.time)}</span>
               </div>`;
@@ -6084,7 +6162,9 @@ INDEX_HTML = r"""<!DOCTYPE html>
         <div class="daily-row">
           <span class="daily-name">
             <span class="daily-rk ${rkCls}">#${i + 1}</span>
-            <span class="chat-name clickable" data-profile-q="${escapeHtml(r.steamid || r.name)}" title="点击查看战绩卡片" style="font-size:12px;overflow:hidden;text-overflow:ellipsis">${escapeHtml(r.name)}</span>
+            ${PUBLIC_READONLY
+              ? `<span class="chat-name" style="font-size:12px;overflow:hidden;text-overflow:ellipsis">${escapeHtml(r.name)}</span>`
+              : `<span class="chat-name clickable" data-profile-q="${escapeHtml(r.steamid || r.name)}" title="点击查看战绩卡片" style="font-size:12px;overflow:hidden;text-overflow:ellipsis">${escapeHtml(r.name)}</span>`}
           </span>
           <span class="daily-val" style="color:${color}">${escapeHtml(fmtVal(r.value))}</span>
         </div>`;
@@ -6512,6 +6592,8 @@ INDEX_HTML = r"""<!DOCTYPE html>
     if (chatHint) chatHint.textContent = "仅加入内网用户可用 · 公网已高斯模糊隐藏聊天内容";
     const mapNomHint = $("mapNomHint");
     if (mapNomHint) mapNomHint.innerHTML = '公网只读浏览 · <strong>地图提名仅加入内网用户可用</strong>';
+    const topHintPill = $("topHintPill");
+    if (topHintPill) topHintPill.textContent = "公网匿名展示 · 战绩卡片与 SteamID 仅内网可见";
     const actWdCol = $("actWdCol");
     if (actWdCol) actWdCol.style.display = "none";
     const logsSplit = $("logsSplit");
@@ -6790,6 +6872,9 @@ class StatusWebHandler(BaseHTTPRequestHandler):
         elif path == "/api/overview":
             self.send_json(200, build_overview(public_readonly=self.public_readonly))
         elif path == "/api/avatar":
+            if self.public_readonly:
+                self.send_json(403, {"ok": False, "error": "仅加入内网用户可用"})
+                return
             sid = qs.get("steamid", [""])[0]
             code, data, ctype = get_cached_steam_avatar(sid)
             if code == 200 and data and ctype:
@@ -6821,13 +6906,28 @@ class StatusWebHandler(BaseHTTPRequestHandler):
         elif path == "/api/announcements":
             self.send_json(200, get_announcements_payload())
         elif path == "/api/activity":
-            self.send_json(200, get_activity_payload(include_watchdog=not self.public_readonly))
+            act = get_activity_payload(include_watchdog=not self.public_readonly)
+            if self.public_readonly:
+                act = {"events": _mask_player_rows(act.get("events")), "watchdog": []}
+            self.send_json(200, act)
         elif path == "/api/maps":
             payload = dict(get_maps_payload())
             payload["nominated"] = get_nominated_maps()
             self.send_json(200, payload)
         elif path == "/api/daily_boards":
-            self.send_json(200, get_daily_boards_payload())
+            db = get_daily_boards_payload()
+            if self.public_readonly:
+                db = {
+                    "date": db.get("date", ""),
+                    "since": db.get("since", ""),
+                    "kills_top": _mask_player_rows(db.get("kills_top")),
+                    "play_top": _mask_player_rows(db.get("play_top")),
+                    "levels_top": _mask_player_rows(db.get("levels_top")),
+                    "deaths_top": _mask_player_rows(db.get("deaths_top")),
+                    "headshots_top": _mask_player_rows(db.get("headshots_top")),
+                    "chain_top": _mask_player_rows(db.get("chain_top")),
+                }
+            self.send_json(200, db)
         elif path == "/api/xp_top":
             try:
                 limit = int(qs.get("limit", ["20"])[0])
@@ -6837,17 +6937,24 @@ class StatusWebHandler(BaseHTTPRequestHandler):
             try:
                 code, data = call_bot_api("GET", f"/api/xp_top?limit={limit}", timeout=4.0)
                 if code == 200 and isinstance(data, dict):
-                    roles = get_admin_roles()
-                    for row in (data.get("top") or []):
-                        if isinstance(row, dict):
-                            sid = str(row.get("steamid") or "")
-                            row["role"] = roles.get(sid, "")
+                    if self.public_readonly:
+                        top_rows = _mask_player_rows(data.get("top") or [])
+                        data = {**data, "top": top_rows}
+                    else:
+                        roles = get_admin_roles()
+                        for row in (data.get("top") or []):
+                            if isinstance(row, dict):
+                                sid = str(row.get("steamid") or "")
+                                row["role"] = roles.get(sid, "")
                     self.send_json(200, data)
                 else:
                     self.send_json(502, {"top": [], "message": "内网 API 返回异常"})
             except Exception:
                 self.send_json(502, {"top": [], "message": "无法连接游戏内网 API"})
         elif path == "/api/player":
+            if self.public_readonly:
+                self.send_json(403, {"found": False, "ok": False, "status": "readonly", "message": "仅加入内网用户可用"})
+                return
             q = (qs.get("q", [""])[0] or "").strip()
             if not q or len(q) > 64:
                 self.send_json(400, {"found": False, "message": "无效的玩家查询参数"})

@@ -708,13 +708,27 @@ class StatusWebTest(unittest.TestCase):
                     web._chat_history.clear()
 
             with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/activity", timeout=2) as r:
-                act = json.loads(r.read().decode("utf-8"))
+                raw_act = r.read().decode("utf-8")
+                self.assertNotIn("STEAM_0:1:12345", raw_act)
+                act = json.loads(raw_act)
                 self.assertEqual(len(act["events"]), 1)
+                self.assertEqual(act["events"][0]["name"], "B**s")
+                self.assertEqual(act["events"][0]["steamid"], "")
                 self.assertEqual(act["watchdog"], [])
 
-            for admin_get in ("/api/admin/logs", "/api/admin/admins"):
+            with patch.object(web, "call_bot_api", return_value=(200, {"top": [{"rank": 1, "name": "In4Th3KiRu", "steamid": "STEAM_0:1:12345", "prestige": 50, "level": 299, "total_xp": 999, "total_kills": 100}]})):
+                with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/xp_top?limit=10", timeout=2) as r:
+                    raw_top = r.read().decode("utf-8")
+                    self.assertNotIn("In4Th3KiRu", raw_top)
+                    self.assertNotIn("STEAM_0:1:12345", raw_top)
+                    top = json.loads(raw_top)
+                    self.assertEqual(top["top"][0]["name"], "In4***iRu")
+                    self.assertEqual(top["top"][0]["steamid"], "")
+                    self.assertEqual(top["top"][0].get("role", ""), "")
+
+            for blocked_get in ("/api/admin/logs", "/api/admin/admins", "/api/player?q=In4", "/api/avatar?steamid=STEAM_0:1:12345"):
                 with self.assertRaises(urllib.error.HTTPError) as ctx:
-                    urllib.request.urlopen(f"http://127.0.0.1:{port}{admin_get}", timeout=2)
+                    urllib.request.urlopen(f"http://127.0.0.1:{port}{blocked_get}", timeout=2)
                 self.assertEqual(ctx.exception.code, 403)
                 ctx.exception.close()
 
