@@ -697,8 +697,11 @@ class StatusWebTest(unittest.TestCase):
                 self.assertNotIn("alertBtn", html.split("<script>", 1)[0])
                 self.assertNotIn("recentBox", html.split("<script>", 1)[0])
                 self.assertNotIn("在线玩家手册", html.split("<script>", 1)[0])
+                self.assertNotIn("view-wiki", html.split("<script>", 1)[0])
+                self.assertNotIn("服务器公告", html.split("<script>", 1)[0])
                 self.assertNotIn("游戏进程", html.split("<script>", 1)[0])
                 self.assertIn("后端服务", html.split("<script>", 1)[0])
+                self.assertIn("更新日志", html.split("<script>", 1)[0])
                 self.assertNotIn("Tailscale", html.split("<script>", 1)[0])
                 self.assertNotIn("WireGuard", html.split("<script>", 1)[0])
                 self.assertNotIn("adminModal", html)
@@ -782,7 +785,14 @@ class StatusWebTest(unittest.TestCase):
             self.assertEqual(web.mask_player_name("abcdefg"), "abc****")
             self.assertEqual(web.mask_player_name("In4Th3KiRu"), "In4*******")
 
-            for blocked_get in ("/api/admin/logs", "/api/admin/admins", "/api/player?q=In4", "/api/avatar?steamid=STEAM_0:1:12345"):
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/announcements", timeout=2) as r:
+                raw_ann = r.read().decode("utf-8")
+                for forbidden in ("Tailscale", "WireGuard", "联机", "投票 RTD", "全服暖心补给", "聊天传话", "中文聊天"):
+                    self.assertNotIn(forbidden, raw_ann)
+                ann = json.loads(raw_ann)
+                self.assertEqual(ann["pinned"]["title"], "关于本站")
+
+            for blocked_get in ("/api/admin/logs", "/api/admin/admins", "/api/wiki", "/api/player?q=In4", "/api/avatar?steamid=STEAM_0:1:12345"):
                 with self.assertRaises(urllib.error.HTTPError) as ctx:
                     urllib.request.urlopen(f"http://127.0.0.1:{port}{blocked_get}", timeout=2)
                 self.assertEqual(ctx.exception.code, 403)

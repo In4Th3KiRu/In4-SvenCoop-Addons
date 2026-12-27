@@ -268,7 +268,59 @@ DEFAULT_ANNOUNCEMENTS = {
 }
 
 
-def get_announcements_payload():
+PUBLIC_COMPLIANCE_ANNOUNCEMENTS = {
+    "pinned": {
+        "title": "关于本站",
+        "updated_at": "2026-12-27",
+        "items": [
+            "本站为个人主机与开源项目运行状态的只读展示看板，不提供注册、评论、聊天、投票等任何交互服务。",
+            "页面展示的系统资源数据为实时只读采集，统计列表均已进行匿名脱敏处理。",
+            "开源依赖与项目源码致谢可在顶部「相关链接」板块查阅。",
+        ],
+    },
+    "changelog": [
+        {
+            "date": "2026-12-27",
+            "tag": "new",
+            "tag_label": "站点更新",
+            "title": "状态看板界面与隐私合规升级",
+            "items": [
+                "新增公网纯只读展示模式，移除全部交互控件并启用匿名脱敏策略。",
+                "新增短周期响应缓存与基础 HTTP 安全响应头，提升访问稳定性与安全性。",
+                "优化界面视觉层级、动态背景效果与移动端响应式排版。",
+                "新增「相关链接」板块，汇总项目所依赖的开源仓库并致谢。",
+            ],
+        },
+        {
+            "date": "2026-12-26",
+            "tag": "opt",
+            "tag_label": "优化",
+            "title": "组件接口与界面细节优化",
+            "items": [
+                "优化后端数据快照读取逻辑，降低轮询开销。",
+                "修正部分页面标签显示与布局对齐问题。",
+            ],
+        },
+        {
+            "date": "2026-12-25",
+            "tag": "fix",
+            "tag_label": "修复",
+            "title": "字符编码与文档维护",
+            "items": [
+                "优化 UTF-8 中文文本显示稳定性。",
+                "整理项目结构与运维文档。",
+            ],
+        },
+    ],
+}
+
+
+def get_announcements_payload(public_readonly=False):
+    if public_readonly:
+        return {
+            "pinned": dict(PUBLIC_COMPLIANCE_ANNOUNCEMENTS["pinned"]),
+            "changelog": list(PUBLIC_COMPLIANCE_ANNOUNCEMENTS["changelog"]),
+        }
     base = {
         "pinned": dict(DEFAULT_ANNOUNCEMENTS["pinned"]),
         "changelog": list(DEFAULT_ANNOUNCEMENTS["changelog"]),
@@ -4377,10 +4429,10 @@ INDEX_HTML = r"""<!DOCTYPE html>
       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 21h8M12 17v4M7 4h10l1 5a6 6 0 0 1-12 0l1-5z"/></svg>
       <span>排行榜</span>
     </button>
-    <button class="nav-btn" data-view-btn="wiki" type="button" role="tab" aria-selected="false">
+    <!--RO_STRIP_WIKI_BTN_START--><button class="nav-btn" data-view-btn="wiki" type="button" role="tab" aria-selected="false">
       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
       <span>百科图鉴</span>
-    </button>
+    </button><!--RO_STRIP_WIKI_BTN_END-->
     <button class="nav-btn" data-view-btn="maps" type="button" role="tab" aria-selected="false">
       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"/><line x1="8" y1="2" x2="8" y2="18"/><line x1="16" y1="6" x2="16" y2="22"/></svg>
       <span>地图池</span>
@@ -4531,7 +4583,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
     </div>
   </div>
 
-  <!-- 视图：百科图鉴 -->
+  <!--RO_STRIP_WIKI_VIEW_START--><!-- 视图：百科图鉴 -->
   <div class="view-pane" id="view-wiki" role="tabpanel">
     <div class="section-head">
       <h2 class="section-title">百科图鉴</h2>
@@ -4548,7 +4600,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
       <div class="wiki-group-row" id="wikiGroupRow"></div>
       <div class="wiki-body" id="wikiBody"><div class="daily-empty">正在加载百科图鉴...</div></div>
     </div>
-  </div>
+  </div><!--RO_STRIP_WIKI_VIEW_END-->
 
   <!-- 视图：服务器公告 & 更新日志 -->
   <div class="view-pane" id="view-news" role="tabpanel">
@@ -4574,7 +4626,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
           <div class="pf-sec-title" style="margin-bottom:8px">快速跳转与提示</div>
           <div class="wiki-desc">更新日志仅做简要功能说明，方便大家快速了解每次变动；具体玩法、觉醒路线和指令可在百科图鉴中查阅。</div>
           <div class="ann-quick-actions">
-            <button class="chip-btn sans" type="button" data-jump-view="wiki">打开百科图鉴</button>
+            <!--RO_STRIP_WIKI_JUMP_START--><button class="chip-btn sans" type="button" data-jump-view="wiki">打开百科图鉴</button><!--RO_STRIP_WIKI_JUMP_END-->
             <button class="chip-btn sans" type="button" data-jump-view="maps">浏览地图池</button>
           </div>
         </div>
@@ -5982,14 +6034,14 @@ INDEX_HTML = r"""<!DOCTYPE html>
       renderWiki();
     });
   });
-  $("wikiGroupRow").addEventListener("click", (e) => {
+  $("wikiGroupRow")?.addEventListener("click", (e) => {
     const btn = e.target.closest("[data-wiki-grp]");
     if (!btn) return;
     activeWikiGroup = btn.dataset.wikiGrp;
     renderWiki();
   });
-  $("wikiSearch").addEventListener("input", () => renderWiki());
-  $("wikiBody").addEventListener("click", async (e) => {
+  $("wikiSearch")?.addEventListener("input", () => renderWiki());
+  $("wikiBody")?.addEventListener("click", async (e) => {
     const btn = e.target.closest("[data-copy-cmd]");
     if (!btn) return;
     const cmd = btn.dataset.copyCmd || "";
@@ -6863,7 +6915,39 @@ def render_index_html(public_readonly=False):
     html = re.sub(r"<!--RO_STRIP_RECENT_START-->.*?<!--RO_STRIP_RECENT_END-->", "", html, flags=re.S)
     html = re.sub(r"<!--RO_STRIP_CHAT_START-->.*?<!--RO_STRIP_CHAT_END-->", "", html, flags=re.S)
     html = re.sub(r"<!--RO_STRIP_MANUAL_START-->.*?<!--RO_STRIP_MANUAL_END-->", "", html, flags=re.S)
+    html = re.sub(r"<!--RO_STRIP_WIKI_BTN_START-->.*?<!--RO_STRIP_WIKI_BTN_END-->", "", html, flags=re.S)
+    html = re.sub(r"<!--RO_STRIP_WIKI_VIEW_START-->.*?<!--RO_STRIP_WIKI_VIEW_END-->", "", html, flags=re.S)
+    html = re.sub(r"<!--RO_STRIP_WIKI_JUMP_START-->.*?<!--RO_STRIP_WIKI_JUMP_END-->", "", html, flags=re.S)
+    html = re.sub(r"<!--.*?-->", "", html, flags=re.S)
+    html = html.replace('.nav-btn[data-view-btn="links"] { grid-column: 1 / -1; }', '.nav-btn[data-view-btn="links"] { grid-column: auto; }', 1)
     html = html.replace("<span>游戏进程</span>", "<span>后端服务</span>", 1)
+    html = html.replace("<span>服务器公告</span>", "<span>更新日志</span>", 1)
+    html = html.replace("更新日志仅做简要功能说明，方便大家快速了解每次变动；具体玩法、觉醒路线和指令可在百科图鉴中查阅。", "本站仅展示个人主机运行状态、只读数据与变更记录，不提供任何交互服务。", 1)
+    html = html.replace('<h2 class="section-title">地图池检索 &amp; 提名</h2>', '<h2 class="section-title">地图清单检索</h2>', 1)
+    html = html.replace('<span class="meta-pill" id="mapNomHint">点击地图即可 <strong>网页提名 (nom)</strong></span>', '<span class="meta-pill" id="mapNomHint">地图清单 <strong>仅供只读浏览</strong></span>', 1)
+    html = html.replace("今日暂无网页投票记录", "今日暂无统计数据")
+    html = html.replace('<h2 class="section-title">进出服动态</h2>', '<h2 class="section-title">连接记录</h2>', 1)
+    html = html.replace('<div class="pf-sec-title" style="margin-bottom:8px">本服开源仓库与在线手册</div>', '<div class="pf-sec-title" style="margin-bottom:8px">相关开源仓库</div>', 1)
+    html = html.replace(
+        "本服脱敏公开插件与运维脚本合集（暗黑怪潮、武器专精觉醒、转生、商店、RTD 与状态监测站），由 In4Th3KiRu 与 AHUSKYQWQ 共同维护。",
+        "公开插件脚本与状态监测工具合集，由 In4Th3KiRu 与 AHUSKYQWQ 共同维护。",
+        1,
+    )
+    html = html.replace(
+        "致谢 FoxPlays：FixMyChat 原作。本服基于原版适配 Sven Co-op 5.26，修复纯中文 / CJK 聊天被引擎吞掉的问题。",
+        "致谢 FoxPlays：FixMyChat 原作，用于修复 CJK / 中文文本编码显示问题。",
+        1,
+    )
+    html = html.replace(
+        "致谢 wootguy：经典地图投票与提名（rtv / nom）插件原作。本服在其基础上新增随机地图轮盘与网页提名队列。",
+        "致谢 wootguy：开源地图轮换脚本库，提供基础列表检索与轮换机制。",
+        1,
+    )
+    html = html.replace(
+        "衷心感谢以下所有开源项目作者与社区贡献者！本服务器的服务端插件、中文聊天修复、投票轮盘以及可选的客户端毛玻璃 HUD / 鼠标交互菜单，均离不开这些优秀开源项目的支持。客户端插件（<strong>MetaHookSv</strong> / <strong>ProjectSvenDivision</strong> / <strong>in4-menu-ui</strong>）均为可选安装，未安装的伙伴连接本服同样可以正常游玩。",
+        "衷心感谢以下开源项目作者与社区贡献者！本状态看板与相关开源组件均离不开这些优秀项目的支持。",
+        1,
+    )
     html = html.replace("<title>Sven Co-op 服务器状态监测</title>", "<title>In4 个人主机与项目状态看板</title>", 1)
     html = html.replace("仅限 Tailscale / WireGuard 内网", "个人项目展示")
     html = html.replace("Sven Co-op 服务器状态监测", "In4 个人主机与项目状态看板")
@@ -6977,9 +7061,12 @@ class StatusWebHandler(BaseHTTPRequestHandler):
                 return
             self.send_json(200, {"ok": True, "roles": get_admin_roles()})
         elif path == "/api/wiki":
+            if self.public_readonly:
+                self.send_json(403, {"ok": False, "status": "readonly", "message": "仅加入内网用户可用"})
+                return
             self.send_json(200, WIKI_DATA)
         elif path == "/api/announcements":
-            self.send_json(200, get_announcements_payload())
+            self.send_json(200, get_announcements_payload(public_readonly=self.public_readonly))
         elif path == "/api/activity":
             if self.public_readonly:
                 act = get_public_cached(
