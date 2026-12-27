@@ -5186,7 +5186,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
     $("srvName").textContent = PUBLIC_READONLY
       ? "In4 个人主机与项目状态看板"
       : (game.hostname || "Sven Co-op 服务器状态监测");
-    $("gameVer").textContent = PUBLIC_READONLY ? "只读运行监控" : (game.game || "Sven Co-op 5.26");
+    $("gameVer").textContent = PUBLIC_READONLY ? "公网只读模式" : (game.game || "Sven Co-op 5.26");
     if ($("addrText")) $("addrText").textContent = resolveGameAddress(game.address);
     $("curMap").textContent = game.map || "-";
     $("curPlayers").textContent = `${game.player_count || 0} / ${game.max_players || 8}`;
@@ -6615,11 +6615,11 @@ INDEX_HTML = r"""<!DOCTYPE html>
   function applyPublicReadonlyUi() {
     if (!PUBLIC_READONLY) return;
     const netBadge = $("netBadge");
-    if (netBadge) netBadge.textContent = "个人只读状态展示";
+    if (netBadge) netBadge.textContent = "个人项目展示";
     const srvName = $("srvName");
     if (srvName) srvName.textContent = "In4 个人主机与项目状态看板";
     const gameVer = $("gameVer");
-    if (gameVer) gameVer.textContent = "只读运行监控";
+    if (gameVer) gameVer.textContent = "公网只读模式";
     const addrLabel = $("addrLabel");
     if (addrLabel) addrLabel.textContent = "主机地址";
     const copyAddrBtn = $("copyAddrBtn");
@@ -6865,9 +6865,9 @@ def render_index_html(public_readonly=False):
     html = re.sub(r"<!--RO_STRIP_MANUAL_START-->.*?<!--RO_STRIP_MANUAL_END-->", "", html, flags=re.S)
     html = html.replace("<span>游戏进程</span>", "<span>后端服务</span>", 1)
     html = html.replace("<title>Sven Co-op 服务器状态监测</title>", "<title>In4 个人主机与项目状态看板</title>", 1)
-    html = html.replace("仅限 Tailscale / WireGuard 内网", "个人只读状态展示")
+    html = html.replace("仅限 Tailscale / WireGuard 内网", "个人项目展示")
     html = html.replace("Sven Co-op 服务器状态监测", "In4 个人主机与项目状态看板")
-    html = html.replace("Sven Co-op 5.26", "只读运行监控", 1)
+    html = html.replace("Sven Co-op 5.26", "公网只读模式", 1)
     html = html.replace(
         '<strong>本服采用 Tailscale / WireGuard 全程加密</strong> · 游戏联机与内网管理不暴露公网端口',
         '<strong>本站为个人主机与开源项目状态只读展示页</strong> · 不提供注册、评论、聊天或投票等交互服务',
