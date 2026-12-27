@@ -2020,6 +2020,9 @@ def build_overview(now_fn=time.time, public_readonly=False):
     rtd_stats = get_rtd_stats_snapshot(now)
     world_events = get_world_events(now_fn=now_fn)
     if public_readonly:
+        game["address"] = ""
+        game["hostname"] = "In4 个人主机与项目状态看板"
+        game["game"] = "公网只读模式"
         recent = [
             {
                 **r,
@@ -4302,11 +4305,11 @@ INDEX_HTML = r"""<!DOCTYPE html>
     </div>
     <div class="topbar-actions">
       <span class="updated-text" id="updatedText">正在拉取数据...</span>
-      <button class="chip-btn" id="copyAddrBtn" type="button" title="点击复制控制台直连指令：connect IP:27015">
+      <!--RO_STRIP_ADDR_START--><button class="chip-btn" id="copyAddrBtn" type="button" title="点击复制控制台直连指令：connect IP:27015">
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
         <span id="addrLabel" style="color:var(--text-muted);font-family:var(--sans)">游戏服</span>
         <span id="addrText">127.0.0.1:27015</span>
-      </button>
+      </button><!--RO_STRIP_ADDR_END-->
       <!--ADMIN_BTN_START--><button class="chip-btn sans" id="adminBtn" type="button" title="服主/管理员运维控制台（需要管理口令）">
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
         管理台
@@ -6925,6 +6928,7 @@ def render_index_html(public_readonly=False):
     html = re.sub(r"<!--RO_STRIP_WIKI_JUMP_START-->.*?<!--RO_STRIP_WIKI_JUMP_END-->", "", html, flags=re.S)
     html = re.sub(r"<!--RO_STRIP_LOGS_BTN_START-->.*?<!--RO_STRIP_LOGS_BTN_END-->", "", html, flags=re.S)
     html = re.sub(r"<!--RO_STRIP_LOGS_VIEW_START-->.*?<!--RO_STRIP_LOGS_VIEW_END-->", "", html, flags=re.S)
+    html = re.sub(r"<!--RO_STRIP_ADDR_START-->.*?<!--RO_STRIP_ADDR_END-->", "", html, flags=re.S)
     html = re.sub(r"<!--.*?-->", "", html, flags=re.S)
     html = html.replace('.nav-btn[data-view-btn="links"] { grid-column: 1 / -1; }', '.nav-btn[data-view-btn="links"] { grid-column: span 2; }', 1)
     html = html.replace("<span>游戏进程</span>", "<span>后端服务</span>", 1)
