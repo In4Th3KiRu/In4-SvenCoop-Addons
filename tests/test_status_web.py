@@ -698,6 +698,8 @@ class StatusWebTest(unittest.TestCase):
                 self.assertNotIn("recentBox", html.split("<script>", 1)[0])
                 self.assertNotIn("在线玩家手册", html.split("<script>", 1)[0])
                 self.assertNotIn("view-wiki", html.split("<script>", 1)[0])
+                self.assertNotIn("view-logs", html.split("<script>", 1)[0])
+                self.assertNotIn("动态日志", html.split("<script>", 1)[0])
                 self.assertNotIn("服务器公告", html.split("<script>", 1)[0])
                 self.assertNotIn("游戏进程", html.split("<script>", 1)[0])
                 self.assertIn("后端服务", html.split("<script>", 1)[0])
@@ -758,15 +760,6 @@ class StatusWebTest(unittest.TestCase):
                 with web._rtd_lock:
                     web._recent_rtd.clear()
 
-            with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/activity", timeout=2) as r:
-                raw_act = r.read().decode("utf-8")
-                self.assertNotIn("STEAM_0:1:12345", raw_act)
-                act = json.loads(raw_act)
-                self.assertEqual(len(act["events"]), 1)
-                self.assertEqual(act["events"][0]["name"], "B***")
-                self.assertEqual(act["events"][0]["steamid"], "")
-                self.assertEqual(act["watchdog"], [])
-
             with patch.object(web, "call_bot_api", return_value=(200, {"top": [{"rank": 1, "name": "In4Th3KiRu", "steamid": "STEAM_0:1:12345", "prestige": 50, "level": 299, "total_xp": 999, "total_kills": 100}]})):
                 with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/xp_top?limit=10", timeout=2) as r:
                     raw_top = r.read().decode("utf-8")
@@ -792,7 +785,7 @@ class StatusWebTest(unittest.TestCase):
                 ann = json.loads(raw_ann)
                 self.assertEqual(ann["pinned"]["title"], "关于本站")
 
-            for blocked_get in ("/api/admin/logs", "/api/admin/admins", "/api/wiki", "/api/player?q=In4", "/api/avatar?steamid=STEAM_0:1:12345"):
+            for blocked_get in ("/api/admin/logs", "/api/admin/admins", "/api/wiki", "/api/activity", "/api/player?q=In4", "/api/avatar?steamid=STEAM_0:1:12345"):
                 with self.assertRaises(urllib.error.HTTPError) as ctx:
                     urllib.request.urlopen(f"http://127.0.0.1:{port}{blocked_get}", timeout=2)
                 self.assertEqual(ctx.exception.code, 403)

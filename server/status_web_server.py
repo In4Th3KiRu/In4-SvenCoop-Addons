@@ -4438,10 +4438,10 @@ INDEX_HTML = r"""<!DOCTYPE html>
       <span>地图池</span>
       <span class="nav-badge" id="mapTotalCnt">-</span>
     </button>
-    <button class="nav-btn" data-view-btn="logs" type="button" role="tab" aria-selected="false">
+    <!--RO_STRIP_LOGS_BTN_START--><button class="nav-btn" data-view-btn="logs" type="button" role="tab" aria-selected="false">
       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="16" y2="17"/></svg>
       <span>动态日志</span>
-    </button>
+    </button><!--RO_STRIP_LOGS_BTN_END-->
     <button class="nav-btn" data-view-btn="links" type="button" role="tab" aria-selected="false">
       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
       <span>相关链接</span>
@@ -4674,7 +4674,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
     </div>
   </div>
 
-  <!-- 视图 4：动态日志（左：进出服动态 | 右：看门狗重启记录） -->
+  <!--RO_STRIP_LOGS_VIEW_START--><!-- 视图 4：动态日志（左：进出服动态 | 右：看门狗重启记录） -->
   <div class="view-pane" id="view-logs" role="tabpanel">
     <div class="split-equal" id="logsSplit">
       <div class="stack-col">
@@ -4693,7 +4693,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
         <div class="panel"><div class="act-list" id="actWdPane"></div></div>
       </div>
     </div>
-  </div>
+  </div><!--RO_STRIP_LOGS_VIEW_END-->
 
   <!-- 视图 5：相关链接与开源致谢 -->
   <div class="view-pane" id="view-links" role="tabpanel">
@@ -6209,6 +6209,9 @@ INDEX_HTML = r"""<!DOCTYPE html>
 
   // Activity & Watchdog logs (Item 4)
   async function loadActivity() {
+    if (PUBLIC_READONLY) return;
+    const joinPane = $("actJoinPane");
+    if (!joinPane) return;
     try {
       const res = await fetch("/api/activity", { cache: "no-store" });
       if (!res.ok) throw new Error("HTTP " + res.status);
@@ -6701,13 +6704,15 @@ INDEX_HTML = r"""<!DOCTYPE html>
   applyPublicReadonlyUi();
   fetchOverview();
   loadMaps();
-  loadActivity();
+  if (!PUBLIC_READONLY) {
+    loadActivity();
+    setInterval(() => {
+      if (!document.hidden) loadActivity();
+    }, 15000);
+  }
   refreshTimer = setInterval(() => {
     if (!document.hidden) fetchOverview();
   }, REFRESH_MS);
-  setInterval(() => {
-    if (!document.hidden) loadActivity();
-  }, PUBLIC_READONLY ? 30000 : 15000);
   setInterval(updateCooldownTicks, 1000);
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden) fetchOverview();
@@ -6918,8 +6923,10 @@ def render_index_html(public_readonly=False):
     html = re.sub(r"<!--RO_STRIP_WIKI_BTN_START-->.*?<!--RO_STRIP_WIKI_BTN_END-->", "", html, flags=re.S)
     html = re.sub(r"<!--RO_STRIP_WIKI_VIEW_START-->.*?<!--RO_STRIP_WIKI_VIEW_END-->", "", html, flags=re.S)
     html = re.sub(r"<!--RO_STRIP_WIKI_JUMP_START-->.*?<!--RO_STRIP_WIKI_JUMP_END-->", "", html, flags=re.S)
+    html = re.sub(r"<!--RO_STRIP_LOGS_BTN_START-->.*?<!--RO_STRIP_LOGS_BTN_END-->", "", html, flags=re.S)
+    html = re.sub(r"<!--RO_STRIP_LOGS_VIEW_START-->.*?<!--RO_STRIP_LOGS_VIEW_END-->", "", html, flags=re.S)
     html = re.sub(r"<!--.*?-->", "", html, flags=re.S)
-    html = html.replace('.nav-btn[data-view-btn="links"] { grid-column: 1 / -1; }', '.nav-btn[data-view-btn="links"] { grid-column: auto; }', 1)
+    html = html.replace('.nav-btn[data-view-btn="links"] { grid-column: 1 / -1; }', '.nav-btn[data-view-btn="links"] { grid-column: span 2; }', 1)
     html = html.replace("<span>游戏进程</span>", "<span>后端服务</span>", 1)
     html = html.replace("<span>服务器公告</span>", "<span>更新日志</span>", 1)
     html = html.replace("更新日志仅做简要功能说明，方便大家快速了解每次变动；具体玩法、觉醒路线和指令可在百科图鉴中查阅。", "本站仅展示个人主机运行状态、只读数据与变更记录，不提供任何交互服务。", 1)
@@ -7069,12 +7076,9 @@ class StatusWebHandler(BaseHTTPRequestHandler):
             self.send_json(200, get_announcements_payload(public_readonly=self.public_readonly))
         elif path == "/api/activity":
             if self.public_readonly:
-                act = get_public_cached(
-                    "activity",
-                    lambda: {"events": _mask_player_rows(get_activity_payload(include_watchdog=False).get("events")), "watchdog": []},
-                )
-            else:
-                act = get_activity_payload(include_watchdog=True)
+                self.send_json(403, {"ok": False, "status": "readonly", "message": "仅加入内网用户可用"})
+                return
+            act = get_activity_payload(include_watchdog=True)
             self.send_json(200, act)
         elif path == "/api/maps":
             payload = dict(get_maps_payload())
