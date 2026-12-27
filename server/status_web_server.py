@@ -246,6 +246,8 @@ def classify_map(name):
         return "op"
     if low.startswith("ba_"):
         return "ba"
+    if low.startswith("aomdc") or low.startswith("aom_"):
+        return "aomdc"
     return "other"
 
 
@@ -545,6 +547,7 @@ def get_maps_payload(force=False, now_fn=time.time):
             "hl": cats.get("hl", 0),
             "op": cats.get("op", 0),
             "ba": cats.get("ba", 0),
+            "aomdc": cats.get("aomdc", 0),
             "other": cats.get("other", 0),
         },
         "maps": maps,
@@ -4266,6 +4269,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
             <button class="cat-chip" data-map-cat="hl" type="button">HL1 主线</button>
             <button class="cat-chip" data-map-cat="op" type="button">针锋相对</button>
             <button class="cat-chip" data-map-cat="ba" type="button">蓝色行动</button>
+            <button class="cat-chip" data-map-cat="aomdc" type="button">aomdc</button>
             <button class="cat-chip" data-map-cat="other" type="button">社区/其他</button>
           </div>
           <div class="map-grid" id="mapGrid"><span style="color:var(--text-dim);font-size:13px">正在加载地图池...</span></div>
@@ -5591,7 +5595,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
       const cats = mapsPayload.categories || {};
       document.querySelectorAll("[data-map-cat]").forEach((btn) => {
         const c = btn.dataset.mapCat;
-        const label = { all: "全部", hl: "HL1 主线", op: "针锋相对", ba: "蓝色行动", other: "社区/其他" }[c] || c;
+        const label = { all: "全部", hl: "HL1 主线", op: "针锋相对", ba: "蓝色行动", aomdc: "aomdc", other: "社区/其他" }[c] || c;
         btn.textContent = cats[c] !== undefined ? `${label} (${cats[c]})` : label;
       });
       renderMapGrid();

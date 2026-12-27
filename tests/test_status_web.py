@@ -392,13 +392,16 @@ class StatusWebTest(unittest.TestCase):
             "addvotemap hl_c01_a1\n"
             "addvotemap of1a1\n"
             "addvotemap ba_tram1\n"
+            "addvotemap aom_intro\n"
+            "addvotemap aomdc_1intro\n"
             "addvotemap osprey\n"
             "addvotemap osprey\n"  # duplicate ignored
         )
         maps = web.parse_mapvote_cfg(cfg)
-        self.assertEqual(len(maps), 4)
+        self.assertEqual(len(maps), 6)
         self.assertEqual({m["name"]: m["cat"] for m in maps}, {
-            "hl_c01_a1": "hl", "of1a1": "op", "ba_tram1": "ba", "osprey": "other",
+            "hl_c01_a1": "hl", "of1a1": "op", "ba_tram1": "ba",
+            "aom_intro": "aomdc", "aomdc_1intro": "aomdc", "osprey": "other",
         })
 
         log_dir = self.root / "logs"
@@ -414,7 +417,8 @@ class StatusWebTest(unittest.TestCase):
         with patch.object(web, "MAPVOTE_FILE", str(map_file)), \
              patch.object(web, "LOGS_DIR", str(log_dir)):
             payload = web.get_maps_payload(force=True)
-            self.assertEqual(payload["total"], 4)
+            self.assertEqual(payload["total"], 6)
+            self.assertEqual(payload["categories"]["aomdc"], 2)
             self.assertEqual(payload["popular"][0], {"map": "osprey", "count": 2})
             self.assertEqual(payload["recent"][0]["map"], "osprey")
             self.assertEqual(payload["recent"][0]["time"], "2026-12-27 12:00:00")
