@@ -693,9 +693,19 @@ class StatusWebTest(unittest.TestCase):
                 txt = r.read().decode("utf-8")
                 self.assertIn("Disallow: /", txt)
 
-            with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/overview", timeout=2) as r:
-                ov = json.loads(r.read().decode("utf-8"))
-                self.assertTrue(ov["public_readonly"])
+            with web._chat_lock:
+                web._chat_history.append({"key": "priv1", "sender": "SecretUser", "text": "private-chat-msg", "source": "game", "time": "12:00:00"})
+            try:
+                with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/overview", timeout=2) as r:
+                    raw_ov = r.read().decode("utf-8")
+                    self.assertNotIn("private-chat-msg", raw_ov)
+                    self.assertNotIn("SecretUser", raw_ov)
+                    ov = json.loads(raw_ov)
+                    self.assertTrue(ov["public_readonly"])
+                    self.assertEqual(ov["chat_messages"], [])
+            finally:
+                with web._chat_lock:
+                    web._chat_history.clear()
 
             with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/activity", timeout=2) as r:
                 act = json.loads(r.read().decode("utf-8"))

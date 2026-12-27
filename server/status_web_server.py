@@ -1919,7 +1919,7 @@ def build_overview(now_fn=time.time, public_readonly=False):
     with _rtd_lock:
         recent = list(_recent_rtd)
 
-    chat_messages = get_chat_messages(now_fn=now_fn)
+    chat_messages = [] if public_readonly else get_chat_messages(now_fn=now_fn)
     rtd_stats = get_rtd_stats_snapshot(now)
     world_events = get_world_events(now_fn=now_fn)
     sup_left, sup_until = get_supply_cooldown_left(now_fn=now_fn)
@@ -2283,6 +2283,67 @@ INDEX_HTML = r"""<!DOCTYPE html>
   .ann-pinned-title { font-size: 15px; font-weight: 700; color: #fde68a; margin-bottom: 4px; }
   .ann-pinned-date { font-family: var(--mono); font-size: 11px; color: var(--text-dim); margin-bottom: 10px; }
   .ann-quick-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+
+  /* Public read-only Gaussian blur mask for chat panel */
+  .chat-feed-wrap {
+    position: relative;
+    overflow: hidden;
+  }
+  .chat-feed-wrap.ro-blurred .chat-feed {
+    filter: blur(9px);
+    -webkit-filter: blur(9px);
+    user-select: none;
+    -webkit-user-select: none;
+    pointer-events: none;
+    overflow: hidden;
+    opacity: 0.62;
+  }
+  .chat-ro-overlay {
+    display: none;
+    position: absolute;
+    inset: 0;
+    z-index: 4;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 20px;
+    text-align: center;
+    background: radial-gradient(circle at 50% 45%, rgba(15, 19, 27, 0.42), rgba(10, 13, 18, 0.72));
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+  }
+  .chat-feed-wrap.ro-blurred .chat-ro-overlay {
+    display: flex;
+  }
+  .chat-ro-icon {
+    width: 42px;
+    height: 42px;
+    border-radius: 12px;
+    display: grid;
+    place-items: center;
+    background: rgba(245, 158, 11, 0.14);
+    border: 1px solid rgba(245, 158, 11, 0.36);
+    color: #fde68a;
+  }
+  .chat-ro-title {
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--text);
+  }
+  .chat-ro-sub {
+    font-size: 12px;
+    color: var(--text-muted);
+    max-width: 240px;
+    line-height: 1.5;
+  }
+  .chat-skel-line {
+    height: 10px;
+    border-radius: 999px;
+    background: rgba(203, 213, 225, 0.28);
+    margin-top: 6px;
+  }
+  .chat-skel-line.amber { background: rgba(245, 158, 11, 0.36); }
 
   /* Related Links & Open-Source Thanks */
   .links-intro {
@@ -4281,8 +4342,17 @@ INDEX_HTML = r"""<!DOCTYPE html>
             </div>
           </div>
           <div class="panel chat-panel">
-            <div class="chat-feed" id="chatFeed">
-              <div class="chat-empty">暂无聊天记录，发一句话到游戏里试试吧</div>
+            <div class="chat-feed-wrap" id="chatFeedWrap">
+              <div class="chat-feed" id="chatFeed">
+                <div class="chat-empty">暂无聊天记录，发一句话到游戏里试试吧</div>
+              </div>
+              <div class="chat-ro-overlay" id="chatRoOverlay" aria-hidden="true">
+                <div class="chat-ro-icon">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                </div>
+                <div class="chat-ro-title">聊天内容仅加入内网用户可见</div>
+                <div class="chat-ro-sub">加入 Tailscale / WireGuard 内网后可实时查看与传话</div>
+              </div>
             </div>
             <form class="chat-composer" id="chatForm">
               <div class="chat-id-bar">
@@ -5273,6 +5343,26 @@ INDEX_HTML = r"""<!DOCTYPE html>
   function renderChat(list) {
     const feed = $("chatFeed");
     if (!feed) return;
+    if (PUBLIC_READONLY) {
+      if (lastChatSig === "__RO_MASKED__" && feed.children.length > 0) return;
+      lastChatSig = "__RO_MASKED__";
+      const rows = [
+        { web: true, w1: "28%", w2: "76%" },
+        { web: false, w1: "24%", w2: "58%" },
+        { web: true, w1: "22%", w2: "42%" },
+        { web: false, w1: "30%", w2: "68%" },
+        { web: true, w1: "20%", w2: "36%" },
+      ];
+      feed.innerHTML = rows.map((r) => `
+        <div class="chat-msg${r.web ? " web" : ""}" aria-hidden="true">
+          <div class="chat-av${r.web ? " web" : ""}"></div>
+          <div class="chat-body">
+            <div class="chat-skel-line${r.web ? " amber" : ""}" style="width:${r.w1}"></div>
+            <div class="chat-skel-line" style="width:${r.w2}"></div>
+          </div>
+        </div>`).join("");
+      return;
+    }
     const sig = Array.isArray(list) ? list.map((x) => x.key || "").join(",") : "";
     if (sig === lastChatSig && feed.children.length > 0) return;
     const nearBottom = (feed.scrollHeight - feed.scrollTop - feed.clientHeight) < 48;
@@ -6413,8 +6503,13 @@ INDEX_HTML = r"""<!DOCTYPE html>
       chatSendBtn.classList.add("ro-disabled");
       chatSendBtn.title = RO_TIP;
     }
+    const chatFeedWrap = $("chatFeedWrap");
+    if (chatFeedWrap) chatFeedWrap.classList.add("ro-blurred");
+    const chatRoOverlay = $("chatRoOverlay");
+    if (chatRoOverlay) chatRoOverlay.setAttribute("aria-hidden", "false");
+    renderChat([]);
     const chatHint = $("chatHint");
-    if (chatHint) chatHint.textContent = "仅加入内网用户可用 · 公网可实时浏览游戏内聊天";
+    if (chatHint) chatHint.textContent = "仅加入内网用户可用 · 公网已高斯模糊隐藏聊天内容";
     const mapNomHint = $("mapNomHint");
     if (mapNomHint) mapNomHint.innerHTML = '公网只读浏览 · <strong>地图提名仅加入内网用户可用</strong>';
     const actWdCol = $("actWdCol");
