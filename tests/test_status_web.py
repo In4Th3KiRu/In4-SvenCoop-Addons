@@ -596,6 +596,14 @@ class StatusWebTest(unittest.TestCase):
                 html = r.read().decode("utf-8")
                 self.assertIn("百科图鉴", html)
                 self.assertIn("服务器公告", html)
+                self.assertIn("/favicon.svg", html)
+                self.assertIn("hlBrand", html)
+
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/favicon.svg", timeout=2) as r:
+                self.assertIn("image/svg+xml", r.headers.get("Content-Type", ""))
+                svg = r.read().decode("utf-8")
+                self.assertIn("<svg", svg)
+                self.assertIn("hlOrb", svg)
 
             with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/wiki", timeout=2) as r:
                 w = json.loads(r.read().decode("utf-8"))

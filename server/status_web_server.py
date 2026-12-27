@@ -175,6 +175,7 @@ DEFAULT_ANNOUNCEMENTS = {
                 "完善管理端工具与配套界面功能，提升运维便利性。",
                 "修复了幸运骰子部分效果的触发表现与音效问题。",
                 "升级内网状态监测网站：新增玩家档案跳转 Steam 主页、今日榜单（击杀/在线时长/升级/死亡/爆头/连杀/欧皇/非酋）、聊天传话与全服暖心补给。",
+                "优化状态站动态背景与交互动效体验。",
             ],
         },
         {
@@ -1916,18 +1917,40 @@ def build_overview(now_fn=time.time):
     }
 
 
+FAVICON_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="hlBg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#2a1c0e"/>
+      <stop offset="100%" stop-color="#0e0b08"/>
+    </linearGradient>
+    <linearGradient id="hlOrb" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#ffc559"/>
+      <stop offset="55%" stop-color="#f5821f"/>
+      <stop offset="100%" stop-color="#d45500"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="url(#hlBg)" stroke="#f59e0b" stroke-opacity="0.72" stroke-width="2.5"/>
+  <circle cx="32" cy="32" r="22.5" fill="none" stroke="url(#hlOrb)" stroke-width="4.8"/>
+  <path d="M22.2 18.6h8.2l9.1 21.8 4.9-1.7 1.6 4.7-9.6 3.5-6.1-14.9-7.9 13.7h-6.1l11.2-19.3-1.4-3.2h-3.9z" fill="url(#hlOrb)"/>
+</svg>
+"""
+
+
 INDEX_HTML = r"""<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="shortcut icon" href="/favicon.svg">
+<link rel="apple-touch-icon" href="/favicon.svg">
 <title>Sven Co-op 服务器状态监测</title>
 <style>
   :root {
     --bg: #0c0f14;
     --bg-elev: #141922;
-    --bg-card: #171d27;
-    --bg-card-hover: #1c2330;
+    --bg-card: rgba(23, 29, 39, 0.72);
+    --bg-card-hover: rgba(28, 35, 48, 0.82);
     --border: rgba(255, 255, 255, 0.08);
     --border-strong: rgba(255, 255, 255, 0.14);
     --text: #eef2f7;
@@ -2354,10 +2377,12 @@ INDEX_HTML = r"""<!DOCTYPE html>
   }
   .brand-title {
     margin: 0;
-    font-size: 18px;
+    font-size: 16.5px;
     font-weight: 700;
     letter-spacing: 0.2px;
     white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
     overflow: hidden;
     text-overflow: ellipsis;
   }
@@ -2396,7 +2421,16 @@ INDEX_HTML = r"""<!DOCTYPE html>
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 8px;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+  .topbar-actions .chip-btn {
+    padding: 6px 10px;
+    font-size: 12px;
+  }
+  .topbar-actions .updated-text {
+    font-size: 11.5px;
+    margin-right: 2px;
   }
   .chip-btn {
     display: inline-flex;
@@ -3514,17 +3548,375 @@ INDEX_HTML = r"""<!DOCTYPE html>
     font-size: 12px;
     color: var(--text-dim);
   }
+
+  /* ==================== Tactical Motion & Interactive FX ==================== */
+  :root {
+    --mx-global: 50%;
+    --my-global: 28%;
+    --px: 0px;
+    --py: 0px;
+  }
+
+  #bgCanvas,
+  .bg-grid,
+  .cursor-glow {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 0;
+  }
+  .bg-grid {
+    background-image:
+      linear-gradient(rgba(245, 158, 11, 0.055) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(245, 158, 11, 0.055) 1px, transparent 1px);
+    background-size: 56px 56px;
+    background-position: var(--px) var(--py);
+    mask-image: radial-gradient(ellipse 90% 85% at 50% 45%, #000 40%, transparent 100%);
+    -webkit-mask-image: radial-gradient(ellipse 90% 85% at 50% 45%, #000 40%, transparent 100%);
+    opacity: 0.95;
+  }
+  .cursor-glow {
+    background:
+      radial-gradient(560px circle at var(--mx-global) var(--my-global), rgba(245, 158, 11, 0.19), transparent 60%),
+      radial-gradient(380px circle at calc(var(--mx-global) + 140px) calc(var(--my-global) + 90px), rgba(56, 189, 248, 0.10), transparent 68%);
+    transition: opacity 0.35s ease;
+  }
+  .wrap {
+    position: relative;
+    z-index: 1;
+  }
+
+  /* Translucent glass cards revealing live canvas glow */
+  .kpi-card,
+  .panel,
+  .daily-card,
+  .rtd-board-card,
+  .wiki-card,
+  .cl-card,
+  .ann-pinned {
+    position: relative;
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.22s ease, box-shadow 0.22s ease, background-color 0.22s ease;
+  }
+  .kpi-card,
+  .daily-card,
+  .rtd-board-card,
+  .wiki-card,
+  .cl-card,
+  .ann-pinned,
+  .panel {
+    --sx: 50%;
+    --sy: 50%;
+    --sa: 0;
+  }
+  .kpi-card::after,
+  .daily-card::after,
+  .rtd-board-card::after,
+  .wiki-card::after,
+  .cl-card::after,
+  .ann-pinned::after,
+  .panel::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    background: radial-gradient(320px circle at var(--sx) var(--sy), rgba(245, 158, 11, 0.095), rgba(56, 189, 248, 0.03) 42%, transparent 70%);
+    opacity: var(--sa);
+    transition: opacity 0.25s ease;
+  }
+  .kpi-card:hover,
+  .daily-card:hover,
+  .rtd-board-card:hover,
+  .wiki-card:hover,
+  .cl-card:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.32), 0 0 0 1px rgba(245, 158, 11, 0.16);
+  }
+  .panel:hover {
+    border-color: rgba(255, 255, 255, 0.14);
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.28);
+  }
+
+  /* Tactile buttons & tabs */
+  .brand-icon {
+    transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.28s ease;
+  }
+  .brand:hover .brand-icon {
+    transform: scale(1.06) rotate(-3deg);
+    box-shadow: 0 0 22px rgba(245, 158, 11, 0.38);
+  }
+  .nav-btn,
+  .chip-btn,
+  .cat-chip,
+  .rtd-btn,
+  .chat-send-btn,
+  .cmd-card,
+  .wiki-code-btn,
+  .map-chip {
+    position: relative;
+    overflow: hidden;
+    transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), background 0.18s ease, border-color 0.18s ease, color 0.18s ease, box-shadow 0.18s ease;
+  }
+  .nav-btn:hover,
+  .chip-btn:hover,
+  .cat-chip:hover,
+  .cmd-card:hover,
+  .map-chip:hover {
+    transform: translateY(-1px);
+  }
+  .nav-btn:active,
+  .chip-btn:active,
+  .cat-chip:active,
+  .rtd-btn:active,
+  .chat-send-btn:active,
+  .cmd-card:active,
+  .wiki-code-btn:active,
+  .map-chip:active {
+    transform: scale(0.96);
+  }
+  .rtd-btn:not(.cooldown)::after,
+  .chat-send-btn::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    transform: translateX(-120%) skewX(-20deg);
+    background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.20), transparent);
+    pointer-events: none;
+  }
+  .rtd-btn:not(.cooldown):hover::after,
+  .chat-send-btn:hover::after {
+    transform: translateX(130%) skewX(-20deg);
+    transition: transform 0.55s ease;
+  }
+  .nav-btn.active {
+    box-shadow: 0 0 18px rgba(245, 158, 11, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  }
+
+  /* Live breathing status dot */
+  .badge-online .dot {
+    position: relative;
+    box-shadow: 0 0 8px rgba(34, 197, 94, 0.75);
+    animation: dotPulse 2.1s ease-in-out infinite;
+  }
+  @keyframes dotPulse {
+    0%, 100% { box-shadow: 0 0 6px rgba(34, 197, 94, 0.65), 0 0 0 0 rgba(34, 197, 94, 0.45); }
+    50% { box-shadow: 0 0 10px rgba(34, 197, 94, 0.95), 0 0 0 6px rgba(34, 197, 94, 0); }
+  }
+
+  /* Shimmer sweep on telemetry & boss HP bars */
+  .bar-fill {
+    position: relative;
+    overflow: hidden;
+  }
+  .bar-fill::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.28), transparent);
+    transform: translateX(-100%);
+    animation: barShimmer 3.2s ease-in-out infinite;
+  }
+  @keyframes barShimmer {
+    0% { transform: translateX(-100%); }
+    55%, 100% { transform: translateX(120%); }
+  }
+
+  /* Smooth tab entrance & staggered cards */
+  .view-pane.active {
+    animation: fadeSlideUp 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .view-pane.active .daily-card,
+  .view-pane.active .rtd-board-card,
+  .view-pane.active .cl-card,
+  .view-pane.active .wiki-card,
+  .view-pane.active .rtd-item,
+  .view-pane.active .cmd-card {
+    animation: cardEnter 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  .view-pane.active .daily-card:nth-child(2),
+  .view-pane.active .cl-card:nth-child(2),
+  .view-pane.active .wiki-card:nth-child(2) { animation-delay: 0.03s; }
+  .view-pane.active .daily-card:nth-child(3),
+  .view-pane.active .cl-card:nth-child(3),
+  .view-pane.active .wiki-card:nth-child(3) { animation-delay: 0.06s; }
+  .view-pane.active .daily-card:nth-child(4),
+  .view-pane.active .cl-card:nth-child(4),
+  .view-pane.active .wiki-card:nth-child(4) { animation-delay: 0.09s; }
+  .view-pane.active .daily-card:nth-child(5),
+  .view-pane.active .wiki-card:nth-child(5) { animation-delay: 0.12s; }
+  .view-pane.active .daily-card:nth-child(6),
+  .view-pane.active .wiki-card:nth-child(6) { animation-delay: 0.15s; }
+  @keyframes fadeSlideUp {
+    from { opacity: 0; transform: translateY(8px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  @keyframes cardEnter {
+    from { opacity: 0; transform: translateY(10px) scale(0.985); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+  }
+
+  /* Subtle flash on updated KPI digits */
+  .kpi-val.pulse {
+    animation: valFlash 0.45s ease-out;
+  }
+  @keyframes valFlash {
+    0% { color: #fde68a; text-shadow: 0 0 14px rgba(245, 158, 11, 0.45); }
+    100% { color: inherit; text-shadow: none; }
+  }
+
+  body.fx-off #bgCanvas,
+  body.fx-off .cursor-glow { display: none !important; }
+  body.fx-off .bg-grid { background-position: 0 0 !important; opacity: 0.35; }
+  body.fx-off .badge-online .dot,
+  body.fx-off .bar-fill::after,
+  body.fx-off .view-pane.active,
+  body.fx-off .view-pane.active * {
+    animation: none !important;
+    transition: none !important;
+  }
+  body.fx-off .kpi-card::after,
+  body.fx-off .daily-card::after,
+  body.fx-off .rtd-board-card::after,
+  body.fx-off .wiki-card::after,
+  body.fx-off .cl-card::after,
+  body.fx-off .ann-pinned::after,
+  body.fx-off .panel::after {
+    display: none !important;
+  }
+  body.fx-off .kpi-card:hover,
+  body.fx-off .daily-card:hover,
+  body.fx-off .rtd-board-card:hover,
+  body.fx-off .wiki-card:hover,
+  body.fx-off .cl-card:hover,
+  body.fx-off .nav-btn:hover,
+  body.fx-off .chip-btn:hover,
+  body.fx-off .cat-chip:hover,
+  body.fx-off .cmd-card:hover,
+  body.fx-off .map-chip:hover {
+    transform: none !important;
+  }
+
+  /* ==================== Mobile Responsive Fixes (<= 720px) ==================== */
+  html, body { overflow-x: clip; }
+  @media (max-width: 720px) {
+    .wrap { padding: 12px 12px 28px; }
+    .topbar {
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 10px;
+      padding-bottom: 12px;
+    }
+    .brand {
+      width: 100%;
+      min-width: 0;
+      align-items: flex-start;
+    }
+    .brand-title {
+      font-size: 15px;
+      line-height: 1.35;
+      white-space: normal;
+      overflow: visible;
+      word-break: break-word;
+    }
+    .brand-sub { gap: 5px; }
+    .topbar-actions {
+      width: 100%;
+      flex-shrink: 1;
+      justify-content: flex-start;
+      gap: 6px;
+    }
+    .topbar-actions .updated-text {
+      width: 100%;
+      margin: 0 0 2px;
+      font-size: 11px;
+    }
+    .topbar-actions .chip-btn {
+      padding: 6px 9px;
+      font-size: 12px;
+    }
+    .section-head {
+      flex-wrap: wrap;
+      gap: 8px;
+      height: auto;
+    }
+    .section-meta { flex-wrap: wrap; gap: 6px; }
+
+    /* Show all 6 nav tabs cleanly in a 3x2 grid with zero clipping */
+    .main-nav {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 5px;
+      padding: 5px;
+    }
+    .nav-btn {
+      justify-content: center;
+      padding: 8px 4px;
+      font-size: 12px;
+      gap: 4px;
+      min-width: 0;
+    }
+    .nav-btn svg { width: 13px; height: 13px; flex-shrink: 0; }
+    .nav-badge { font-size: 10px; padding: 0 5px; }
+
+    /* Online player table -> clean mobile cards so RTD button is always visible */
+    .players-online { min-width: 0 !important; }
+    .players-online thead { display: none; }
+    .players-online,
+    .players-online tbody { display: block; width: 100%; }
+    .players-online tbody tr {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px 10px;
+      padding: 12px;
+      border-bottom: 1px solid var(--border);
+    }
+    .players-online tbody tr:last-child { border-bottom: 0; }
+    .players-online tbody td {
+      display: block;
+      padding: 0 !important;
+      border: 0 !important;
+      width: auto;
+      text-align: left !important;
+    }
+    .players-online tbody td:nth-child(1) { flex: 1 1 100%; min-width: 0; }
+    .players-online tbody td:nth-child(2) { order: 2; }
+    .players-online tbody td:nth-child(3) {
+      order: 3;
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+    .players-online tbody td:nth-child(3)::before { content: "击杀 "; color: var(--text-dim); }
+    .players-online tbody td:nth-child(4) {
+      order: 4;
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+    .players-online tbody td:nth-child(4)::before { content: "时长 "; color: var(--text-dim); }
+    .players-online tbody td:nth-child(5) { order: 5; margin-left: auto; }
+  }
 </style>
 </head>
 <body>
+<canvas id="bgCanvas" aria-hidden="true"></canvas>
+<div class="bg-grid" aria-hidden="true"></div>
+<div class="cursor-glow" id="cursorGlow" aria-hidden="true"></div>
 <div class="wrap">
   <header class="topbar">
     <div class="brand">
       <div class="brand-icon" aria-hidden="true">
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <rect x="2" y="3" width="20" height="14" rx="2"/>
-          <path d="M8 21h8M12 17v4"/>
-          <path d="M6 10h2.5l1.5-3 2 6 1.5-3H18"/>
+        <svg width="28" height="28" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <linearGradient id="hlBrand" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#ffd073"/>
+              <stop offset="55%" stop-color="#f5821f"/>
+              <stop offset="100%" stop-color="#d45500"/>
+            </linearGradient>
+          </defs>
+          <circle cx="32" cy="32" r="24" stroke="url(#hlBrand)" stroke-width="5"/>
+          <path d="M22.2 18.6h8.2l9.1 21.8 4.9-1.7 1.6 4.7-9.6 3.5-6.1-14.9-7.9 13.7h-6.1l11.2-19.3-1.4-3.2h-3.9z" fill="url(#hlBrand)"/>
         </svg>
       </div>
       <div style="min-width:0">
@@ -3550,6 +3942,10 @@ INDEX_HTML = r"""<!DOCTYPE html>
       <button class="chip-btn sans" id="alertBtn" type="button" title="开启后有人进服或切图时发出提醒">
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
         <span id="alertBtnText">开黑提醒</span>
+      </button>
+      <button class="chip-btn sans" id="fxToggleBtn" type="button" title="开关页面动态背景与交互动效">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/></svg>
+        <span id="fxToggleText">动效</span>
       </button>
       <button class="chip-btn sans" id="refreshBtn" type="button">
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>
@@ -4205,7 +4601,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
     }).join("");
 
     wrap.innerHTML = `
-      <table class="players">
+      <table class="players players-online">
         <thead>
           <tr>
             <th>玩家 ID</th>
@@ -5672,6 +6068,190 @@ INDEX_HTML = r"""<!DOCTYPE html>
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden) fetchOverview();
   });
+
+  // ==================== Interactive Background & Card Spotlight FX ====================
+  (function initMotionFx() {
+    let fxEnabled = true;
+    try {
+      if (localStorage.getItem("sc_fx_enabled") === "0") fxEnabled = false;
+    } catch {}
+    const fxBtn = $("fxToggleBtn");
+    const fxTxt = $("fxToggleText");
+    function syncFxUi() {
+      document.body.classList.toggle("fx-off", !fxEnabled);
+      if (fxTxt) fxTxt.textContent = fxEnabled ? "动效" : "动效关";
+      if (fxBtn) fxBtn.classList.toggle("active", fxEnabled);
+    }
+    syncFxUi();
+    if (fxBtn) {
+      fxBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        fxEnabled = !fxEnabled;
+        try { localStorage.setItem("sc_fx_enabled", fxEnabled ? "1" : "0"); } catch {}
+        syncFxUi();
+        showToast(fxEnabled ? "已开启动态背景与交互动效" : "已关闭动效");
+      });
+    }
+
+    const rootStyle = document.documentElement.style;
+    const canvas = $("bgCanvas");
+    const ctx = canvas ? canvas.getContext("2d") : null;
+    if (!ctx) return;
+
+    let W = 0, H = 0, DPR = 1;
+    const mouse = { x: window.innerWidth * 0.5, y: window.innerHeight * 0.28, tx: window.innerWidth * 0.5, ty: window.innerHeight * 0.28, active: false };
+    const ripples = [];
+    let particles = [];
+
+    function resize() {
+      DPR = Math.min(2, window.devicePixelRatio || 1);
+      W = window.innerWidth;
+      H = window.innerHeight;
+      canvas.width = Math.floor(W * DPR);
+      canvas.height = Math.floor(H * DPR);
+      canvas.style.width = W + "px";
+      canvas.style.height = H + "px";
+      ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+      const target = Math.max(36, Math.min(68, Math.floor((W * H) / 22000)));
+      while (particles.length < target) particles.push(makeParticle(true));
+      if (particles.length > target) particles.length = target;
+    }
+
+    function makeParticle(randY) {
+      const isAmber = Math.random() < 0.72;
+      return {
+        x: Math.random() * (W || 1280),
+        y: randY ? Math.random() * (H || 720) : (H || 720) + 10,
+        vx: (Math.random() - 0.5) * 0.42,
+        vy: -0.20 - Math.random() * 0.40,
+        r: 1.4 + Math.random() * 2.2,
+        alpha: 0.32 + Math.random() * 0.42,
+        hue: isAmber ? "245, 158, 11" : "56, 189, 248",
+      };
+    }
+
+    const CARD_SEL = ".kpi-card, .panel, .daily-card, .rtd-board-card, .wiki-card, .cl-card, .ann-pinned";
+    let hotCard = null;
+
+    window.addEventListener("pointermove", (e) => {
+      if (!fxEnabled) return;
+      mouse.tx = e.clientX;
+      mouse.ty = e.clientY;
+      mouse.active = true;
+      const card = e.target && e.target.closest ? e.target.closest(CARD_SEL) : null;
+      if (hotCard && hotCard !== card) hotCard.style.setProperty("--sa", "0");
+      hotCard = card;
+      if (card) {
+        const rect = card.getBoundingClientRect();
+        card.style.setProperty("--sx", (e.clientX - rect.left).toFixed(1) + "px");
+        card.style.setProperty("--sy", (e.clientY - rect.top).toFixed(1) + "px");
+        card.style.setProperty("--sa", "1");
+      }
+    }, { passive: true });
+
+    document.addEventListener("pointerleave", () => {
+      mouse.active = false;
+      if (hotCard) { hotCard.style.setProperty("--sa", "0"); hotCard = null; }
+    });
+
+    window.addEventListener("pointerdown", (e) => {
+      if (!fxEnabled) return;
+      ripples.push({ x: e.clientX, y: e.clientY, r: 10, alpha: 0.62 });
+      for (const p of particles) {
+        const dx = p.x - e.clientX, dy = p.y - e.clientY;
+        const d = Math.hypot(dx, dy);
+        if (d > 1 && d < 220) {
+          const push = (1 - d / 220) * 2.4;
+          p.vx += (dx / d) * push;
+          p.vy += (dy / d) * push;
+        }
+      }
+    }, { passive: true });
+
+    function frame() {
+      if (fxEnabled && !document.hidden) {
+        mouse.x += (mouse.tx - mouse.x) * 0.10;
+        mouse.y += (mouse.ty - mouse.y) * 0.10;
+        rootStyle.setProperty("--mx-global", mouse.x.toFixed(1) + "px");
+        rootStyle.setProperty("--my-global", mouse.y.toFixed(1) + "px");
+        const px = ((mouse.x / Math.max(1, W)) - 0.5) * -36;
+        const py = ((mouse.y / Math.max(1, H)) - 0.5) * -26;
+        rootStyle.setProperty("--px", px.toFixed(1) + "px");
+        rootStyle.setProperty("--py", py.toFixed(1) + "px");
+
+        ctx.clearRect(0, 0, W, H);
+
+        for (let i = 0; i < particles.length; ++i) {
+          const p = particles[i];
+          if (mouse.active) {
+            const dx = mouse.x - p.x, dy = mouse.y - p.y;
+            const d = Math.hypot(dx, dy);
+            if (d > 24 && d < 240) {
+              const pull = (1 - d / 240) * 0.025;
+              p.vx += (dx / d) * pull;
+              p.vy += (dy / d) * pull;
+            }
+          }
+          p.vx *= 0.992;
+          p.vy = p.vy * 0.994 - 0.0014;
+          p.x += p.vx;
+          p.y += p.vy;
+          if (p.y < -12) { particles[i] = makeParticle(false); continue; }
+          if (p.x < -12) p.x = W + 10;
+          else if (p.x > W + 12) p.x = -10;
+
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+          ctx.fillStyle = `rgba(${p.hue}, ${p.alpha})`;
+          ctx.fill();
+
+          for (let j = i + 1; j < particles.length; ++j) {
+            const q = particles[j];
+            const dist = Math.hypot(p.x - q.x, p.y - q.y);
+            if (dist < 135) {
+              const la = (1 - dist / 135) * 0.20;
+              ctx.strokeStyle = `rgba(245, 158, 11, ${la.toFixed(3)})`;
+              ctx.lineWidth = 0.85;
+              ctx.beginPath();
+              ctx.moveTo(p.x, p.y);
+              ctx.lineTo(q.x, q.y);
+              ctx.stroke();
+            }
+          }
+
+          if (mouse.active) {
+            const md = Math.hypot(p.x - mouse.x, p.y - mouse.y);
+            if (md < 175) {
+              const ma = (1 - md / 175) * 0.40;
+              ctx.strokeStyle = `rgba(${p.hue}, ${ma.toFixed(3)})`;
+              ctx.lineWidth = 1.05;
+              ctx.beginPath();
+              ctx.moveTo(p.x, p.y);
+              ctx.lineTo(mouse.x, mouse.y);
+              ctx.stroke();
+            }
+          }
+        }
+
+        for (let i = ripples.length - 1; i >= 0; --i) {
+          const rp = ripples[i];
+          rp.r += 5.0;
+          rp.alpha *= 0.94;
+          if (rp.alpha < 0.02) { ripples.splice(i, 1); continue; }
+          ctx.beginPath();
+          ctx.arc(rp.x, rp.y, rp.r, 0, Math.PI * 2);
+          ctx.strokeStyle = `rgba(245, 158, 11, ${rp.alpha.toFixed(3)})`;
+          ctx.lineWidth = 1.7;
+          ctx.stroke();
+        }
+      }
+      requestAnimationFrame(frame);
+    }
+
+    resize();
+    window.addEventListener("resize", resize, { passive: true });
+    requestAnimationFrame(frame);
+  })();
 })();
 </script>
 </body>
@@ -5715,6 +6295,15 @@ class StatusWebHandler(BaseHTTPRequestHandler):
         qs = urllib.parse.parse_qs(parsed.query)
         if path in ("/", "/index.html"):
             self.send_html(200, INDEX_HTML)
+        elif path in ("/favicon.svg", "/favicon.ico"):
+            raw = FAVICON_SVG.encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "image/svg+xml; charset=utf-8")
+            self.send_header("Cache-Control", "public, max-age=86400")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
         elif path == "/health":
             self.send_json(200, {"ok": True, "service": "svencoop-status-web"})
         elif path == "/api/overview":
