@@ -3964,6 +3964,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
     <div class="section-head">
       <h2 class="section-title">服务器状态 Dashboard</h2>
       <div class="section-meta">
+        <span class="meta-pill">服务器物理位置: <strong>示例地区</strong></span>
         <span class="meta-pill">当前地图: <strong id="curMap">-</strong></span>
         <span class="meta-pill">在线人数: <strong id="curPlayers">0 / 8</strong></span>
       </div>
