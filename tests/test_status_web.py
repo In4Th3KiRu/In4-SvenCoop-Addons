@@ -685,18 +685,30 @@ class StatusWebTest(unittest.TestCase):
             self.addCleanup(srv.shutdown)
 
             with urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=2) as r:
+                self.assertEqual(r.headers.get("X-Frame-Options"), "DENY")
+                self.assertEqual(r.headers.get("Referrer-Policy"), "no-referrer")
+                self.assertEqual(r.headers.get("X-Content-Type-Options"), "nosniff")
                 html = r.read().decode("utf-8")
                 self.assertIn("window.__SC_PUBLIC_READONLY__=true;", html)
                 self.assertIn("仅加入内网用户可用", html)
+                self.assertIn("本服采用 Tailscale / WireGuard 全程加密", html)
+                self.assertNotIn("adminModal", html)
+                self.assertNotIn("adminTokenInput", html)
+                self.assertNotIn("/api/admin/", html)
+                self.assertNotIn("STEAM_0:1:123456", html)
 
             with urllib.request.urlopen(f"http://127.0.0.1:{port}/robots.txt", timeout=2) as r:
                 txt = r.read().decode("utf-8")
                 self.assertIn("Disallow: /", txt)
 
+            with web._public_cache_lock:
+                web._public_cache.clear()
             with web._chat_lock:
                 web._chat_history.append({"key": "priv1", "sender": "SecretUser", "text": "private-chat-msg", "source": "game", "time": "12:00:00"})
             try:
                 with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/overview", timeout=2) as r:
+                    self.assertEqual(r.headers.get("Cache-Control"), "public, max-age=3")
+                    self.assertEqual(r.headers.get("X-Frame-Options"), "DENY")
                     raw_ov = r.read().decode("utf-8")
                     self.assertNotIn("private-chat-msg", raw_ov)
                     self.assertNotIn("SecretUser", raw_ov)

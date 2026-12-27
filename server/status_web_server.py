@@ -29,6 +29,22 @@ BIND_HOSTS = ("127.0.0.1", "127.0.0.2")
 BIND_PORT = 8082
 PUBLIC_READONLY_HOST = "127.0.0.1"
 PUBLIC_READONLY_PORT = 8083
+PUBLIC_CACHE_TTL_SEC = 3.0
+
+_public_cache_lock = threading.Lock()
+_public_cache = {}
+
+
+def get_public_cached(key, builder_fn, now_fn=time.time):
+    now = now_fn()
+    with _public_cache_lock:
+        entry = _public_cache.get(key)
+        if entry is not None and (now - entry[0]) < PUBLIC_CACHE_TTL_SEC:
+            return entry[1]
+    val = builder_fn()
+    with _public_cache_lock:
+        _public_cache[key] = (now, val)
+    return val
 BOT_API_BASE = "http://127.0.0.1:8081"
 SVEN_DIR = "/path/to/svends"
 TOKEN_FILE = os.path.join(SVEN_DIR, "bot_api_token.txt")
@@ -214,6 +230,7 @@ DEFAULT_ANNOUNCEMENTS = {
                 "优化状态站动态背景与交互动效体验。",
                 "新增公网只读状态访问入口，未加入内网的伙伴也可直接查看在线状态、排行榜、百科图鉴与地图池（游戏联机与网页互动功能仍仅限内网）。",
                 "优化公网只读站隐私保护策略（聊天与榜单脱敏匿名展示）。",
+                "新增公网短缓存、安全响应头与「本服采用 Tailscale / WireGuard 全程加密」提示。",
                 "新增「相关链接」板块，汇总本服与各类开源依赖的 GitHub 仓库并致谢。",
             ],
         },
@@ -3825,6 +3842,24 @@ INDEX_HTML = r"""<!DOCTYPE html>
   .boss-card.t2 .boss-tier { background: rgba(168, 85, 247, 0.2); color: #d8b4fe; }
   .boss-bar-fill { height: 100%; border-radius: 999px; background: linear-gradient(90deg, #dc2626, #f97316); transition: width 0.35s ease; }
 
+  /* Encryption assurance bar on Overview */
+  .enc-banner {
+    margin-top: 14px;
+    padding: 10px 14px;
+    border-radius: 10px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    font-size: 12.5px;
+    color: #86efac;
+    background: linear-gradient(90deg, rgba(34, 197, 94, 0.06), rgba(56, 189, 248, 0.06));
+    border: 1px solid rgba(34, 197, 94, 0.24);
+  }
+  .enc-banner strong { color: #bbf7d0; }
+  .enc-banner svg { flex-shrink: 0; color: #4ade80; }
+
   .foot {
     margin-top: 28px;
     text-align: center;
@@ -4219,10 +4254,10 @@ INDEX_HTML = r"""<!DOCTYPE html>
         <span style="color:var(--text-muted);font-family:var(--sans)">游戏服</span>
         <span id="addrText">127.0.0.1:27015</span>
       </button>
-      <button class="chip-btn sans" id="adminBtn" type="button" title="服主/管理员运维控制台（需要管理口令）">
+      <!--ADMIN_BTN_START--><button class="chip-btn sans" id="adminBtn" type="button" title="服主/管理员运维控制台（需要管理口令）">
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
         管理台
-      </button>
+      </button><!--ADMIN_BTN_END-->
       <button class="chip-btn sans" id="alertBtn" type="button" title="开启后有人进服或切图时发出提醒">
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
         <span id="alertBtnText">开黑提醒</span>
@@ -4432,6 +4467,10 @@ INDEX_HTML = r"""<!DOCTYPE html>
           </div>
         </section>
       </div>
+    </div>
+    <div class="enc-banner" role="note">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
+      <span><strong>本服采用 Tailscale / WireGuard 全程加密</strong> · 游戏联机与内网管理不暴露公网端口</span>
     </div>
   </div>
 
@@ -4754,7 +4793,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
   </div>
 </div>
 
-<!-- 管理员运维控制台弹窗 -->
+<!--ADMIN_MODAL_START--><!-- 管理员运维控制台弹窗 -->
 <div class="modal-backdrop" id="adminBackdrop" role="dialog" aria-modal="true" aria-label="管理员运维控制台">
   <div class="profile-modal" id="adminModal">
     <div class="pf-head">
@@ -4829,13 +4868,14 @@ INDEX_HTML = r"""<!DOCTYPE html>
     </div>
   </div>
 </div>
+<!--ADMIN_MODAL_END-->
 
 <div class="toast" id="toast"></div>
 
 <script>
 (() => {
-  const REFRESH_MS = 3000;
   const PUBLIC_READONLY = Boolean(window.__SC_PUBLIC_READONLY__);
+  const REFRESH_MS = PUBLIC_READONLY ? 10000 : 3000;
   const RO_TIP = "仅加入内网用户可用";
   let state = null;
   let serverOffsetMs = 0; // localNow + serverOffsetMs ≈ serverNow
@@ -4961,7 +5001,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
           </div>
           <strong>${gameOnline ? "当前暂无玩家在线" : "游戏服务器当前离线"}</strong>
-          <span>${gameOnline ? "玩家进入服务器后将在 3 秒内自动出现在此列表" : "请先启动 Sven Co-op 服务端后刷新页面"}</span>
+          <span>${gameOnline ? `玩家进入服务器后将在 ${PUBLIC_READONLY ? 10 : 3} 秒内自动出现在此列表` : "请先启动 Sven Co-op 服务端后刷新页面"}</span>
         </div>`;
       return;
     }
@@ -6392,6 +6432,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
   $("modalBackdrop").addEventListener("click", (e) => {
     if (e.target === $("modalBackdrop")) closeModal();
   });
+  /*ADMIN_JS_START*/
   // Admin Console (Item 10)
   let adminToken = "";
   try { adminToken = sessionStorage.getItem("sven_admin_tok") || ""; } catch {}
@@ -6549,12 +6590,14 @@ INDEX_HTML = r"""<!DOCTYPE html>
     showToast(data.message || "操作完成");
     if (data.ok) loadAdminRoles();
   });
+  /*ADMIN_JS_END*/
 
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
       closeModal();
       closeProfileModal();
-      $("adminBackdrop").classList.remove("open");
+      const ab = $("adminBackdrop");
+      if (ab) ab.classList.remove("open");
     }
   });
 
@@ -6611,7 +6654,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
   }, REFRESH_MS);
   setInterval(() => {
     if (!document.hidden) loadActivity();
-  }, 15000);
+  }, PUBLIC_READONLY ? 30000 : 15000);
   setInterval(updateCooldownTicks, 1000);
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden) fetchOverview();
@@ -6810,7 +6853,11 @@ INDEX_HTML = r"""<!DOCTYPE html>
 def render_index_html(public_readonly=False):
     if not public_readonly:
         return INDEX_HTML
-    return INDEX_HTML.replace(
+    html = INDEX_HTML
+    html = re.sub(r"<!--ADMIN_BTN_START-->.*?<!--ADMIN_BTN_END-->", "", html, flags=re.S)
+    html = re.sub(r"<!--ADMIN_MODAL_START-->.*?<!--ADMIN_MODAL_END-->", "", html, flags=re.S)
+    html = re.sub(r"/\*ADMIN_JS_START\*/.*?/\*ADMIN_JS_END\*/", "", html, flags=re.S)
+    return html.replace(
         "<script>\n(() => {",
         "<script>window.__SC_PUBLIC_READONLY__=true;</script>\n<script>\n(() => {",
         1,
@@ -6820,12 +6867,20 @@ def render_index_html(public_readonly=False):
 class StatusWebHandler(BaseHTTPRequestHandler):
     public_readonly = False
 
-    def send_json(self, code, obj):
+    def send_security_headers(self):
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+
+    def send_json(self, code, obj, cache_control=None):
         body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+        if cache_control is None:
+            cache_control = "public, max-age=3" if (self.public_readonly and code == 200) else "no-store"
         self.send_response(code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Cache-Control", "no-store")
-        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Cache-Control", cache_control)
+        self.send_security_headers()
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
@@ -6835,7 +6890,7 @@ class StatusWebHandler(BaseHTTPRequestHandler):
         self.send_response(code)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Cache-Control", "no-store")
-        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_security_headers()
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
@@ -6844,7 +6899,7 @@ class StatusWebHandler(BaseHTTPRequestHandler):
         self.send_response(code)
         self.send_header("Content-Type", content_type)
         self.send_header("Cache-Control", cache_control)
-        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_security_headers()
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         self.wfile.write(data)
@@ -6860,17 +6915,15 @@ class StatusWebHandler(BaseHTTPRequestHandler):
             self.send_bytes(200, raw, "text/plain; charset=utf-8", cache_control="public, max-age=86400")
         elif path in ("/favicon.svg", "/favicon.ico"):
             raw = FAVICON_SVG.encode("utf-8")
-            self.send_response(200)
-            self.send_header("Content-Type", "image/svg+xml; charset=utf-8")
-            self.send_header("Cache-Control", "public, max-age=86400")
-            self.send_header("X-Content-Type-Options", "nosniff")
-            self.send_header("Content-Length", str(len(raw)))
-            self.end_headers()
-            self.wfile.write(raw)
+            self.send_bytes(200, raw, "image/svg+xml; charset=utf-8", cache_control="public, max-age=86400")
         elif path == "/health":
-            self.send_json(200, {"ok": True, "service": "svencoop-status-web", "readonly": bool(self.public_readonly)})
+            self.send_json(200, {"ok": True, "service": "svencoop-status-web", "readonly": bool(self.public_readonly)}, cache_control="no-store")
         elif path == "/api/overview":
-            self.send_json(200, build_overview(public_readonly=self.public_readonly))
+            if self.public_readonly:
+                ov = get_public_cached("overview", lambda: build_overview(public_readonly=True))
+                self.send_json(200, ov)
+            else:
+                self.send_json(200, build_overview(public_readonly=False))
         elif path == "/api/avatar":
             if self.public_readonly:
                 self.send_json(403, {"ok": False, "error": "仅加入内网用户可用"})
@@ -6906,51 +6959,66 @@ class StatusWebHandler(BaseHTTPRequestHandler):
         elif path == "/api/announcements":
             self.send_json(200, get_announcements_payload())
         elif path == "/api/activity":
-            act = get_activity_payload(include_watchdog=not self.public_readonly)
             if self.public_readonly:
-                act = {"events": _mask_player_rows(act.get("events")), "watchdog": []}
+                act = get_public_cached(
+                    "activity",
+                    lambda: {"events": _mask_player_rows(get_activity_payload(include_watchdog=False).get("events")), "watchdog": []},
+                )
+            else:
+                act = get_activity_payload(include_watchdog=True)
             self.send_json(200, act)
         elif path == "/api/maps":
             payload = dict(get_maps_payload())
             payload["nominated"] = get_nominated_maps()
             self.send_json(200, payload)
         elif path == "/api/daily_boards":
-            db = get_daily_boards_payload()
             if self.public_readonly:
-                db = {
-                    "date": db.get("date", ""),
-                    "since": db.get("since", ""),
-                    "kills_top": _mask_player_rows(db.get("kills_top")),
-                    "play_top": _mask_player_rows(db.get("play_top")),
-                    "levels_top": _mask_player_rows(db.get("levels_top")),
-                    "deaths_top": _mask_player_rows(db.get("deaths_top")),
-                    "headshots_top": _mask_player_rows(db.get("headshots_top")),
-                    "chain_top": _mask_player_rows(db.get("chain_top")),
-                }
-            self.send_json(200, db)
+                def _pub_daily():
+                    db = get_daily_boards_payload()
+                    return {
+                        "date": db.get("date", ""),
+                        "since": db.get("since", ""),
+                        "kills_top": _mask_player_rows(db.get("kills_top")),
+                        "play_top": _mask_player_rows(db.get("play_top")),
+                        "levels_top": _mask_player_rows(db.get("levels_top")),
+                        "deaths_top": _mask_player_rows(db.get("deaths_top")),
+                        "headshots_top": _mask_player_rows(db.get("headshots_top")),
+                        "chain_top": _mask_player_rows(db.get("chain_top")),
+                    }
+                self.send_json(200, get_public_cached("daily_boards", _pub_daily))
+            else:
+                self.send_json(200, get_daily_boards_payload())
         elif path == "/api/xp_top":
             try:
                 limit = int(qs.get("limit", ["20"])[0])
             except (ValueError, TypeError):
                 limit = 20
             limit = max(1, min(50, limit))
-            try:
-                code, data = call_bot_api("GET", f"/api/xp_top?limit={limit}", timeout=4.0)
-                if code == 200 and isinstance(data, dict):
-                    if self.public_readonly:
-                        top_rows = _mask_player_rows(data.get("top") or [])
-                        data = {**data, "top": top_rows}
-                    else:
+            if self.public_readonly:
+                def _pub_xp_top():
+                    code, data = call_bot_api("GET", f"/api/xp_top?limit={limit}", timeout=4.0)
+                    if code == 200 and isinstance(data, dict):
+                        return 200, {**data, "top": _mask_player_rows(data.get("top") or [])}
+                    return 502, {"top": [], "message": "内网 API 返回异常"}
+                try:
+                    code, payload = get_public_cached(f"xp_top_{limit}", _pub_xp_top)
+                    self.send_json(code, payload)
+                except Exception:
+                    self.send_json(502, {"top": [], "message": "无法连接游戏内网 API"})
+            else:
+                try:
+                    code, data = call_bot_api("GET", f"/api/xp_top?limit={limit}", timeout=4.0)
+                    if code == 200 and isinstance(data, dict):
                         roles = get_admin_roles()
                         for row in (data.get("top") or []):
                             if isinstance(row, dict):
                                 sid = str(row.get("steamid") or "")
                                 row["role"] = roles.get(sid, "")
-                    self.send_json(200, data)
-                else:
-                    self.send_json(502, {"top": [], "message": "内网 API 返回异常"})
-            except Exception:
-                self.send_json(502, {"top": [], "message": "无法连接游戏内网 API"})
+                        self.send_json(200, data)
+                    else:
+                        self.send_json(502, {"top": [], "message": "内网 API 返回异常"})
+                except Exception:
+                    self.send_json(502, {"top": [], "message": "无法连接游戏内网 API"})
         elif path == "/api/player":
             if self.public_readonly:
                 self.send_json(403, {"found": False, "ok": False, "status": "readonly", "message": "仅加入内网用户可用"})
