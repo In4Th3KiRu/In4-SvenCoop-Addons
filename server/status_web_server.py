@@ -1971,8 +1971,13 @@ def build_overview(now_fn=time.time, public_readonly=False):
         recent = [
             {
                 **r,
-                "player": mask_player_name(r.get("player", "")),
+                "player_name": mask_player_name(r.get("player_name") or r.get("player") or ""),
                 "voter": mask_player_name(r.get("voter", "")) if r.get("voter") else "",
+                "detail": re.sub(
+                    r"与\s*(.+?)\s*互换位置",
+                    lambda m: f"与 {mask_player_name(m.group(1))} 互换位置",
+                    str(r.get("detail") or ""),
+                ),
                 "steamid": "",
             }
             for r in recent
@@ -1988,7 +1993,7 @@ def build_overview(now_fn=time.time, public_readonly=False):
             world_events = {
                 **world_events,
                 "bosses": [
-                    {**b, "mvp": mask_player_name(b.get("mvp", "")) if b.get("mvp") else ""}
+                    {**b, "mvp_name": mask_player_name(b.get("mvp_name") or b.get("mvp") or "") if (b.get("mvp_name") or b.get("mvp")) else ""}
                     for b in world_events["bosses"]
                     if isinstance(b, dict)
                 ],

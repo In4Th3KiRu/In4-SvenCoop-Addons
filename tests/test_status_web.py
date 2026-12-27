@@ -705,19 +705,46 @@ class StatusWebTest(unittest.TestCase):
                 web._public_cache.clear()
             with web._chat_lock:
                 web._chat_history.append({"key": "priv1", "sender": "SecretUser", "text": "private-chat-msg", "source": "game", "time": "12:00:00"})
+            with web._rtd_lock:
+                web._recent_rtd.appendleft({
+                    "ts": int(time.time()),
+                    "time_text": "12:00:01",
+                    "steamid": "STEAM_0:1:54321",
+                    "player_name": "Finn Macauley",
+                    "voter": "In4Th3KiRu",
+                    "effect_id": 18,
+                    "effect_name": "随机换位恶作剧",
+                    "detail": "与 PonySparrow 互换位置",
+                })
+            fake_events = {
+                "event": None,
+                "bosses": [{"tier": 2, "hp": 100, "max_hp": 500, "pct": 20.0, "mvp_name": "Finn Macauley", "mvp_dmg": 400, "name": "史诗·测试怪"}],
+            }
             try:
-                with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/overview", timeout=2) as r:
+                with patch.object(web, "get_world_events", return_value=fake_events), \
+                     urllib.request.urlopen(f"http://127.0.0.1:{port}/api/overview", timeout=2) as r:
                     self.assertEqual(r.headers.get("Cache-Control"), "public, max-age=3")
                     self.assertEqual(r.headers.get("X-Frame-Options"), "DENY")
                     raw_ov = r.read().decode("utf-8")
                     self.assertNotIn("private-chat-msg", raw_ov)
                     self.assertNotIn("SecretUser", raw_ov)
+                    self.assertNotIn("STEAM_0:1:54321", raw_ov)
+                    self.assertNotIn("Finn Macauley", raw_ov)
+                    self.assertNotIn("In4Th3KiRu", raw_ov)
+                    self.assertNotIn("PonySparrow", raw_ov)
                     ov = json.loads(raw_ov)
                     self.assertTrue(ov["public_readonly"])
                     self.assertEqual(ov["chat_messages"], [])
+                    self.assertEqual(ov["recent_rtd"][0]["player_name"], "Fin**********")
+                    self.assertEqual(ov["recent_rtd"][0]["voter"], "In4*******")
+                    self.assertEqual(ov["recent_rtd"][0]["steamid"], "")
+                    self.assertEqual(ov["recent_rtd"][0]["detail"], "与 Pon******** 互换位置")
+                    self.assertEqual(ov["world_events"]["bosses"][0]["mvp_name"], "Fin**********")
             finally:
                 with web._chat_lock:
                     web._chat_history.clear()
+                with web._rtd_lock:
+                    web._recent_rtd.clear()
 
             with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/activity", timeout=2) as r:
                 raw_act = r.read().decode("utf-8")
