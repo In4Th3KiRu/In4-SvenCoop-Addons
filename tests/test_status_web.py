@@ -577,3 +577,38 @@ class StatusWebTest(unittest.TestCase):
             self.assertEqual(p1["headshots_top"][0]["value"], 10)
             self.assertEqual(len(p1["chain_top"]), 3)
             self.assertEqual([r["value"] for r in p1["chain_top"]], [77, 60, 50])
+
+    def test_wiki_and_announcements_endpoints(self):
+        ann_file = self.root / "web_announcements.json"
+        ann_file.write_text(
+            json.dumps({"changelog": [{"date": "2026-12-28", "tag": "map", "tag_label": "地图", "title": "测试更新", "items": ["新增 2 张社区地图"]}]}, ensure_ascii=False),
+            encoding="utf-8",
+        )
+        with patch.object(web, "ANNOUNCEMENTS_FILE", str(ann_file)):
+            srv = ThreadingHTTPServer(("127.0.0.1", 0), web.StatusWebHandler)
+            port = srv.server_address[1]
+            t = threading.Thread(target=srv.serve_forever, daemon=True)
+            t.start()
+            self.addCleanup(srv.server_close)
+            self.addCleanup(srv.shutdown)
+
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=2) as r:
+                html = r.read().decode("utf-8")
+                self.assertIn("百科图鉴", html)
+                self.assertIn("服务器公告", html)
+
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/wiki", timeout=2) as r:
+                w = json.loads(r.read().decode("utf-8"))
+                self.assertEqual(len(w["weapons"]), 28)
+                self.assertEqual(sum(len(x["ults"]) for x in w["weapons"]), 84)
+                self.assertEqual(len(w["skills"]), 11)
+                self.assertEqual(len(w["rtd_effects"]), 20)
+                cmds = " ".join(c["cmd"] for c in w["commands"])
+                self.assertNotIn("!ult admin", cmds)
+                self.assertNotIn("!farm difficulty", cmds)
+
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/announcements", timeout=2) as r:
+                a = json.loads(r.read().decode("utf-8"))
+                self.assertIn("title", a["pinned"])
+                self.assertEqual(a["changelog"][0]["date"], "2026-12-28")
+                self.assertTrue(len(a["changelog"]) >= 5)

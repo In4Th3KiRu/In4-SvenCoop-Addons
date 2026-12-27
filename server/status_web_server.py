@@ -48,6 +48,7 @@ WEB_SUPPLY_CD_FILE = os.path.join(SVEN_DIR, "web_supply_cooldown.json")
 WEB_NOM_REQ_FILE = os.path.join(STORE_DIR, "web_nom_req.txt")
 WEB_NOM_LIST_FILE = os.path.join(STORE_DIR, "web_nom_list.txt")
 WEB_CHAT_HISTORY_FILE = os.path.join(SVEN_DIR, "web_chat_history.json")
+ANNOUNCEMENTS_FILE = os.path.join(SVEN_DIR, "web_announcements.json")
 
 SUPPLY_COOLDOWN_SEC = 1800  # 30 minutes global cooldown
 
@@ -148,6 +149,90 @@ def get_activity_payload(force=False, now_fn=time.time):
         _activity_cache["ts"] = now
         _activity_cache["data"] = payload
     return payload
+
+
+WIKI_DATA = json.loads(r'''{"weapons":[{"name":"撬棍","code":"crowbar","group":"近战","passive":"近战击杀恢复血甲各 5～50，随等级提高，满级攻速加成 100%。二觉每三挥释放射程 720 的剑气，三觉每杀再回血甲各 25，四觉击杀可延长 0.5 秒，额外最多 15 秒，拔刀斩除外。五觉普通挥击用 5 条射线，大招用 9 条。击杀可减冷却 1 秒。","awaken":"远击 → 剑气 → 血甲75 → 延时 → 万剑归宗","ults":[{"tier":"满级","name":"黑山剑圣","dur":"18 秒","cd":"60 秒","desc":"移速和伤害各 ×2、攻速 ×3，近战距离 96，适合边跑边清怪。"},{"tier":"三觉","name":"拔刀斩","dur":"20 秒","cd":"65 秒","desc":"5 次冲刺斩，命中 ×8，减伤 90%，击杀补 1 次。"},{"tier":"五觉","name":"万剑归宗","dur":"25 秒","cd":"80 秒","desc":"移速达 250%，每杀回血甲各 100，周期攻击 420 内最多 12 个目标。"}]},{"name":"管钳","code":"pipewrench","group":"近战","passive":"共享近战击杀回复和等级攻速。一觉伤害 ×2，二觉追加冲击，三觉对精英 ×1.5，四觉攻速 ×4，五觉重击追加 50% 折算生命伤害。","awaken":"重锤 → 冲击 → 破甲 → 加速 → 一锤定音","ults":[{"tier":"满级","name":"雷神降临","dur":"18 秒","cd":"60 秒","desc":"距离 128，重击 ×6，附带溅射和最多 5 个目标的连锁。"},{"tier":"三觉","name":"大地震颤","dur":"20 秒","cd":"65 秒","desc":"砸地冲击覆盖 500 范围，伤害 ×8。"},{"tier":"五觉","name":"一拳超人","dur":"20 秒","cd":"90 秒","desc":"减伤 90%，重击 ×30，另加 30% 折算生命伤害。"}]},{"name":"Glock","code":"glock","group":"手枪","passive":"双枪会给你答案。连续击杀从第 2 杀起每层攻速 +3%，无固定层数上限，吸血 20%。一觉攻速 ×1.5，二觉吸血升至 40%，三觉每层提至 5%，四觉断连短暂保留一半层数，五觉追加 2 次攻击。","awaken":"拔枪 → 吸血 → 枪斗术 → 保留层数 → 双枪完全体","ults":[{"tier":"满级","name":"子弹时间","dur":"12 秒","cd":"50 秒","desc":"只强化自己，移速 ×2、攻速 ×4、减伤 75%，自动瞄准，不改变全服时间。"},{"tier":"三觉","name":"双枪完全体","dur":"15 秒","cd":"45 秒","desc":"伤害 ×3、吸血 100%，周期攻击最多 5 个目标，击杀延长 0.3 秒，最多额外 15 秒。"},{"tier":"五觉","name":"永动机","dur":"10 秒","cd":"60 秒","desc":"攻速 ×4，周期打击最多 8 个目标。每杀增伤 20%、回血甲各 20，刷新 10 秒窗口，总时长最多 60 秒。"}]},{"name":"沙漠之鹰","code":"eagle","group":"手枪","passive":"手炮。命中引爆，初始半径 160。一觉伤害 ×1.75，二觉半径 240，三觉在 0.2 秒后复爆，四觉追加破片，五觉每 5 发打出重炮。","awaken":"大口径 → 高爆 → 复爆 → 破片 → 人间大炮","ults":[{"tier":"满级","name":"黑洞手炮","dur":"15 秒","cd":"50 秒","desc":"伤害 ×5，半径 400，吸引周围敌人 2 秒。"},{"tier":"三觉","name":"轨道轰炸已授权","dur":"12 秒","cd":"60 秒","desc":"延迟 0.5 秒轰击 450 范围，造成 3000 加 10% 折算生命伤害。"},{"tier":"五觉","name":"一枪一个小太阳","dur":"20 秒","cd":"65 秒","desc":"伤害 ×6、爆炸半径 ×3、射速 ×2.5，每 3 发追加 1500 伤害。"}]},{"name":"左轮","code":"357","group":"手枪","passive":"幸运的卢克。子弹贯穿，处决按目标生命加 1 计算，减伤可能使敌人存活。一觉射速 ×2，二觉加宽判定，三觉弹射 2 个目标，四觉第六弹免费并爆炸，五觉每 6 杀触发前方处决。","awaken":"快枪 → 宽弹道 → 弹射 → 第六弹 → 死神之眼","ults":[{"tier":"满级","name":"最后的六发","dur":"30 秒","cd":"45 秒","desc":"最多打出 6 发特殊弹。第 2、4 发连锁，第 3 发爆炸，第 5 发聚怪，第 6 发范围处决。"},{"tier":"三觉","name":"弹射猎杀","dur":"15 秒","cd":"55 秒","desc":"射速 ×4，最多弹射 20 个目标。"},{"tier":"五觉","name":"死神之眼","dur":"15 秒","cd":"60 秒","desc":"每 0.2 秒搜寻 1600 内最多 3 个目标，击杀减 1 秒冷却。"}]},{"name":"MP5","code":"mp5","group":"冲锋枪","passive":"满级基础伤害 300%。持续打同一目标最高 ×4，二觉穿透，三觉集中火力上限 ×6，五觉在大招中追加 4 次攻击。","awaken":"精准 → 穿甲 → 集中 → 延时 → 智能杀戮","ults":[{"tier":"满级","name":"超级瞄准已部署","dur":"12 秒","cd":"50 秒","desc":"自动锁头，主射伤害 ×2，消除扩散和后坐力。"},{"tier":"三觉","name":"智能追踪弹","dur":"18 秒","cd":"55 秒","desc":"额外伤害倍率 ×1.5，周期追击最多 3 个目标。"},{"tier":"五觉","name":"清除协议","dur":"20 秒","cd":"70 秒","desc":"额外倍率 ×2，周期攻击最多 10 个目标，每 10 杀触发爆炸，击杀另减 0.5 秒冷却。"}]},{"name":"单 UZI","code":"uzi","group":"冲锋枪","passive":"满级基础伤害 300%。一觉移速 130%，二觉移动攻击 ×3，三觉空中攻击 ×2，四觉击杀后 2 秒移速 180%，五觉移动射击追加 2 次攻击。","awaken":"轻量 → 跑打 → 空中 → 机动 → 追踪","ults":[{"tier":"满级","name":"超级瞄准已部署","dur":"12 秒","cd":"50 秒","desc":"自动锁头，主射伤害 ×2，消除扩散和后坐力。"},{"tier":"三觉","name":"极速猎杀","dur":"18 秒","cd":"55 秒","desc":"移速 300%，移动射击 ×5。"},{"tier":"五觉","name":"闪电侠","dur":"25 秒","cd":"75 秒","desc":"移速 300%，减伤 75%，周期追击最多 6 个目标。"}]},{"name":"双 UZI","code":"uziakimbo","group":"冲锋枪","passive":"满级基础伤害 300%。一觉弹匣上限提高到 300，二觉追加 1 个目标，三觉追加 2 个，四觉持续扫射可达 ×4，五觉大招中追加 7 次攻击。","awaken":"扩容 → 双目标 → 弹幕 → 扫射 → 死亡华尔兹","ults":[{"tier":"满级","name":"超级瞄准已部署","dur":"12 秒","cd":"50 秒","desc":"自动锁头，主射伤害 ×2，消除扩散和后坐力。"},{"tier":"三觉","name":"左右开弓","dur":"18 秒","cd":"55 秒","desc":"命中时追加 3 次攻击。"},{"tier":"五觉","name":"死亡华尔兹","dur":"25 秒","cd":"80 秒","desc":"移速 250%，周期扫射最多 12 个目标。"}]},{"name":"M16","code":"m16","group":"M16","passive":"主弹匣 60～160，满级主射伤害 500%。子弹每 3 杀回 1 发榴弹，榴弹每 3 杀回 2 发，分开计数。二觉门槛降至 2 杀，三觉集束，四觉半径 330，五觉第一招每 8 发附送榴弹。","awaken":"穿甲 → 榴弹补给 → 集束 → 覆盖 → 战争机器","ults":[{"tier":"满级","name":"超级瞄准已部署","dur":"12 秒","cd":"50 秒","desc":"自动锁头，主射伤害 ×2，消除扩散和后坐力。"},{"tier":"三觉","name":"榴弹齐射","dur":"15 秒","cd":"60 秒","desc":"每 0.15 秒追加免费榴弹，主射每 5 发也发射榴弹。"},{"tier":"五觉","name":"战争机器","dur":"25 秒","cd":"85 秒","desc":"减伤 50%，额外倍率 ×2.5，每 5 发追加榴弹，每 10 杀触发轰击。"}]},{"name":"霰弹枪","code":"shotgun","group":"霰弹枪","passive":"穿甲子弹。每级伤害 +2%，满级合计 +200%，弹丸从 6 增至 12。穿甲走独立伤害判定。一觉 16 丸，二觉扩散减半，三觉穿透 2 个目标，四觉距离 120 内 ×4，五觉 24 丸。","awaken":"装药 → 缩口 → 穿透 → 近战 → 众生平等","ults":[{"tier":"满级","name":"化身张维克","dur":"15 秒","cd":"8 秒","desc":"移速 ×1.5、攻速 ×2、伤害 ×3，爆炸弹和临时无限弹，每杀回 10 生命、5 护甲。"},{"tier":"三觉","name":"龙息弹","dur":"20 秒","cd":"45 秒","desc":"攻速 ×3，追加 5 次灼烧，击杀引爆。"},{"tier":"五觉","name":"众生平等","dur":"20 秒","cd":"70 秒","desc":"24 丸按双倍模拟 48 丸，攻速 ×4，扩散降至 20%，穿透 5 个目标，每杀回血甲各 20。"}]},{"name":"M249","code":"m249","group":"机枪","passive":"子弹风暴。满级基础伤害 500%，持续开火逐发加速，最高 ×5。一觉击杀回匣提升至 10%，二觉稳定，三觉预热，四觉溅射，五觉每 80 发触发三倍爆发。","awaken":"弹链 → 稳定 → 预热 → 压制 → 金属风暴","ults":[{"tier":"满级","name":"钢铁堡垒","dur":"15 秒","cd":"25 秒","desc":"伤害 ×2，减伤 50%，每杀回 15 护甲。"},{"tier":"三觉","name":"火力全开","dur":"20 秒","cd":"50 秒","desc":"补充弹链并强化穿透，适合长走廊。"},{"tier":"五觉","name":"金属风暴","dur":"25 秒","cd":"75 秒","desc":"持续扫射时附加自动打击，最多覆盖 5 个目标。"}]},{"name":"迷你机枪","code":"minigun","group":"机枪","passive":"一觉移动 ×1.5，二觉缩短启动，三觉开火减伤，四觉对精英 ×3，五觉射击时减伤 70%。","awaken":"外骨骼 → 启动 → 装甲 → 贫铀 → 堡垒","ults":[{"tier":"满级","name":"重装机兵","dur":"20 秒","cd":"70 秒","desc":"移速 ×2、伤害 ×4、减伤 80%，无限弹链。"},{"tier":"三觉","name":"战争要塞","dur":"25 秒","cd":"75 秒","desc":"保护 1000 内的队友，提供 50% 减伤。"},{"tier":"五觉","name":"毁灭机甲","dur":"30 秒","cd":"90 秒","desc":"额外倍率 ×6，周期打击最多 10 个目标。"}]},{"name":"狙击枪","code":"sniperrifle","group":"狙击枪","passive":"30～60 发连狙，基础每分钟 300 发，贯穿目标。一觉间隔 0.15 秒，二觉远距离最高 ×4，三觉爆头回 30 发，四觉穿透每段增伤 50%，五觉爆头引爆。","awaken":"快射 → 猎杀 → 回弹 → 反器材 → 死神","ults":[{"tier":"满级","name":"致命一击","dur":"10 秒","cd":"15 秒","desc":"伤害 ×4，击杀补满弹匣。"},{"tier":"三觉","name":"鹰眼","dur":"18 秒","cd":"55 秒","desc":"自动瞄准，开火间隔 0.1 秒。"},{"tier":"五觉","name":"反物质狙击","dur":"20 秒","cd":"75 秒","desc":"使用宽度参数 150 的强化贯穿射线，附加五倍攻击。"}]},{"name":"弩","code":"crossbow","group":"弩","passive":"命中点范围伤害半径从 160 升至 280。一觉发射间隔 0.5 秒，二觉爆炸 ×2，三觉追加 2 箭，四觉击杀连锁，五觉大招追加 6 箭。","awaken":"弓弦 → 爆破 → 三箭 → 连锁 → 七箭","ults":[{"tier":"满级","name":"连发弩箭","dur":"10 秒","cd":"8 秒","desc":"间隔缩至 0.15 秒，临时无限弹，爆炸伤害 ×2。"},{"tier":"三觉","name":"爆裂箭雨","dur":"18 秒","cd":"50 秒","desc":"箭雨周期打击最多 5 个目标。"},{"tier":"五觉","name":"万箭齐发","dur":"25 秒","cd":"80 秒","desc":"箭雨覆盖最多 9 个目标，适合密集怪群。"}]},{"name":"RPG","code":"rpg","group":"火箭/传送","passive":"每 2 杀返 60 发，受库存上限限制。一觉伤害 ×2，五觉每 5 次命中触发强化核爆。","awaken":"高爆 → 高速 → 集束 → 五发 → 核弹","ults":[{"tier":"满级","name":"火箭风暴","dur":"10 秒","cd":"30 秒","desc":"临时无限弹，三发火箭相隔 0.09 秒发射，近墙仍要留出距离。"},{"tier":"三觉","name":"蜂巢导弹","dur":"15 秒","cd":"60 秒","desc":"追加 5 路模拟导弹攻击，不额外生成 5 个实体。"},{"tier":"五觉","name":"末日审判","dur":"20 秒","cd":"90 秒","desc":"伤害 ×11，追加 10 次辐射伤害，每 10 杀引爆。"}]},{"name":"传送枪","code":"displacer","group":"火箭/传送","passive":"主射速度 ×3，五觉每 3 次命中触发黑洞。与 RPG 共用专精等级，各练各的觉醒。","awaken":"节能 → 扩张 → 引力 → 坍缩 → 黑洞","ults":[{"tier":"满级","name":"传送枪风暴","dur":"10 秒","cd":"30 秒","desc":"连发 3 枚传送枪原生主射能量球，临时无限弹。"},{"tier":"三觉","name":"黑洞发生器","dur":"18 秒","cd":"60 秒","desc":"在 600 范围持续聚怪 5 秒。"},{"tier":"五觉","name":"虚空坍缩","dur":"25 秒","cd":"90 秒","desc":"以瞄准点为中心吸引 1000 内敌人，周期追加 4% 折算生命伤害。"}]},{"name":"高斯枪","code":"gauss","group":"能量武器","passive":"每杀回 10 能量。一觉强化蓄力，二觉每杀回 30，三觉宽度 ×2，四觉连锁 5 个目标，五觉蓄力追加脉冲。","awaken":"电容 → 回能 → 扩散 → 连锁 → 电磁炮","ults":[{"tier":"满级","name":"超电磁炮","dur":"12 秒","cd":"50 秒","desc":"伤害 ×5，强化宽光束。"},{"tier":"三觉","name":"电磁轨道炮","dur":"18 秒","cd":"60 秒","desc":"强化贯穿并产生 300 范围冲击。"},{"tier":"五觉","name":"天基离子炮","dur":"25 秒","cd":"90 秒","desc":"伤害 ×11，追加 480 范围打击。"}]},{"name":"胶子炮","code":"egon","group":"能量武器","passive":"每杀回 10 能量，持续照射提高伤害。二觉加宽光束，三觉分裂，四觉持续分解强化，五觉附加折算生命伤害。","awaken":"节能 → 扩宽 → 分裂 → 分解 → 湮灭","ults":[{"tier":"满级","name":"物质分解","dur":"15 秒","cd":"60 秒","desc":"最多分解 5 个目标，周期追加 2.5% 折算生命伤害。"},{"tier":"三觉","name":"等离子网络","dur":"20 秒","cd":"65 秒","desc":"连接最多 12 个目标，死亡引爆。"},{"tier":"五觉","name":"物质湮灭","dur":"25 秒","cd":"90 秒","desc":"最多 20 个目标，周期追加 10% 折算生命伤害和最高 2000 的递增伤害。"}]},{"name":"电击枪","code":"shockrifle","group":"能量武器","passive":"一觉提高 30% 充能，二觉伤害 ×2，四觉有 30% 麻痹机会，五觉每 10 发触发连锁。","awaken":"充能 → 高压 → 传导 → 麻痹 → 雷霆","ults":[{"tier":"满级","name":"十万伏特","dur":"12 秒","cd":"45 秒","desc":"射速 ×4，每秒落雷。"},{"tier":"三觉","name":"雷云风暴","dur":"20 秒","cd":"65 秒","desc":"雷云周期攻击最多 5 个目标。"},{"tier":"五觉","name":"雷神领域","dur":"25 秒","cd":"90 秒","desc":"移速 200%，最多攻击 25 个目标，伤害含 500 和 2.5% 折算生命。"}]},{"name":"蜂巢枪","code":"hornetgun","group":"能量武器","passive":"一觉强化自然补充 30%，二觉附毒，三觉追加 2 路攻击，四觉击杀传播，五觉重复追击。","awaken":"繁殖 → 毒刺 → 蜂群 → 寄生 → 天灾","ults":[{"tier":"满级","name":"蜂群天灾","dur":"15 秒","cd":"55 秒","desc":"蜂群自动追击敌人。"},{"tier":"三觉","name":"蜂后降临","dur":"25 秒","cd":"65 秒","desc":"周期打击最多 3 个目标，并提供 15 生命、10 护甲回复。"},{"tier":"五觉","name":"虫群之心","dur":"30 秒","cd":"90 秒","desc":"向最多 15 个目标传播蜂群攻击。"}]},{"name":"虫子","code":"snark","group":"虫群","passive":"满级基础伤害 300%。一觉虫子生命 ×2，二觉有 30% 机会获得精英词条，三觉可进化，四觉提升品质，五觉可出神话。","awaken":"培育 → 词条 → 进化 → 大师球 → 神话","ults":[{"tier":"满级","name":"宝可梦大师","dur":"10 秒","cd":"30 秒","desc":"强化手动投出的虫子，精英、稀有、史诗、传说的基础抽取权重为 10、20、40、30，另受觉醒影响。"},{"tier":"三觉","name":"大师球","dur":"20 秒","cd":"65 秒","desc":"尝试召出最多 5 只，传说和神话各 50%，召唤物持续 30 秒。"},{"tier":"五觉","name":"神兽降临","dur":"45 秒","cd":"100 秒","desc":"召出 1 只持续 45 秒的神兽，8 个词条，生命 ×100，咬击倍率 ×20。"}]},{"name":"抓钩","code":"grapple","group":"抓钩","passive":"吸血从 50% 提升至 75%，二觉伤害 ×2，三觉补 10 护甲，四觉减伤，五觉强化吞噬。","awaken":"汲取 → 强化 → 吞噬 → 强韧 → 深渊","ults":[{"tier":"满级","name":"深渊巨口","dur":"12 秒","cd":"45 秒","desc":"吸引 500 范围内的目标。"},{"tier":"三觉","name":"暴食","dur":"25 秒","cd":"60 秒","desc":"吞噬普通敌人，每次回 50 生命、增伤 20%，最多 20 层。"},{"tier":"五觉","name":"克苏鲁降临","dur":"25 秒","cd":"80 秒","desc":"触手攻击 800 内最多 8 个目标。"}]},{"name":"孢子发射器","code":"sporelauncher","group":"孢子","passive":"毒伤从 100 成长至 300。一觉强化 ×2，二觉对精英 ×1.5，四觉击杀留下毒云。","awaken":"强化 → 腐蚀 → 毒雾 → 传染 → 生化","ults":[{"tier":"满级","name":"T病毒泄漏","dur":"15 秒","cd":"50 秒","desc":"范围 ×2，射速 ×4。"},{"tier":"三觉","name":"瘟疫传播","dur":"20 秒","cd":"65 秒","desc":"染毒目标死亡时继续传播毒素。"},{"tier":"五觉","name":"生化危机","dur":"30 秒","cd":"90 秒","desc":"1000 范围周期追加 4% 折算生命伤害。"}]},{"name":"手雷","code":"handgrenade","group":"手雷","passive":"每 3 杀回 1 枚。一觉伤害 ×2，二觉范围 ×2，四觉追加 5 次爆破，五觉一次投掷 5 枚。","awaken":"装药 → 高爆 → 强化 → 集束 → 爆破","ults":[{"tier":"满级","name":"地毯式轰炸","dur":"8 秒","cd":"60 秒","desc":"向瞄准区域分批投下 40 次轰炸。"},{"tier":"三觉","name":"集束炸弹","dur":"18 秒","cd":"65 秒","desc":"爆炸追加 3 路集束攻击。"},{"tier":"五觉","name":"火力洗地","dur":"25 秒","cd":"90 秒","desc":"周期轰击最多 4 个目标。"}]},{"name":"遥控炸药","code":"satchel","group":"炸药","passive":"对精英伤害 ×2，二觉装药 ×3，三觉扩大爆炸，五觉追加轰炸。","awaken":"部署 → 装药 → 广域 → 感应 → 拆迁","ults":[{"tier":"满级","name":"炸弹已安放","dur":"15 秒","cd":"50 秒","desc":"跨武器标记最多 15 个目标，延迟 3 秒起爆，也可右键引爆。"},{"tier":"三觉","name":"人体炸弹","dur":"20 秒","cd":"65 秒","desc":"接近敌人时触发感应爆炸，最多处理 2 个目标。"},{"tier":"五觉","name":"连锁反应","dur":"25 秒","cd":"85 秒","desc":"连锁最多 5 个目标，每杀叠加 50% 直伤加成，最多 +1000%。"}]},{"name":"绊雷","code":"tripmine","group":"绊雷","passive":"击杀回 1 枚，一觉强化伤害 ×2，五觉强化激光。","awaken":"安装 → 穿透 → 识别 → 修复 → 射线","ults":[{"tier":"满级","name":"红色警戒","dur":"20 秒","cd":"60 秒","desc":"部署旋转激光，持续扫过周边。"},{"tier":"三觉","name":"自动防御炮台","dur":"30 秒","cd":"75 秒","desc":"部署定点防御，攻击最多 2 个目标。"},{"tier":"五觉","name":"激光切割室","dur":"35 秒","cd":"100 秒","desc":"覆盖 800 范围，对敌人减速 70%。"}]},{"name":"医疗包","code":"medkit","group":"医疗","passive":"每累计 100 点有效治疗和补甲获得 1 点进度，危急救援加 2 点，复活加 10 点。二觉加快治疗，三觉补甲，四觉群疗。","awaken":"强化 → 救援 → 回甲 → 群疗 → 圣光","ults":[{"tier":"满级","name":"英雄不朽","dur":"10 秒","cd":"90 秒","desc":"救起 1000 内符合条件的队友，提供恢复和 5 秒保护。"},{"tier":"三觉","name":"纳米激素","dur":"25 秒","cd":"90 秒","desc":"周期回复血甲各 25，队友伤害 ×2.5，减伤 60%。"},{"tier":"五觉","name":"天使降临","dur":"30 秒","cd":"120 秒","desc":"群体复活，周期回复血甲各 50，伤害 ×3，减伤 80%，附带保命效果。"}]},{"name":"火焰喷射器","code":"flamethrower","group":"火焰","passive":"预留武器，能否取得取决于地图和服务端。一觉伤害 ×2，三觉灼烧叠层，四觉传播火焰。","awaken":"强化 → 点燃 → 叠层 → 蔓延 → 炼狱","ults":[{"tier":"满级","name":"炼狱降临","dur":"12 秒","cd":"50 秒","desc":"伤害 ×4、射速 ×2。"},{"tier":"三觉","name":"不灭之火","dur":"20 秒","cd":"65 秒","desc":"追加 6 次持续灼烧。"},{"tier":"五觉","name":"太阳神","dur":"30 秒","cd":"90 秒","desc":"对 750 范围内的敌人持续造成火焰伤害。"}]}],"skills":[{"name":"玩家不屈","effect":"遭遇致命伤时保住至少半血，击退周围敌人并无敌 2.5 秒，冷却 45 秒","tip":"趁无敌撤离火力区"},{"name":"纳米再生","effect":"脱战 5 秒后，每秒恢复最大生命、护甲的 5%","tip":"提高上限也能提高回复量"},{"name":"异常抗性","effect":"免摔伤，火、毒、酸、电、溺水伤害减免 70%，爆炸减免 35%","tip":"爆炸仍能伤到自己"},{"name":"空中二段跳","effect":"腾空后再次按跳跃","tip":"起跳后松开再按"},{"name":"战利品磁铁","effect":"吸取 260 范围内视线可达的合格掉落，一次最多 4 件，跳过带地图关联的物品","tip":"隔墙物品要绕过去"},{"name":"连锁闪电","effect":"击杀后电击 280 范围最多 4 个目标，按目标生命上限的 20% 计算，限制在 60～400，冷却 6 秒","tip":"先处理小怪引发连锁"},{"name":"战地天使","effect":"自动救起 380 内符合复活条件的倒地队友，冷却 25 秒","tip":"与队友保持近距离"},{"name":"赏金猎人","effect":"联动商店八折，击杀金钱奖励从 30 提至 90","tip":"优先给经常用 `!buy` 的玩家"},{"name":"殉道者 EMP","effect":"死亡时击退 350 内敌人，并按生命上限的 25% 造成 80～500 伤害","tip":"不屈成功保命时没有死亡触发"},{"name":"战地军需官","effect":"每 8 秒给 300 内队友补 15 生命和当前武器备弹","tip":"守点时集中站位"},{"name":"轻量化低重力","effect":"个人重力系数调至 0.72","tip":"精确跳台不习惯时可关掉"}],"rtd_effects":[{"id":1,"name":"绝对无敌","type":"good","desc":"短时间内免疫伤害。"},{"id":2,"name":"幽灵隐身","type":"good","desc":"短时间内隐身，怪物难以锁定。"},{"id":3,"name":"高压反伤盾","type":"good","desc":"短时间内反弹受到的伤害。"},{"id":4,"name":"登月弹簧腿","type":"good","desc":"短时间内大幅提升跳跃能力。"},{"id":5,"name":"无限弹匣","type":"good","desc":"短时间内无需换弹，火力拉满。"},{"id":6,"name":"准星黑洞","type":"good","desc":"持续吸引准星附近的敌人。"},{"id":7,"name":"狂暴嗜血","type":"good","desc":"攻击与击杀获得生命回复强化。"},{"id":8,"name":"天降横财","type":"good","desc":"立即获得一笔随机金币奖励。"},{"id":9,"name":"顿悟时刻","type":"good","desc":"立即获得一笔随机经验奖励。"},{"id":10,"name":"满状态补给","type":"good","desc":"立刻回满生命、护甲并补充状态。"},{"id":11,"name":"欧皇发红包","type":"good","desc":"自己触发后全队一起沾光领奖励。"},{"id":12,"name":"猎头蟹大礼包","type":"bad","desc":"身边突然刷出一批猎头蟹。"},{"id":13,"name":"人体定时炸弹","type":"bad","desc":"倒计时结束后触发大范围爆炸。"},{"id":14,"name":"醉酒模式","type":"bad","desc":"短时间内视角晃动、走位发飘。"},{"id":15,"name":"火烧屁股","type":"bad","desc":"短时间内持续灼烧掉血。"},{"id":16,"name":"吃自己闪光弹","type":"bad","desc":"短时间内致盲白屏。"},{"id":17,"name":"铅球绑腿","type":"bad","desc":"短时间内移动速度大幅下降。"},{"id":18,"name":"随机换位恶作剧","type":"bad","desc":"随机与另一名玩家互换位置。"},{"id":19,"name":"超级大满贯","type":"rare_good","desc":"稀有欧皇大奖，多重正面增益齐开。"},{"id":20,"name":"晴天霹雳","type":"rare_bad","desc":"稀有大坑，当场触发雷击惩罚。"}],"commands":[{"cmd":"!xp stats","group":"角色与转生","desc":"查看当前等级、经验进度、转生次数与属性。"},{"cmd":"!xp prestige","group":"角色与转生","desc":"达到转生要求后进行转生并获取转生币。"},{"cmd":"!xp skills","group":"角色与转生","desc":"查看并购买 11 个转生被动技能。"},{"cmd":"!xp stat","group":"角色与转生","desc":"消耗转生币提升最大生命或护甲上限。"},{"cmd":"!xp aura","group":"角色与转生","desc":"切换角色称号与光环外观。"},{"cmd":"!xp gear auto","group":"角色与转生","desc":"武器光环自动跟随觉醒进度（可改 rgb / off）。"},{"cmd":"!wm","group":"武器与大招","desc":"查看当前手持武器的专精等级。"},{"cmd":"!wm all","group":"武器与大招","desc":"查看全部 18 组武器专精总览。"},{"cmd":"!aw info","group":"武器与大招","desc":"查看当前武器距离下一觉还差多少进度。"},{"cmd":"!aw all","group":"武器与大招","desc":"查看全部武器的觉醒阶段与收藏奖励。"},{"cmd":"!ult","group":"武器与大招","desc":"打开当前武器的换招菜单。"},{"cmd":"!ult auto","group":"武器与大招","desc":"自动装备当前武器已解锁的最高阶大招。"},{"cmd":"!wm r2","group":"武器与大招","desc":"切换大招施放方式（r1 单按 / r2 双击 / r3 长按）。"},{"cmd":"!wm cast","group":"武器与大招","desc":"直接施放当前武器已装备的大招。"},{"cmd":"!buy","group":"实用与娱乐","desc":"打开持久化商店购买武器、补给或入口。"},{"cmd":"!rtd","group":"实用与娱乐","desc":"免费摇一次幸运骰子（20 种随机效果）。"},{"cmd":"!nv","group":"实用与娱乐","desc":"开关个人夜视仪（也可双击手电筒键 F）。"},{"cmd":"!fx","group":"实用与娱乐","desc":"调整个人武器特效、档位与五觉配色。"},{"cmd":"!sfx","group":"实用与娱乐","desc":"调整命中、爆头与击杀个人音效。"},{"cmd":"!record","group":"实用与娱乐","desc":"查看上一轮战斗结算与 5 项个人纪录。"},{"cmd":"!nom","group":"地图与投票","desc":"在游戏内提名下一张想玩的地图。"},{"cmd":"rtv","group":"地图与投票","desc":"发起提前换图投票。"}]}''')
+
+DEFAULT_ANNOUNCEMENTS = {
+    "pinned": {
+        "title": "欢迎来到 In4 的无限暗黑怪潮秘境",
+        "updated_at": "2026-12-27",
+        "items": [
+            "本服务器仅限 Tailscale / WireGuard 加密内网联机，点击右上角「游戏服」地址即可复制控制台直连指令。",
+            "常用指令、11 个转生技能、28 把武器觉醒与 84 招大招、20 种 RTD 效果均可直接在顶部「百科图鉴」内搜索查阅。",
+            "在「地图池」点击任意地图即可提名下局换图；在「总览」可参与网页投票 RTD 与全服暖心补给。",
+        ],
+    },
+    "changelog": [
+        {
+            "date": "2026-12-27",
+            "tag": "new",
+            "tag_label": "综合更新",
+            "title": "状态站功能升级与刷怪体验优化",
+            "items": [
+                "新增「百科图鉴」与「服务器公告」页面，方便随时查阅玩法图鉴与近期更新。",
+                "优化了刷怪逻辑与分裂机制，改善局部区域刷怪体验。",
+                "完善管理端工具与配套界面功能，提升运维便利性。",
+                "修复了幸运骰子部分效果的触发表现与音效问题。",
+                "升级内网状态监测网站：新增玩家档案跳转 Steam 主页、今日榜单（击杀/在线时长/升级/死亡/爆头/连杀/欧皇/非酋）、聊天传话与全服暖心补给。",
+            ],
+        },
+        {
+            "date": "2026-12-26",
+            "tag": "opt",
+            "tag_label": "界面联动",
+            "title": "配套菜单界面联动升级",
+            "items": [
+                "新增配套界面通信支持，优化商店、觉醒与大招菜单的交互体验。",
+                "修复了换招操作时的冷却异常提示。",
+            ],
+        },
+        {
+            "date": "2026-12-25",
+            "tag": "fix",
+            "tag_label": "修复",
+            "title": "中文聊天与称号显示修复",
+            "items": [
+                "修复了纯中文聊天内容显示异常与部分称号显示问题。",
+                "完善服务器玩法说明与部署指引文档。",
+            ],
+        },
+        {
+            "date": "2026-12-24",
+            "tag": "map",
+            "tag_label": "地图与玩法",
+            "title": "地图池扩充与战斗反馈系统上线",
+            "items": [
+                "整理并扩充 371 张地图池（含半条命主线、针锋相对、蓝色行动及多部第三方战役与社区地图），接入投票轮换。",
+                "上线全新个人武器战斗反馈系统，新增视觉档位、连杀结算、音效配置与个人纪录统计。",
+                "优化转生升级体验，鼓励满级后及时转生解锁新技能。",
+                "优化部分武器动作表现、个人动态难度适配与伤害保护机制。",
+                "商店新增免费摇骰子入口，并加入定时玩法提示公告。",
+                "升级 SvenDivision 联动支持，完善地图与战绩数据互通。",
+            ],
+        },
+    ],
+}
+
+
+def get_announcements_payload():
+    base = {
+        "pinned": dict(DEFAULT_ANNOUNCEMENTS["pinned"]),
+        "changelog": list(DEFAULT_ANNOUNCEMENTS["changelog"]),
+    }
+    try:
+        if os.path.isfile(ANNOUNCEMENTS_FILE):
+            with open(ANNOUNCEMENTS_FILE, "r", encoding="utf-8") as f:
+                custom = json.load(f)
+            if isinstance(custom, dict):
+                if isinstance(custom.get("pinned"), dict):
+                    base["pinned"] = custom["pinned"]
+                extra = custom.get("changelog")
+                if isinstance(extra, list):
+                    base["changelog"] = extra + base["changelog"]
+    except Exception:
+        pass
+    return base
 
 
 def classify_map(name):
@@ -1952,6 +2037,206 @@ INDEX_HTML = r"""<!DOCTYPE html>
 
   .view-pane { display: none; }
   .view-pane.active { display: block; animation: fadeIn 0.14s ease-out; }
+
+  /* Wiki & Announcements */
+  .wiki-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--border);
+  }
+  .wiki-group-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 9px 14px;
+    border-bottom: 1px solid var(--border);
+    background: rgba(255, 255, 255, 0.015);
+  }
+  .wiki-body { padding: 14px; }
+  .wiki-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+  @media (max-width: 900px) { .wiki-grid { grid-template-columns: 1fr; } }
+  .wiki-card {
+    background: var(--bg-elev);
+    border: 1px solid var(--border);
+    border-radius: 11px;
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .wiki-card:hover { border-color: var(--border-strong); }
+  .wiki-card-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+  }
+  .wiki-card-title { font-size: 15px; font-weight: 700; color: var(--text); display: inline-flex; align-items: center; gap: 7px; }
+  .wiki-group-pill {
+    font-size: 11px;
+    font-weight: 600;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: rgba(125, 211, 252, 0.12);
+    border: 1px solid rgba(125, 211, 252, 0.28);
+    color: #bae6fd;
+  }
+  .wiki-code-btn {
+    border: 1px solid rgba(245, 158, 11, 0.35);
+    background: rgba(245, 158, 11, 0.1);
+    color: #fde68a;
+    font-family: var(--mono);
+    font-size: 11px;
+    padding: 2px 8px;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: background 0.15s;
+  }
+  .wiki-code-btn:hover { background: rgba(245, 158, 11, 0.22); }
+  .wiki-desc { font-size: 12.5px; color: var(--text-muted); line-height: 1.55; }
+  .wiki-aw {
+    font-size: 11.5px;
+    color: #fcd34d;
+    background: rgba(245, 158, 11, 0.08);
+    border: 1px solid rgba(245, 158, 11, 0.18);
+    border-radius: 7px;
+    padding: 5px 9px;
+    line-height: 1.45;
+  }
+  .ult-list { display: flex; flex-direction: column; gap: 6px; }
+  .ult-row {
+    background: rgba(12, 15, 20, 0.55);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 7px 10px;
+  }
+  .ult-top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    margin-bottom: 3px;
+  }
+  .ult-name { font-size: 12.5px; font-weight: 600; color: var(--text); display: inline-flex; align-items: center; gap: 6px; }
+  .ult-tier {
+    font-size: 10.5px;
+    font-weight: 700;
+    padding: 1px 6px;
+    border-radius: 4px;
+    background: rgba(255, 255, 255, 0.08);
+    color: var(--text-muted);
+  }
+  .ult-tier.t3 { background: rgba(125, 211, 252, 0.16); color: #7dd3fc; }
+  .ult-tier.t5 { background: rgba(245, 158, 11, 0.22); color: #fde68a; }
+  .ult-cd { font-family: var(--mono); font-size: 11px; color: var(--text-dim); }
+  .ult-desc { font-size: 12px; color: var(--text-muted); line-height: 1.45; }
+  .wiki-tip { font-size: 11.5px; color: #86efac; }
+  .rtd-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 9px;
+  }
+  @media (max-width: 720px) { .rtd-grid { grid-template-columns: 1fr; } }
+  .rtd-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    background: var(--bg-elev);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 10px 12px;
+  }
+  .rtd-id { font-family: var(--mono); font-size: 11.5px; color: var(--text-dim); min-width: 24px; padding-top: 2px; }
+  .rtd-tag {
+    font-size: 10.5px;
+    font-weight: 700;
+    padding: 1px 6px;
+    border-radius: 999px;
+    margin-left: 6px;
+  }
+  .rtd-tag.good { background: rgba(34, 197, 94, 0.16); color: #86efac; }
+  .rtd-tag.bad { background: rgba(239, 68, 68, 0.16); color: #fca5a5; }
+  .rtd-tag.rare_good { background: rgba(245, 158, 11, 0.22); color: #fde68a; }
+  .rtd-tag.rare_bad { background: rgba(244, 63, 94, 0.22); color: #fda4af; }
+  .cmd-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 9px;
+  }
+  @media (max-width: 720px) { .cmd-grid { grid-template-columns: 1fr; } }
+  .cmd-card {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    background: var(--bg-elev);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 10px 12px;
+    cursor: pointer;
+    text-align: left;
+    color: var(--text);
+    transition: border-color 0.15s, background 0.15s;
+  }
+  .cmd-card:hover { border-color: rgba(245, 158, 11, 0.45); background: rgba(245, 158, 11, 0.06); }
+  .cmd-code { font-family: var(--mono); font-size: 13px; font-weight: 700; color: #fde68a; }
+  .cmd-desc { font-size: 12px; color: var(--text-muted); margin-top: 3px; }
+  .cmd-copy { font-size: 11px; color: var(--text-dim); white-space: nowrap; }
+
+  .split-news {
+    display: grid;
+    grid-template-columns: minmax(0, 1.55fr) minmax(300px, 1fr);
+    gap: 16px;
+    align-items: start;
+  }
+  @media (max-width: 980px) { .split-news { grid-template-columns: 1fr; } }
+  .cl-list { display: flex; flex-direction: column; gap: 12px; padding: 14px; }
+  .cl-card {
+    background: var(--bg-elev);
+    border: 1px solid var(--border);
+    border-radius: 11px;
+    padding: 13px 15px;
+  }
+  .cl-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+  .cl-title-wrap { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .cl-title { font-size: 14.5px; font-weight: 700; color: var(--text); }
+  .cl-date { font-family: var(--mono); font-size: 11.5px; color: var(--text-dim); }
+  .cl-tag {
+    font-size: 10.5px;
+    font-weight: 700;
+    padding: 2px 7px;
+    border-radius: 999px;
+  }
+  .cl-tag.new { background: rgba(245, 158, 11, 0.2); color: #fde68a; }
+  .cl-tag.opt { background: rgba(56, 189, 248, 0.16); color: #7dd3fc; }
+  .cl-tag.fix { background: rgba(34, 197, 94, 0.16); color: #86efac; }
+  .cl-tag.map { background: rgba(192, 132, 252, 0.18); color: #d8b4fe; }
+  .cl-items { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 5px; font-size: 13px; color: var(--text-muted); line-height: 1.55; }
+  .ann-pinned {
+    background: linear-gradient(180deg, rgba(245, 158, 11, 0.10), rgba(245, 158, 11, 0.03));
+    border: 1px solid rgba(245, 158, 11, 0.34);
+    border-radius: 12px;
+    padding: 14px 16px;
+  }
+  .ann-pinned-title { font-size: 15px; font-weight: 700; color: #fde68a; margin-bottom: 4px; }
+  .ann-pinned-date { font-family: var(--mono); font-size: 11px; color: var(--text-dim); margin-bottom: 10px; }
+  .ann-quick-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
   @keyframes fadeIn { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: translateY(0); } }
 
   .split-overview {
@@ -3367,9 +3652,17 @@ INDEX_HTML = r"""<!DOCTYPE html>
       <span>总览</span>
       <span class="nav-badge" id="tabOnlineCnt">0</span>
     </button>
+    <button class="nav-btn" data-view-btn="news" type="button" role="tab" aria-selected="false">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+      <span>服务器公告</span>
+    </button>
     <button class="nav-btn" data-view-btn="rank" type="button" role="tab" aria-selected="false">
       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 21h8M12 17v4M7 4h10l1 5a6 6 0 0 1-12 0l1-5z"/></svg>
       <span>排行榜</span>
+    </button>
+    <button class="nav-btn" data-view-btn="wiki" type="button" role="tab" aria-selected="false">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+      <span>百科图鉴</span>
     </button>
     <button class="nav-btn" data-view-btn="maps" type="button" role="tab" aria-selected="false">
       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"/><line x1="8" y1="2" x2="8" y2="18"/><line x1="16" y1="6" x2="16" y2="22"/></svg>
@@ -3502,6 +3795,57 @@ INDEX_HTML = r"""<!DOCTYPE html>
           <div class="rtd-board-card">
             <div class="rtd-board-head unlucky"><span>今日非酋榜</span></div>
             <div id="rtdUnluckyList"><div style="font-size:12px;color:var(--text-dim)">今日暂无网页投票记录</div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 视图：百科图鉴 -->
+  <div class="view-pane" id="view-wiki" role="tabpanel">
+    <div class="section-head">
+      <h2 class="section-title">百科图鉴</h2>
+      <div class="section-meta"><span class="meta-pill">点击代号或指令即可 <strong>一键复制</strong></span></div>
+    </div>
+    <div class="panel">
+      <div class="wiki-toolbar">
+        <input class="map-search" id="wikiSearch" type="text" placeholder="搜索武器、大招、转生技能、RTD 效果或指令..." autocomplete="off">
+        <button class="cat-chip active" data-wiki-tab="weapons" type="button">武器专精 (28)</button>
+        <button class="cat-chip" data-wiki-tab="skills" type="button">转生技能 (11)</button>
+        <button class="cat-chip" data-wiki-tab="rtd" type="button">幸运骰子 (20)</button>
+        <button class="cat-chip" data-wiki-tab="cmds" type="button">指令速查</button>
+      </div>
+      <div class="wiki-group-row" id="wikiGroupRow"></div>
+      <div class="wiki-body" id="wikiBody"><div class="daily-empty">正在加载百科图鉴...</div></div>
+    </div>
+  </div>
+
+  <!-- 视图：服务器公告 & 更新日志 -->
+  <div class="view-pane" id="view-news" role="tabpanel">
+    <div class="split-news">
+      <div class="stack-col">
+        <div class="section-head">
+          <h2 class="section-title">更新日志</h2>
+          <div class="section-meta"><span class="meta-pill">按日期倒序</span></div>
+        </div>
+        <div class="panel">
+          <div class="cl-list" id="changelogList"><div class="daily-empty">正在加载更新日志...</div></div>
+        </div>
+      </div>
+
+      <div class="stack-col">
+        <div class="section-head">
+          <h2 class="section-title">置顶公告</h2>
+        </div>
+        <div class="ann-pinned" id="pinnedAnnBox">
+          <div class="ann-pinned-title">加载中...</div>
+        </div>
+        <div class="panel" style="padding:14px 16px;margin-top:4px">
+          <div class="pf-sec-title" style="margin-bottom:8px">快速跳转与提示</div>
+          <div class="wiki-desc">更新日志仅做简要功能说明，方便大家快速了解每次变动；具体玩法、觉醒路线和指令可在百科图鉴中查阅。</div>
+          <div class="ann-quick-actions">
+            <button class="chip-btn sans" type="button" data-jump-view="wiki">打开百科图鉴</button>
+            <button class="chip-btn sans" type="button" data-jump-view="maps">浏览地图池</button>
           </div>
         </div>
       </div>
@@ -4571,11 +4915,195 @@ INDEX_HTML = r"""<!DOCTYPE html>
       pane.classList.toggle("active", pane.id === `view-${view}`);
     });
     if (view === "rank") { loadXpTop(false); loadDailyBoards(); }
+    if (view === "wiki" && !wikiPayload) loadWiki();
+    if (view === "news" && !annPayload) loadAnnouncements();
     if (view === "maps" && !mapsPayload) loadMaps();
     if (view === "logs") loadActivity();
   }
   document.querySelectorAll("[data-view-btn]").forEach((btn) => {
     btn.addEventListener("click", () => switchView(btn.dataset.viewBtn));
+  });
+
+  // Wiki & Announcements
+  let wikiPayload = null;
+  let activeWikiTab = "weapons";
+  let activeWikiGroup = "全部";
+  let annPayload = null;
+
+  async function loadWiki() {
+    const body = $("wikiBody");
+    try {
+      const res = await fetch("/api/wiki", { cache: "no-store" });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      wikiPayload = await res.json();
+      renderWiki();
+    } catch {
+      body.innerHTML = '<div class="empty"><strong>百科图鉴加载失败</strong><span>请稍后刷新重试</span></div>';
+    }
+  }
+
+  function renderWiki() {
+    if (!wikiPayload) return;
+    const kw = ($("wikiSearch").value || "").trim().toLowerCase();
+    const grpRow = $("wikiGroupRow");
+    const body = $("wikiBody");
+
+    document.querySelectorAll("[data-wiki-tab]").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.wikiTab === activeWikiTab);
+    });
+
+    if (activeWikiTab === "weapons") {
+      const weapons = Array.isArray(wikiPayload.weapons) ? wikiPayload.weapons : [];
+      const groups = ["全部", ...Array.from(new Set(weapons.map((w) => w.group)))];
+      grpRow.style.display = "flex";
+      grpRow.innerHTML = groups.map((g) => `<button class="cat-chip ${g === activeWikiGroup ? "active" : ""}" data-wiki-grp="${escapeHtml(g)}" type="button">${escapeHtml(g)}</button>`).join("");
+      const filtered = weapons.filter((w) => {
+        if (activeWikiGroup !== "全部" && w.group !== activeWikiGroup) return false;
+        if (!kw) return true;
+        const hay = [w.name, w.code, w.group, w.passive, w.awaken, ...(w.ults || []).map((u) => `${u.name} ${u.desc}`)].join(" ").toLowerCase();
+        return hay.includes(kw);
+      });
+      if (!filtered.length) {
+        body.innerHTML = '<div class="daily-empty">没有找到匹配的武器或大招</div>';
+        return;
+      }
+      body.innerHTML = `<div class="wiki-grid">${filtered.map((w) => {
+        const ults = (w.ults || []).map((u) => {
+          const tCls = u.tier === "五觉" ? "t5" : (u.tier === "三觉" ? "t3" : "");
+          return `<div class="ult-row">
+            <div class="ult-top">
+              <span class="ult-name"><span class="ult-tier ${tCls}">${escapeHtml(u.tier)}</span>${escapeHtml(u.name)}</span>
+              <span class="ult-cd">持续 ${escapeHtml(u.dur)} · 冷却 ${escapeHtml(u.cd)}</span>
+            </div>
+            <div class="ult-desc">${escapeHtml(u.desc)}</div>
+          </div>`;
+        }).join("");
+        return `<article class="wiki-card">
+          <div class="wiki-card-head">
+            <span class="wiki-card-title">${escapeHtml(w.name)} <span class="wiki-group-pill">${escapeHtml(w.group)}组</span></span>
+            <button class="wiki-code-btn" type="button" data-copy-cmd="!ult 1 ${escapeHtml(w.code)}" title="点击复制换招指令">${escapeHtml(w.code)}</button>
+          </div>
+          <div class="wiki-desc">${escapeHtml(w.passive)}</div>
+          <div class="wiki-aw">觉醒：${escapeHtml(w.awaken)}</div>
+          <div class="ult-list">${ults}</div>
+        </article>`;
+      }).join("")}</div>`;
+      return;
+    }
+
+    grpRow.style.display = "none";
+    if (activeWikiTab === "skills") {
+      const skills = (wikiPayload.skills || []).filter((s) => !kw || `${s.name} ${s.effect} ${s.tip}`.toLowerCase().includes(kw));
+      if (!skills.length) {
+        body.innerHTML = '<div class="daily-empty">没有找到匹配的转生技能</div>';
+        return;
+      }
+      body.innerHTML = `<div class="wiki-aw" style="margin-bottom:12px">人物达到 301 级后可输入 <strong>!xp prestige</strong> 转生，每转生 1 次扣 300 级、得 1 枚转生币并永久提升经验加成。每项技能消耗 1 币，解锁后可自由开关。</div>
+        <div class="wiki-grid">${skills.map((s) => `<article class="wiki-card">
+          <div class="wiki-card-head"><span class="wiki-card-title">${escapeHtml(s.name)}</span><span class="wiki-group-pill">1 转生币</span></div>
+          <div class="wiki-desc">${escapeHtml(s.effect)}</div>
+          <div class="wiki-tip">建议：${escapeHtml(s.tip)}</div>
+        </article>`).join("")}</div>`;
+      return;
+    }
+
+    if (activeWikiTab === "rtd") {
+      const tagMap = { good: "正面", bad: "负面", rare_good: "稀有欧皇", rare_bad: "稀有大坑" };
+      const items = (wikiPayload.rtd_effects || []).filter((r) => !kw || `${r.id} ${r.name} ${r.desc} ${tagMap[r.type] || ""}`.toLowerCase().includes(kw));
+      if (!items.length) {
+        body.innerHTML = '<div class="daily-empty">没有找到匹配的 RTD 效果</div>';
+        return;
+      }
+      body.innerHTML = `<div class="rtd-grid">${items.map((r) => `<div class="rtd-item">
+        <span class="rtd-id">#${Number(r.id)}</span>
+        <div style="min-width:0;flex:1">
+          <div style="font-size:13.5px;font-weight:700;color:var(--text)">${escapeHtml(r.name)}<span class="rtd-tag ${escapeHtml(r.type)}">${escapeHtml(tagMap[r.type] || "")}</span></div>
+          <div class="wiki-desc" style="margin-top:3px">${escapeHtml(r.desc)}</div>
+        </div>
+      </div>`).join("")}</div>`;
+      return;
+    }
+
+    if (activeWikiTab === "cmds") {
+      const cmds = (wikiPayload.commands || []).filter((c) => !kw || `${c.cmd} ${c.group} ${c.desc}`.toLowerCase().includes(kw));
+      if (!cmds.length) {
+        body.innerHTML = '<div class="daily-empty">没有找到匹配的指令</div>';
+        return;
+      }
+      body.innerHTML = `<div class="cmd-grid">${cmds.map((c) => `<button class="cmd-card" type="button" data-copy-cmd="${escapeHtml(c.cmd)}">
+        <div style="min-width:0">
+          <div class="cmd-code">${escapeHtml(c.cmd)} <span class="wiki-group-pill">${escapeHtml(c.group)}</span></div>
+          <div class="cmd-desc">${escapeHtml(c.desc)}</div>
+        </div>
+        <span class="cmd-copy">复制</span>
+      </button>`).join("")}</div>`;
+    }
+  }
+
+  document.querySelectorAll("[data-wiki-tab]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      activeWikiTab = btn.dataset.wikiTab;
+      renderWiki();
+    });
+  });
+  $("wikiGroupRow").addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-wiki-grp]");
+    if (!btn) return;
+    activeWikiGroup = btn.dataset.wikiGrp;
+    renderWiki();
+  });
+  $("wikiSearch").addEventListener("input", () => renderWiki());
+  $("wikiBody").addEventListener("click", async (e) => {
+    const btn = e.target.closest("[data-copy-cmd]");
+    if (!btn) return;
+    const cmd = btn.dataset.copyCmd || "";
+    if (!cmd) return;
+    const ok = await copyToClipboard(cmd);
+    showToast(ok ? `已复制指令：${cmd}` : `请手动复制：${cmd}`);
+  });
+
+  async function loadAnnouncements() {
+    try {
+      const res = await fetch("/api/announcements", { cache: "no-store" });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      annPayload = await res.json();
+      renderAnnouncements();
+    } catch {
+      $("changelogList").innerHTML = '<div class="empty"><strong>公告加载失败</strong><span>请稍后刷新重试</span></div>';
+    }
+  }
+
+  function renderAnnouncements() {
+    if (!annPayload) return;
+    const p = annPayload.pinned || {};
+    const pItems = Array.isArray(p.items) ? p.items : [];
+    $("pinnedAnnBox").innerHTML = `
+      <div class="ann-pinned-title">${escapeHtml(p.title || "服务器公告")}</div>
+      <div class="ann-pinned-date">更新于 ${escapeHtml(p.updated_at || "-")}</div>
+      <ul class="cl-items">${pItems.map((it) => `<li>${escapeHtml(it)}</li>`).join("")}</ul>`;
+
+    const cl = Array.isArray(annPayload.changelog) ? annPayload.changelog : [];
+    if (!cl.length) {
+      $("changelogList").innerHTML = '<div class="daily-empty">暂无更新日志</div>';
+      return;
+    }
+    $("changelogList").innerHTML = cl.map((entry) => {
+      const items = Array.isArray(entry.items) ? entry.items : [];
+      return `<article class="cl-card">
+        <div class="cl-head">
+          <div class="cl-title-wrap">
+            <span class="cl-tag ${escapeHtml(entry.tag || "opt")}">${escapeHtml(entry.tag_label || "更新")}</span>
+            <span class="cl-title">${escapeHtml(entry.title || "")}</span>
+          </div>
+          <span class="cl-date">${escapeHtml(entry.date || "")}</span>
+        </div>
+        <ul class="cl-items">${items.map((it) => `<li>${escapeHtml(it)}</li>`).join("")}</ul>
+      </article>`;
+    }).join("");
+  }
+
+  document.querySelectorAll("[data-jump-view]").forEach((btn) => {
+    btn.addEventListener("click", () => switchView(btn.dataset.jumpView));
   });
 
   function switchPlayerTab(tab) {
@@ -5212,6 +5740,10 @@ class StatusWebHandler(BaseHTTPRequestHandler):
                 self.send_json(code, {"ok": False, "message": msg})
                 return
             self.send_json(200, {"ok": True, "roles": get_admin_roles()})
+        elif path == "/api/wiki":
+            self.send_json(200, WIKI_DATA)
+        elif path == "/api/announcements":
+            self.send_json(200, get_announcements_payload())
         elif path == "/api/activity":
             self.send_json(200, get_activity_payload())
         elif path == "/api/maps":

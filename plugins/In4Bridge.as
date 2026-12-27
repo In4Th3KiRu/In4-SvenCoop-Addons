@@ -145,6 +145,8 @@ class In4State
     int   lastFarmAck   = 0;
     array<int> lastFm1(5, -1);
     array<int> lastFm2(4, -1);
+    int    playersSeq     = 0;
+    string lastPlayersSig = "";
 
     void ResetSnapshot()
     {
@@ -170,6 +172,7 @@ class In4State
         hasFarmSent = false; lastFarmAck = 0;
         for (uint i = 0; i < lastFm1.length(); ++i) lastFm1[i] = -1;
         for (uint i = 0; i < lastFm2.length(); ++i) lastFm2[i] = -1;
+        lastPlayersSig = "";
     }
 
     void ResetCooldowns()
@@ -755,9 +758,39 @@ void PushPendingXpOpen(CBasePlayer@ p, In4State@ st)
     SendWire(p, "OPEN|xp", true);
 }
 
+void PushOnlinePlayers(CBasePlayer@ p, In4State@ st, bool force)
+{
+    if (p is null || st is null || g_PlayerFuncs.AdminLevel(p) < ADMIN_YES) return;
+    string sig = "";
+    array<int> slots;
+    array<string> names;
+    for (int i = 1; i <= g_Engine.maxClients; ++i)
+    {
+        CBasePlayer@ q = g_PlayerFuncs.FindPlayerByIndex(i);
+        if (q is null || !q.IsConnected()) continue;
+        string nm = string(q.pev.netname);
+        nm.Replace("|", " ");
+        nm.Replace("\r", "");
+        nm.Replace("\n", " ");
+        nm = TruncateUtf8(nm, 64);
+        slots.insertLast(i);
+        names.insertLast(nm);
+        sig += "" + i + ":" + nm + ";";
+    }
+    if (!force && sig == st.lastPlayersSig) return;
+    st.lastPlayersSig = sig;
+    if (++st.playersSeq > 999999999) st.playersSeq = 1;
+    SendWire(p, "PLRS|" + st.playersSeq, true);
+    for (uint k = 0; k < slots.length(); ++k)
+    {
+        SendWire(p, "PLR|" + slots[k] + "|" + names[k], true);
+    }
+}
+
 void PushFarmSnapshot(CBasePlayer@ p, In4State@ st, bool force)
 {
     if (p is null || st is null || g_PlayerFuncs.AdminLevel(p) < ADMIN_YES) return;
+    PushOnlinePlayers(p, st, force);
     CustomKeyvalues@ kv = p.GetCustomKeyvalues();
     if (kv is null || !kv.HasKeyvalue("$i_lf_meta")) return;
 
