@@ -32,6 +32,7 @@ SVEN_DIR = "/path/to/svends"
 TOKEN_FILE = os.path.join(SVEN_DIR, "bot_api_token.txt")
 COOLDOWN_FILE = os.path.join(SVEN_DIR, "web_rtd_cooldowns.json")
 RTD_STATS_FILE = os.path.join(SVEN_DIR, "web_rtd_stats.json")
+DAILY_BOARDS_FILE = os.path.join(SVEN_DIR, "web_daily_boards.json")
 AVATAR_CACHE_DIR = os.path.join(SVEN_DIR, "avatar_cache")
 ADMINS_FILE = os.path.join(SVEN_DIR, "svencoop", "admins.txt")
 ADMIN_TOKEN_FILE = os.path.join(SVEN_DIR, "web_admin_token.txt")
@@ -815,12 +816,12 @@ def get_rtd_stats_snapshot(now_ts):
         [x for x in items if x.get("luck_score", 0) > 0],
         key=lambda x: (x["luck_score"], x["rare_good"], x["good"]),
         reverse=True,
-    )[:5]
+    )[:3]
     unlucky = sorted(
         [x for x in items if x.get("doom_score", 0) > 0],
         key=lambda x: (x["doom_score"], x["rare_bad"], x["bad"]),
         reverse=True,
-    )[:5]
+    )[:3]
     return {"date": today, "total_rolls": total, "lucky_top": lucky, "unlucky_top": unlucky}
 
 _chat_lock = threading.Lock()
@@ -1173,6 +1174,270 @@ def get_system_snapshot():
             "cpu_history": list(_metrics_state["cpu_history"]),
             "mem_history": list(_metrics_state["mem_history"]),
         }
+
+
+_daily_lock = threading.Lock()
+_daily_state = {"date": "", "since": "", "baseline": {}, "latest": {}, "last_sample_ts": 0.0, "loaded": False}
+
+
+def _read_first_line_safe(path):
+    try:
+        with open(path, "r", encoding="utf-8", errors="ignore") as f:
+            return f.readline().strip()
+    except OSError:
+        return ""
+
+
+def _key_to_steamid_local(key):
+    parts = key.split("_")
+    if len(parts) == 3:
+        return f"STEAM_{parts[0]}:{parts[1]}:{parts[2]}"
+    return key
+
+
+def collect_store_player_stats():
+    """Read-only snapshot of player cumulative stats from pxp5/pxp1 + bst1."""
+    pxp_best = {}
+    modern_keys = set()
+    for path in glob.glob(os.path.join(STORE_DIR, "pxp1_*.txt")) + glob.glob(os.path.join(STORE_DIR, "pxp5_*.txt")):
+        bn = os.path.basename(path)
+        m = re.match(r"^pxp([15])_(\d+_[01]_\d+)_[ab]\.txt$", bn)
+        if not m:
+            continue
+        is_modern = m.group(1) == "5"
+        key = m.group(2)
+        row = _read_first_line_safe(path)
+        if not row:
+            continue
+        f = row.split("|")
+        tag = f[0]
+        if not (
+            (len(f) == 7 and tag == "PXP1" and f[6] == "END")
+            or (len(f) == 8 and tag == "PXP2" and f[7] == "END")
+            or (len(f) == 11 and tag == "PXP3" and f[10] == "END")
+            or (len(f) == 14 and tag == "PXP4" and f[13] == "END")
+            or (len(f) == 15 and tag == "PXP5" and f[14] == "END")
+        ):
+            continue
+        try:
+            rev = int(f[1])
+            pres = int(f[2])
+            lv = int(f[3])
+            tk = int(f[5])
+        except ValueError:
+            continue
+        if not is_modern and key in modern_keys:
+            continue
+        if key in pxp_best and is_modern == (key in modern_keys) and rev <= pxp_best[key]["rev"]:
+            continue
+        pxp_best[key] = {
+            "rev": rev,
+            "kills": max(0, tk),
+            "level_score": max(0, pres) * 300 + max(1, lv),
+        }
+        if is_modern:
+            modern_keys.add(key)
+
+    bst_best = {}
+    for path in glob.glob(os.path.join(STORE_DIR, "bst1_*.txt")):
+        bn = os.path.basename(path)
+        m = re.match(r"^bst1_(\d+_[01]_\d+)\.txt$", bn)
+        if not m:
+            continue
+        key = m.group(1)
+        first = _read_first_line_safe(path)
+        if not first:
+            continue
+        p = first.split("|")
+        if len(p) < 9 or p[0] != "BST1":
+            continue
+        try:
+            play_sec = max(0, int(p[2]))
+            kills = max(0, int(p[3]))
+            deaths = max(0, int(p[4]))
+            headshots = max(0, int(p[5]))
+            nm = "|".join(p[9:]).strip() if len(p) >= 10 else ""
+        except ValueError:
+            continue
+        bst_best[key] = {
+            "play_sec": play_sec,
+            "kills": kills,
+            "deaths": deaths,
+            "headshots": headshots,
+            "name": nm,
+        }
+
+    wfx_best = {}
+    for path in glob.glob(os.path.join(STORE_DIR, "wfx1_*.txt")):
+        bn = os.path.basename(path)
+        m = re.match(r"^wfx1_(\d+_[01]_\d+)_([ab])\.txt$", bn)
+        if not m:
+            continue
+        key, bank = m.group(1), m.group(2)
+        first = _read_first_line_safe(path)
+        if not first:
+            continue
+        f = first.split("|")
+        if len(f) != 39 or f[0] != "F1" or f[-1] != "END":
+            continue
+        try:
+            rev = int(f[1])
+            best_chain = max(0, int(f[5]))
+        except ValueError:
+            continue
+        prev = wfx_best.get(key)
+        # Higher revision wins; on tie keep A-first (matching CombatFeedback.FxLoad)
+        if prev is None or rev > prev["rev"] or (rev == prev["rev"] and bank == "a"):
+            wfx_best[key] = {"rev": rev, "best_chain": best_chain}
+
+    all_keys = set(pxp_best.keys()) | set(bst_best.keys()) | set(wfx_best.keys())
+    snap = {}
+    for key in all_keys:
+        sid = _key_to_steamid_local(key)
+        px = pxp_best.get(key, {})
+        bs = bst_best.get(key, {})
+        wx = wfx_best.get(key, {})
+        snap[sid] = {
+            "steamid": sid,
+            "name": bs.get("name") or sid,
+            "kills": max(px.get("kills", 0), bs.get("kills", 0)),
+            "deaths": bs.get("deaths", 0),
+            "headshots": bs.get("headshots", 0),
+            "play_sec": bs.get("play_sec", 0),
+            "level_score": px.get("level_score", 0),
+            "best_chain": wx.get("best_chain", 0),
+        }
+    return snap
+
+
+def _ensure_daily_loaded_locked(today, now_ts):
+    if not _daily_state["loaded"]:
+        _daily_state["loaded"] = True
+        try:
+            with open(DAILY_BOARDS_FILE, "r", encoding="utf-8") as f:
+                raw = json.load(f)
+            if isinstance(raw, dict) and raw.get("date") == today and isinstance(raw.get("baseline"), dict):
+                _daily_state["date"] = today
+                _daily_state["since"] = str(raw.get("since") or datetime.fromtimestamp(now_ts).strftime("%H:%M"))
+                _daily_state["baseline"] = raw["baseline"]
+                _daily_state["latest"] = raw.get("latest") if isinstance(raw.get("latest"), dict) else {}
+                return
+        except (OSError, ValueError):
+            pass
+    if _daily_state["date"] != today:
+        _daily_state["date"] = today
+        _daily_state["since"] = datetime.fromtimestamp(now_ts).strftime("%H:%M")
+        _daily_state["baseline"] = {}
+        _daily_state["latest"] = {}
+
+
+def _save_daily_locked():
+    parent = os.path.dirname(DAILY_BOARDS_FILE)
+    if parent:
+        try:
+            os.makedirs(parent, exist_ok=True)
+        except OSError:
+            return
+    tmp = f"{DAILY_BOARDS_FILE}.{os.getpid()}.tmp"
+    payload = {
+        "date": _daily_state["date"],
+        "since": _daily_state["since"],
+        "baseline": _daily_state["baseline"],
+        "latest": _daily_state["latest"],
+    }
+    try:
+        with open(tmp, "w", encoding="utf-8", newline="\n") as f:
+            json.dump(payload, f, ensure_ascii=False)
+        os.replace(tmp, DAILY_BOARDS_FILE)
+    except OSError:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+
+
+def update_daily_boards(now_fn=time.time, force=False):
+    now = now_fn()
+    today = datetime.fromtimestamp(now).strftime("%Y-%m-%d")
+    with _daily_lock:
+        _ensure_daily_loaded_locked(today, now)
+        if not force and _daily_state["last_sample_ts"] > 0 and (now - _daily_state["last_sample_ts"]) < 25.0:
+            return
+        _daily_state["last_sample_ts"] = now
+
+    cur = collect_store_player_stats()
+    with _daily_lock:
+        _ensure_daily_loaded_locked(today, now)
+        base = _daily_state["baseline"]
+        changed = False
+        for sid, stats in cur.items():
+            if sid not in base:
+                base[sid] = dict(stats)
+                changed = True
+            elif "headshots" not in base[sid]:
+                # Backfill newly added headshots metric without counting historical totals as today's gain
+                base[sid]["headshots"] = stats.get("headshots", 0)
+                changed = True
+            prev_lat = _daily_state["latest"].get(sid)
+            if prev_lat != stats:
+                _daily_state["latest"][sid] = stats
+                changed = True
+        if changed:
+            _save_daily_locked()
+
+
+def get_daily_boards_payload(now_fn=time.time, force=False):
+    update_daily_boards(now_fn=now_fn, force=force)
+    now = now_fn()
+    today = datetime.fromtimestamp(now).strftime("%Y-%m-%d")
+    roles = get_admin_roles()
+    with _daily_lock:
+        _ensure_daily_loaded_locked(today, now)
+        base = dict(_daily_state["baseline"])
+        latest = dict(_daily_state["latest"])
+        since = _daily_state["since"]
+
+    rows = []
+    for sid, cur in latest.items():
+        b = base.get(sid)
+        if not isinstance(b, dict):
+            continue
+        rows.append({
+            "steamid": sid,
+            "name": cur.get("name") or b.get("name") or sid,
+            "role": roles.get(sid, ""),
+            "kills": max(0, int(cur.get("kills", 0)) - int(b.get("kills", 0))),
+            "deaths": max(0, int(cur.get("deaths", 0)) - int(b.get("deaths", 0))),
+            "headshots": max(0, int(cur.get("headshots", 0)) - int(b.get("headshots", 0))),
+            "play_sec": max(0, int(cur.get("play_sec", 0)) - int(b.get("play_sec", 0))),
+            "levels": max(0, int(cur.get("level_score", 0)) - int(b.get("level_score", 0))),
+            "best_chain": max(0, int(cur.get("best_chain", 0))),
+        })
+
+    def top3(field):
+        matched = [r for r in rows if r[field] > 0]
+        matched.sort(key=lambda r: r[field], reverse=True)
+        return [{"steamid": r["steamid"], "name": r["name"], "role": r["role"], "value": r[field]} for r in matched[:3]]
+
+    return {
+        "date": today,
+        "since": since,
+        "kills_top": top3("kills"),
+        "play_top": top3("play_sec"),
+        "levels_top": top3("levels"),
+        "deaths_top": top3("deaths"),
+        "headshots_top": top3("headshots"),
+        "chain_top": top3("best_chain"),
+    }
+
+
+def _daily_sampler_loop():
+    while True:
+        try:
+            update_daily_boards(force=True)
+        except Exception:
+            pass
+        time.sleep(30.0)
 
 
 def _metrics_sampler_loop():
@@ -1602,6 +1867,18 @@ INDEX_HTML = r"""<!DOCTYPE html>
 
   * { box-sizing: border-box; }
   html, body { margin: 0; padding: 0; }
+  /* Subtle dark scrollbars across the whole dashboard */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
+  }
+  *::-webkit-scrollbar { width: 6px; height: 6px; }
+  *::-webkit-scrollbar-track { background: transparent; }
+  *::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.16);
+    border-radius: 999px;
+  }
+  *::-webkit-scrollbar-thumb:hover { background: rgba(245, 158, 11, 0.45); }
   body {
     font-family: var(--sans);
     background:
@@ -1615,9 +1892,150 @@ INDEX_HTML = r"""<!DOCTYPE html>
   }
 
   .wrap {
-    max-width: 1120px;
+    max-width: 1340px;
     margin: 0 auto;
-    padding: 24px 18px 48px;
+    padding: 18px 20px 36px;
+  }
+
+  /* Compact top KPI cards & Scheme A Main Navigation */
+  .kpi-card {
+    padding: 12px 14px 11px !important;
+    gap: 7px !important;
+  }
+  .kpi-val { font-size: 24px !important; }
+  .kpi-val.uptime { font-size: 19px !important; }
+  .spark { height: 22px !important; }
+
+  .main-nav {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 16px 0 14px;
+    padding: 5px;
+    border-radius: 13px;
+    background: var(--bg-elev);
+    border: 1px solid var(--border);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .main-nav::-webkit-scrollbar { display: none; }
+  .nav-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--text-muted);
+    font-family: var(--sans);
+    font-size: 13px;
+    font-weight: 600;
+    padding: 8px 16px;
+    border-radius: 9px;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background 0.15s, color 0.15s, border-color 0.15s;
+  }
+  .nav-btn:hover { color: var(--text); background: rgba(255, 255, 255, 0.04); }
+  .nav-btn.active {
+    background: linear-gradient(180deg, rgba(245, 158, 11, 0.22), rgba(245, 158, 11, 0.12));
+    border-color: rgba(245, 158, 11, 0.45);
+    color: #fde68a;
+  }
+  .nav-badge {
+    font-family: var(--mono);
+    font-size: 11px;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.08);
+    color: inherit;
+  }
+
+  .view-pane { display: none; }
+  .view-pane.active { display: block; animation: fadeIn 0.14s ease-out; }
+  @keyframes fadeIn { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: translateY(0); } }
+
+  .split-overview {
+    display: grid;
+    grid-template-columns: minmax(0, 1.55fr) minmax(350px, 1fr);
+    gap: 16px;
+    align-items: start;
+  }
+  .split-rank {
+    display: grid;
+    grid-template-columns: minmax(0, 1.38fr) minmax(350px, 1fr);
+    gap: 16px;
+    align-items: start;
+  }
+  .daily-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  @media (max-width: 540px) { .daily-grid { grid-template-columns: 1fr; } }
+  .daily-card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 12px 13px;
+    min-height: 118px;
+  }
+  .daily-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12px;
+    font-weight: 700;
+    margin-bottom: 8px;
+    padding-bottom: 6px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+  }
+  .daily-head.kills { color: #fde68a; }
+  .daily-head.play { color: #7dd3fc; }
+  .daily-head.levels { color: #86efac; }
+  .daily-head.deaths { color: #fca5a5; }
+  .daily-head.hs { color: #d8b4fe; }
+  .daily-head.chain { color: #fdba74; }
+  .daily-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 12px;
+    padding: 4px 0;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.035);
+  }
+  .daily-row:last-child { border-bottom: none; }
+  .daily-name { display: flex; align-items: center; gap: 5px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .daily-rk { font-family: var(--mono); font-size: 11px; color: var(--text-dim); flex-shrink: 0; }
+  .daily-rk.r1 { color: #fde68a; font-weight: 700; }
+  .daily-rk.r2 { color: #cbd5e1; font-weight: 700; }
+  .daily-rk.r3 { color: #fdba74; font-weight: 700; }
+  .daily-val { font-variant-numeric: tabular-nums; font-weight: 600; flex-shrink: 0; }
+  .daily-empty { font-size: 12px; color: var(--text-dim); padding: 10px 0 4px; text-align: center; }
+  .split-maps {
+    display: grid;
+    grid-template-columns: minmax(0, 1.45fr) minmax(320px, 1fr);
+    gap: 16px;
+    align-items: start;
+  }
+  .split-equal {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+    align-items: start;
+  }
+  .stack-col { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+  .split-overview .chat-feed { height: 340px; }
+  .split-maps .map-grid { max-height: 440px; }
+  .split-maps .map-list { max-height: 210px; overflow-y: auto; }
+  .split-equal .act-list { max-height: 460px; }
+  .split-rank .rtd-board { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 0; gap: 10px; }
+  @media (max-width: 540px) { .split-rank .rtd-board { grid-template-columns: 1fr; } }
+  @media (max-width: 1020px) {
+    .split-overview, .split-rank, .split-maps, .split-equal {
+      grid-template-columns: 1fr;
+    }
+    .split-overview .chat-feed { height: 280px; }
   }
 
   /* Header */
@@ -1717,6 +2135,8 @@ INDEX_HTML = r"""<!DOCTYPE html>
     font-size: 12px;
     color: var(--text-dim);
     margin-right: 4px;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
   }
 
   /* Section */
@@ -1729,7 +2149,8 @@ INDEX_HTML = r"""<!DOCTYPE html>
     align-items: center;
     justify-content: space-between;
     gap: 10px;
-    margin-bottom: 12px;
+    min-height: 36px;
+    margin-bottom: 10px;
   }
   .section-title {
     margin: 0;
@@ -2075,52 +2496,79 @@ INDEX_HTML = r"""<!DOCTYPE html>
   }
   .recent-box.show { display: block; }
 
-  /* Chat relay panel */
-  .chat-feed {
-    height: 270px;
-    overflow-y: auto;
-    padding: 14px 16px;
+  /* Chat relay panel — clean Discord-style grouped stream */
+  .chat-panel {
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    background: linear-gradient(180deg, #161c26 0%, #141923 100%);
+  }
+  .chat-feed {
+    height: 360px;
+    overflow-y: auto;
+    padding: 16px 8px 12px 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 22px, #000 100%);
+    mask-image: linear-gradient(to bottom, transparent 0, #000 22px, #000 100%);
   }
   .chat-empty {
     margin: auto;
     text-align: center;
     color: var(--text-dim);
     font-size: 13px;
+    padding: 20px;
   }
   .chat-row {
     display: flex;
     align-items: flex-start;
-    gap: 10px;
-    font-size: 13px;
-    line-height: 1.5;
-    padding: 8px 10px;
-    border-radius: 10px;
-    background: rgba(255, 255, 255, 0.025);
-    border: 1px solid rgba(255, 255, 255, 0.045);
+    gap: 11px;
+    font-size: 13.5px;
+    line-height: 1.48;
+    padding: 7px 10px 4px;
+    margin-top: 6px;
+    border-radius: 9px;
+    border-left: 2px solid transparent;
+    transition: background 0.12s ease;
+  }
+  .chat-row:first-child { margin-top: 0; }
+  .chat-row:hover { background: rgba(255, 255, 255, 0.032); }
+  .chat-row.grouped {
+    margin-top: 0;
+    padding-top: 2px;
+    padding-bottom: 2px;
   }
   .chat-row.from-web {
-    background: rgba(245, 158, 11, 0.07);
-    border-color: rgba(245, 158, 11, 0.22);
+    border-left-color: rgba(245, 158, 11, 0.72);
+    background: rgba(245, 158, 11, 0.045);
+  }
+  .chat-row.from-web:hover {
+    background: rgba(245, 158, 11, 0.085);
+  }
+  .chat-av-slot {
+    width: 34px;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
   }
   .chat-av {
-    width: 28px;
-    height: 28px;
-    border-radius: 8px;
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
     background: #232c3b;
-    border: 1px solid var(--border);
+    border: 1px solid rgba(255, 255, 255, 0.1);
     display: flex;
     align-items: center;
     justify-content: center;
     color: var(--accent);
-    font-size: 12px;
+    font-size: 13px;
     font-weight: 700;
-    flex-shrink: 0;
     overflow: hidden;
     position: relative;
   }
+  .chat-av.role-owner { border-color: rgba(251, 191, 36, 0.55); box-shadow: 0 0 0 1px rgba(251, 191, 36, 0.14); }
+  .chat-av.role-admin { border-color: rgba(56, 189, 248, 0.5); }
   .chat-av img {
     position: absolute;
     inset: 0;
@@ -2129,10 +2577,19 @@ INDEX_HTML = r"""<!DOCTYPE html>
     object-fit: cover;
   }
   .chat-av.web {
-    background: var(--accent-soft);
-    border-color: rgba(245, 158, 11, 0.35);
-    color: var(--accent);
+    background: linear-gradient(135deg, rgba(245, 158, 11, 0.24), rgba(245, 158, 11, 0.08));
+    border-color: rgba(245, 158, 11, 0.42);
+    color: #fbbf24;
   }
+  .chat-hover-time {
+    font-family: var(--mono);
+    font-size: 10px;
+    color: transparent;
+    line-height: 1.9;
+    user-select: none;
+    transition: color 0.12s;
+  }
+  .chat-row.grouped:hover .chat-hover-time { color: var(--text-dim); }
   .chat-body { min-width: 0; flex: 1; }
   .chat-meta {
     display: flex;
@@ -2141,26 +2598,43 @@ INDEX_HTML = r"""<!DOCTYPE html>
     gap: 6px;
     margin-bottom: 2px;
   }
-  .chat-name { font-weight: 600; color: var(--text); }
+  .chat-name { font-weight: 650; font-size: 13px; color: #f1f5f9; }
+  .chat-name.role-owner { color: #fde68a; }
+  .chat-name.role-admin { color: #7dd3fc; }
   .chat-src {
     font-size: 10px;
     font-weight: 700;
-    padding: 1px 6px;
+    padding: 0 6px;
     border-radius: 5px;
+    line-height: 1.6;
     border: 1px solid transparent;
+    letter-spacing: 0.2px;
   }
-  .chat-src.web { background: var(--accent-soft); color: #fde68a; border-color: rgba(245, 158, 11, 0.35); }
+  .chat-src.web { background: rgba(245, 158, 11, 0.15); color: #fcd34d; border-color: rgba(245, 158, 11, 0.32); }
   .chat-src.team { background: var(--info-soft); color: #7dd3fc; border-color: rgba(56, 189, 248, 0.3); }
-  .chat-time { font-family: var(--mono); font-size: 11px; color: var(--text-dim); margin-left: auto; }
-  .chat-text { color: #dbe3ee; word-break: break-word; }
+  .chat-time { font-family: var(--mono); font-size: 10.5px; color: var(--text-dim); margin-left: auto; opacity: 0.8; }
+  .chat-text { color: #e2e8f0; word-break: break-word; font-size: 13.5px; }
 
-  .chat-form {
+  .chat-composer {
+    padding: 10px 12px 12px;
+    border-top: 1px solid rgba(255, 255, 255, 0.06);
+    background: rgba(9, 12, 18, 0.35);
+  }
+  .chat-id-bar {
     display: flex;
-    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
     gap: 8px;
-    padding: 12px 16px;
-    border-top: 1px solid var(--border);
-    background: rgba(255, 255, 255, 0.02);
+    margin-bottom: 7px;
+    padding: 0 2px;
+    font-size: 11px;
+    color: var(--text-dim);
+  }
+  .chat-id-left {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
   }
   .chat-input {
     background: var(--bg-elev);
@@ -2171,35 +2645,75 @@ INDEX_HTML = r"""<!DOCTYPE html>
     font-size: 13px;
     font-family: var(--sans);
     outline: none;
-    transition: border-color 0.15s;
+    transition: border-color 0.15s, background 0.15s;
   }
   .chat-input:focus { border-color: rgba(245, 158, 11, 0.55); }
-  .chat-input.nick { width: 150px; flex-shrink: 0; }
-  .chat-input.msg { flex: 1; min-width: 180px; }
+  .chat-input.nick {
+    width: 120px;
+    padding: 2px 8px;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: #fde68a;
+    border-radius: 6px;
+    background: rgba(255, 255, 255, 0.04);
+    border-color: rgba(255, 255, 255, 0.1);
+  }
+  .chat-input.nick:focus {
+    background: rgba(245, 158, 11, 0.08);
+    border-color: rgba(245, 158, 11, 0.45);
+  }
+  .chat-input-box {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 5px 4px 12px;
+    border-radius: 12px;
+    background: #0f141c;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    transition: border-color 0.15s, box-shadow 0.15s;
+  }
+  .chat-input-box:focus-within {
+    border-color: rgba(245, 158, 11, 0.55);
+    box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.1);
+  }
+  .chat-input.msg {
+    flex: 1;
+    min-width: 0;
+    border: none;
+    background: transparent;
+    padding: 7px 4px 7px 0;
+    font-size: 13.5px;
+  }
+  .chat-input.msg:focus { border-color: transparent; }
   .chat-send-btn {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    padding: 9px 16px;
+    gap: 5px;
+    padding: 7px 14px;
     border-radius: 9px;
-    border: 1px solid rgba(245, 158, 11, 0.48);
-    background: linear-gradient(180deg, rgba(245, 158, 11, 0.25), rgba(245, 158, 11, 0.14));
-    color: #fde68a;
-    font-size: 13px;
-    font-weight: 600;
+    border: 1px solid rgba(245, 158, 11, 0.45);
+    background: linear-gradient(180deg, rgba(245, 158, 11, 0.9), rgba(217, 119, 6, 0.9));
+    color: #111827;
+    font-size: 12.5px;
+    font-weight: 700;
     cursor: pointer;
-    transition: background 0.15s, border-color 0.15s;
+    transition: filter 0.15s, transform 0.1s;
     white-space: nowrap;
+    flex-shrink: 0;
   }
-  .chat-send-btn:hover { background: linear-gradient(180deg, rgba(245, 158, 11, 0.34), rgba(245, 158, 11, 0.2)); border-color: var(--accent); }
-  .chat-send-btn:disabled { opacity: 0.6; cursor: wait; }
+  .chat-send-btn:hover { filter: brightness(1.08); }
+  .chat-send-btn:active { transform: scale(0.97); }
+  .chat-send-btn:disabled { opacity: 0.55; cursor: wait; }
+  .chat-count { font-family: var(--mono); font-size: 11px; color: var(--text-dim); font-variant-numeric: tabular-nums; }
   .chat-hint {
-    padding: 0 16px 12px;
-    font-size: 11px;
+    margin-top: 6px;
+    padding: 0 2px;
+    font-size: 10.5px;
     color: var(--text-dim);
+    opacity: 0.85;
   }
   @media (max-width: 560px) {
-    .chat-input.nick { width: 100%; }
+    .chat-input.nick { width: 96px; }
   }
   .recent-title {
     font-size: 12px;
@@ -2383,6 +2897,17 @@ INDEX_HTML = r"""<!DOCTYPE html>
   .pf-av img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
   .pf-info { min-width: 0; flex: 1; }
   .pf-name { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 19px; font-weight: 700; }
+  .pf-steam-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    color: var(--text);
+    text-decoration: none;
+    transition: color 0.15s ease;
+  }
+  .pf-steam-link svg { opacity: 0.45; transition: opacity 0.15s ease, transform 0.15s ease; }
+  .pf-steam-link:hover, .pf-steam-link:focus-visible { color: #7dd3fc; text-decoration: underline; text-underline-offset: 3px; }
+  .pf-steam-link:hover svg, .pf-steam-link:focus-visible svg { opacity: 1; transform: translate(1px, -1px); }
   .pf-meta { display: flex; flex-wrap: wrap; gap: 8px 14px; margin-top: 5px; font-size: 12px; color: var(--text-muted); }
   .pf-meta .mono { font-family: var(--mono); color: var(--text-dim); }
   .pf-close {
@@ -2728,7 +3253,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
     </div>
     <div class="topbar-actions">
       <span class="updated-text" id="updatedText">正在拉取数据...</span>
-      <button class="chip-btn" id="copyAddrBtn" type="button" title="点击复制游戏服务器联机地址">
+      <button class="chip-btn" id="copyAddrBtn" type="button" title="点击复制控制台直连指令：connect IP:27015">
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
         <span style="color:var(--text-muted);font-family:var(--sans)">游戏服</span>
         <span id="addrText">127.0.0.1:27015</span>
@@ -2750,13 +3275,13 @@ INDEX_HTML = r"""<!DOCTYPE html>
 
   <div class="banner" id="errorBanner" role="alert"></div>
 
-  <!-- 实时世界事件 & Boss 播报条 -->
+  <!-- 实时世界事件播报条（仅保留全服事件在顶部，避免 Boss 出现时顶跳 KPI 栏） -->
   <div class="world-bar" id="worldBar"></div>
 
   <!-- 第一栏：服务器状态 Dashboard -->
   <section class="section" aria-label="服务器状态">
     <div class="section-head">
-      <h2 class="section-title"><span class="section-num">1</span>服务器状态 Dashboard</h2>
+      <h2 class="section-title">服务器状态 Dashboard</h2>
       <div class="section-meta">
         <span class="meta-pill">当前地图: <strong id="curMap">-</strong></span>
         <span class="meta-pill">在线人数: <strong id="curPlayers">0 / 8</strong></span>
@@ -2831,143 +3356,213 @@ INDEX_HTML = r"""<!DOCTYPE html>
           <span>快照状态</span>
           <span id="snapState">-</span>
         </div>
-        <div class="kpi-foot">
-          <span>RTD 冷却</span>
-          <span>每名玩家 3 分钟</span>
-        </div>
       </article>
     </div>
   </section>
 
-  <!-- 第二栏：实时玩家列表与 !rtd 投票 / 转生排行榜 -->
-  <section class="section" aria-label="实时玩家列表与转生排行榜">
-    <div class="section-head">
-      <div style="display:flex;flex-wrap:wrap;align-items:center;gap:12px">
-        <h2 class="section-title"><span class="section-num">2</span>玩家 &amp; 排行</h2>
-        <div class="tabs" role="tablist">
-          <button class="tab-btn active" id="tabOnline" type="button" role="tab" aria-selected="true">在线玩家 (<span id="tabOnlineCnt">0</span>)</button>
-          <button class="tab-btn" id="tabTop" type="button" role="tab" aria-selected="false">转生排行榜 Top 20</button>
+  <!-- 方案 A 主导航 Tab -->
+  <nav class="main-nav" role="tablist" aria-label="主导航">
+    <button class="nav-btn active" data-view-btn="overview" type="button" role="tab" aria-selected="true">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+      <span>总览</span>
+      <span class="nav-badge" id="tabOnlineCnt">0</span>
+    </button>
+    <button class="nav-btn" data-view-btn="rank" type="button" role="tab" aria-selected="false">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 21h8M12 17v4M7 4h10l1 5a6 6 0 0 1-12 0l1-5z"/></svg>
+      <span>排行榜</span>
+    </button>
+    <button class="nav-btn" data-view-btn="maps" type="button" role="tab" aria-selected="false">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"/><line x1="8" y1="2" x2="8" y2="18"/><line x1="16" y1="6" x2="16" y2="22"/></svg>
+      <span>地图池</span>
+      <span class="nav-badge" id="mapTotalCnt">-</span>
+    </button>
+    <button class="nav-btn" data-view-btn="logs" type="button" role="tab" aria-selected="false">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="16" y2="17"/></svg>
+      <span>动态日志</span>
+    </button>
+  </nav>
+
+  <!-- 视图 1：总览（左：在线玩家 & RTD | 右：实时聊天 & 传话） -->
+  <div class="view-pane active" id="view-overview" role="tabpanel">
+    <div class="split-overview">
+      <div class="stack-col">
+        <section aria-label="实时玩家列表">
+          <div class="section-head">
+            <h2 class="section-title">在线玩家 &amp; 投票 RTD</h2>
+            <div class="section-meta">
+              <span class="meta-pill">RTD 冷却: <strong>3 分钟/人</strong></span>
+              <button class="chip-btn sans" id="supplyBtn" type="button" title="每 30 分钟可向全服免费投喂一次暖心补给（回满血 + $500）">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 12v10H4V12M2 7h20v5H2zM12 22V7M12 7H7.5a2.5 2.5 0 1 1 0-5C11 2 12 7 12 7zM12 7h4.5a2.5 2.5 0 1 0 0-5C13 2 12 7 12 7z"/></svg>
+                <span id="supplyBtnText">全服暖心补给</span>
+              </button>
+            </div>
+          </div>
+          <div class="panel" id="onlinePanel">
+            <div class="player-table-wrap" id="playerWrap">
+              <div class="empty">
+                <strong>正在加载玩家列表...</strong>
+                <span>请稍候</span>
+              </div>
+            </div>
+          </div>
+          <div class="world-bar" id="bossBar" style="margin:12px 0 0"></div>
+          <div class="recent-box" id="recentBox">
+            <div class="recent-title">最近网页投票 RTD 记录</div>
+            <div class="recent-list" id="recentList"></div>
+          </div>
+        </section>
+      </div>
+
+      <div class="stack-col">
+        <section aria-label="实时聊天与传话">
+          <div class="section-head">
+            <h2 class="section-title">实时聊天 &amp; 传话</h2>
+            <div class="section-meta">
+              <span class="meta-pill">游戏内显示 <strong>[来源于网站]</strong></span>
+            </div>
+          </div>
+          <div class="panel chat-panel">
+            <div class="chat-feed" id="chatFeed">
+              <div class="chat-empty">暂无聊天记录，发一句话到游戏里试试吧</div>
+            </div>
+            <form class="chat-composer" id="chatForm">
+              <div class="chat-id-bar">
+                <span class="chat-id-left">
+                  <span>传话昵称</span>
+                  <input class="chat-input nick" id="chatNick" type="text" maxlength="16" placeholder="访客" autocomplete="off">
+                </span>
+                <span class="chat-count" id="chatCount">0/60</span>
+              </div>
+              <div class="chat-input-box">
+                <input class="chat-input msg" id="chatMsg" type="text" maxlength="60" placeholder="输入想说的话，按 Enter 发送到游戏..." autocomplete="off">
+                <button class="chat-send-btn" id="chatSendBtn" type="submit">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+                  <span>发送</span>
+                </button>
+              </div>
+              <div class="chat-hint">支持中文直传 · 每 2 秒限 1 条 · 自动过滤 !buy / !xp 等指令</div>
+            </form>
+          </div>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <!-- 视图 2：排行榜（左：转生排行榜 Top 20 | 右：今日 RTD 欧皇/非酋榜） -->
+  <div class="view-pane" id="view-rank" role="tabpanel">
+    <div class="split-rank">
+      <div class="stack-col">
+        <div class="section-head">
+          <h2 class="section-title">转生排行榜 Top 20</h2>
+          <div class="section-meta"><span class="meta-pill">点击玩家名查看完整战绩卡片</span></div>
+        </div>
+        <div class="panel" id="topPanel">
+          <div class="player-table-wrap" id="topWrap">
+            <div class="empty"><strong>正在加载转生排行榜...</strong></div>
+          </div>
         </div>
       </div>
-      <div class="section-meta">
-        <span class="meta-pill" id="sec2Hint">每 3 秒自动同步 · 点击玩家名看战绩 · 点击 <strong>投票 RTD</strong> 强制掷骰</span>
-        <button class="chip-btn sans" id="supplyBtn" type="button" title="每 30 分钟可向全服免费投喂一次暖心补给（回满血 + $500）">
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 12v10H4V12M2 7h20v5H2zM12 22V7M12 7H7.5a2.5 2.5 0 1 1 0-5C11 2 12 7 12 7zM12 7h4.5a2.5 2.5 0 1 0 0-5C13 2 12 7 12 7z"/></svg>
-          <span id="supplyBtnText">全服暖心补给</span>
-        </button>
-      </div>
-    </div>
 
-    <div class="panel" id="onlinePanel">
-      <div class="player-table-wrap" id="playerWrap">
-        <div class="empty">
-          <strong>正在加载玩家列表...</strong>
-          <span>请稍候</span>
+      <div class="stack-col">
+        <div class="section-head">
+          <h2 class="section-title">今日榜单</h2>
+          <div class="section-meta"><span class="meta-pill" id="rtdDateTag">-</span></div>
+        </div>
+        <div class="daily-grid" id="dailyGrid">
+          <div class="daily-card">
+            <div class="daily-head kills"><span>今日击杀榜</span></div>
+            <div id="dailyKillsList"><div class="daily-empty">统计中...</div></div>
+          </div>
+          <div class="daily-card">
+            <div class="daily-head play"><span>今日在线时长榜</span></div>
+            <div id="dailyPlayList"><div class="daily-empty">统计中...</div></div>
+          </div>
+          <div class="daily-card">
+            <div class="daily-head levels"><span>今日升级榜</span></div>
+            <div id="dailyLevelsList"><div class="daily-empty">统计中...</div></div>
+          </div>
+          <div class="daily-card">
+            <div class="daily-head deaths"><span>今日死亡榜</span></div>
+            <div id="dailyDeathsList"><div class="daily-empty">统计中...</div></div>
+          </div>
+          <div class="daily-card">
+            <div class="daily-head hs"><span>今日爆头榜</span></div>
+            <div id="dailyHsList"><div class="daily-empty">统计中...</div></div>
+          </div>
+          <div class="daily-card">
+            <div class="daily-head chain"><span>全服最高连杀榜</span><span style="color:var(--text-dim);font-weight:500">纪录</span></div>
+            <div id="dailyChainList"><div class="daily-empty">统计中...</div></div>
+          </div>
+        </div>
+        <div class="rtd-board" id="rtdBoard">
+          <div class="rtd-board-card">
+            <div class="rtd-board-head lucky"><span>今日欧皇榜</span><span id="rtdTotalTag" style="color:var(--text-dim);font-weight:500"></span></div>
+            <div id="rtdLuckyList"><div style="font-size:12px;color:var(--text-dim)">今日暂无网页投票记录</div></div>
+          </div>
+          <div class="rtd-board-card">
+            <div class="rtd-board-head unlucky"><span>今日非酋榜</span></div>
+            <div id="rtdUnluckyList"><div style="font-size:12px;color:var(--text-dim)">今日暂无网页投票记录</div></div>
+          </div>
         </div>
       </div>
     </div>
+  </div>
 
-    <div class="panel" id="topPanel" style="display:none">
-      <div class="player-table-wrap" id="topWrap">
-        <div class="empty"><strong>点击上方标签加载转生排行榜</strong></div>
-      </div>
-    </div>
-
-    <div class="recent-box" id="recentBox">
-      <div class="recent-title">最近网页投票 RTD 记录</div>
-      <div class="recent-list" id="recentList"></div>
-    </div>
-
-    <div class="rtd-board" id="rtdBoard" style="display:none">
-      <div class="rtd-board-card">
-        <div class="rtd-board-head lucky"><span>今日欧皇榜</span><span id="rtdDateTag" style="color:var(--text-dim);font-weight:500"></span></div>
-        <div id="rtdLuckyList"></div>
-      </div>
-      <div class="rtd-board-card">
-        <div class="rtd-board-head unlucky"><span>今日非酋榜</span><span id="rtdTotalTag" style="color:var(--text-dim);font-weight:500"></span></div>
-        <div id="rtdUnluckyList"></div>
-      </div>
-    </div>
-  </section>
-
-  <!-- 第三栏：实时聊天与传话 -->
-  <section class="section" aria-label="实时聊天与传话">
-    <div class="section-head">
-      <h2 class="section-title"><span class="section-num">3</span>实时聊天 &amp; 传话</h2>
-      <div class="section-meta">
-        <span class="meta-pill">游戏内消息来源显示为 <strong>[来源于网站]</strong></span>
-      </div>
-    </div>
-
-    <div class="panel">
-      <div class="chat-feed" id="chatFeed">
-        <div class="chat-empty">暂无聊天记录，发一句话到游戏里试试吧</div>
-      </div>
-      <form class="chat-form" id="chatForm">
-        <input class="chat-input nick" id="chatNick" type="text" maxlength="16" placeholder="你的昵称（可选）" autocomplete="off">
-        <input class="chat-input msg" id="chatMsg" type="text" maxlength="60" placeholder="输入想传话到游戏里的内容，按 Enter 发送..." autocomplete="off">
-        <button class="chat-send-btn" id="chatSendBtn" type="submit">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
-          <span>发送到游戏</span>
-        </button>
-      </form>
-      <div class="chat-hint">提示：支持中文直传；每 2 秒限发 1 条，指令（如 !buy / !xp）不会刷屏到此面板。</div>
-    </div>
-  </section>
-
-  <!-- 第四栏：地图池与换图记录 -->
-  <section class="section" aria-label="地图池与换图记录">
-    <div class="section-head">
-      <div style="display:flex;flex-wrap:wrap;align-items:center;gap:12px">
-        <h2 class="section-title"><span class="section-num">4</span>地图池 &amp; 换图记录</h2>
-        <div class="tabs" role="tablist">
-          <button class="tab-btn active" id="tabMapPool" type="button">地图池 (<span id="mapTotalCnt">-</span>)</button>
-          <button class="tab-btn" id="tabMapPop" type="button">热门 Top 10</button>
-          <button class="tab-btn" id="tabMapRec" type="button">最近换图</button>
+  <!-- 视图 3：地图池（左：371 张搜索与提名 | 右：热门 Top 10 + 最近换图） -->
+  <div class="view-pane" id="view-maps" role="tabpanel">
+    <div class="split-maps">
+      <div class="stack-col">
+        <div class="section-head">
+          <h2 class="section-title">地图池检索 &amp; 提名</h2>
+          <div class="section-meta"><span class="meta-pill">点击地图即可 <strong>网页提名 (nom)</strong></span></div>
+        </div>
+        <div class="panel" id="mapPoolPane">
+          <div class="map-toolbar">
+            <input class="map-search" id="mapSearch" type="text" placeholder="搜索地图名（如 osprey / hl_c / ba_）..." autocomplete="off">
+            <button class="cat-chip active" data-map-cat="all" type="button">全部</button>
+            <button class="cat-chip" data-map-cat="hl" type="button">HL1 主线</button>
+            <button class="cat-chip" data-map-cat="op" type="button">针锋相对</button>
+            <button class="cat-chip" data-map-cat="ba" type="button">蓝色行动</button>
+            <button class="cat-chip" data-map-cat="other" type="button">社区/其他</button>
+          </div>
+          <div class="map-grid" id="mapGrid"><span style="color:var(--text-dim);font-size:13px">正在加载地图池...</span></div>
         </div>
       </div>
-      <div class="section-meta">
-        <span class="meta-pill">点击地图即可 <strong>网页提名 (nom)</strong></span>
-      </div>
-    </div>
 
-    <div class="panel">
-      <div id="mapPoolPane">
-        <div class="map-toolbar">
-          <input class="map-search" id="mapSearch" type="text" placeholder="搜索地图名（如 osprey / hl_c / ba_）..." autocomplete="off">
-          <button class="cat-chip active" data-map-cat="all" type="button">全部</button>
-          <button class="cat-chip" data-map-cat="hl" type="button">HL1 主线</button>
-          <button class="cat-chip" data-map-cat="op" type="button">针锋相对</button>
-          <button class="cat-chip" data-map-cat="ba" type="button">蓝色行动</button>
-          <button class="cat-chip" data-map-cat="other" type="button">社区/其他</button>
+      <div class="stack-col">
+        <div class="section-head">
+          <h2 class="section-title">热门地图 Top 10</h2>
         </div>
-        <div class="map-grid" id="mapGrid"><span style="color:var(--text-dim);font-size:13px">正在加载地图池...</span></div>
-      </div>
-      <div id="mapPopPane" style="display:none"><div class="map-list" id="mapPopList"></div></div>
-      <div id="mapRecPane" style="display:none"><div class="map-list" id="mapRecList"></div></div>
-    </div>
-  </section>
+        <div class="panel"><div class="map-list" id="mapPopList"></div></div>
 
-  <!-- 第五栏：进出服动态与看门狗日志 -->
-  <section class="section" aria-label="进出服动态与看门狗日志">
-    <div class="section-head">
-      <div style="display:flex;flex-wrap:wrap;align-items:center;gap:12px">
-        <h2 class="section-title"><span class="section-num">5</span>动态 &amp; 守护日志</h2>
-        <div class="tabs" role="tablist">
-          <button class="tab-btn active" id="tabActJoin" type="button">进出服动态</button>
-          <button class="tab-btn" id="tabActWd" type="button">看门狗重启记录</button>
+        <div class="section-head" style="margin-top:4px">
+          <h2 class="section-title">最近换图记录</h2>
         </div>
-      </div>
-      <div class="section-meta">
-        <span class="meta-pill">不含任何玩家 IP · 自动每 15 秒同步</span>
+        <div class="panel"><div class="map-list" id="mapRecList"></div></div>
       </div>
     </div>
+  </div>
 
-    <div class="panel">
-      <div class="act-list" id="actJoinPane"><span style="color:var(--text-dim);font-size:13px">正在加载进出服动态...</span></div>
-      <div class="act-list" id="actWdPane" style="display:none"></div>
+  <!-- 视图 4：动态日志（左：进出服动态 | 右：看门狗重启记录） -->
+  <div class="view-pane" id="view-logs" role="tabpanel">
+    <div class="split-equal">
+      <div class="stack-col">
+        <div class="section-head">
+          <h2 class="section-title">进出服动态</h2>
+          <div class="section-meta"><span class="meta-pill">不含任何玩家 IP</span></div>
+        </div>
+        <div class="panel"><div class="act-list" id="actJoinPane"><span style="color:var(--text-dim);font-size:13px">正在加载进出服动态...</span></div></div>
+      </div>
+
+      <div class="stack-col">
+        <div class="section-head">
+          <h2 class="section-title">看门狗重启记录</h2>
+          <div class="section-meta"><span class="meta-pill">自动每 15 秒同步</span></div>
+        </div>
+        <div class="panel"><div class="act-list" id="actWdPane"></div></div>
+      </div>
     </div>
-  </section>
+  </div>
 
   <footer class="foot">
     本页面仅通过 Tailscale / WireGuard 加密内网提供服务 · 每名玩家强制 RTD 独立冷却 180 秒
@@ -3472,49 +4067,60 @@ INDEX_HTML = r"""<!DOCTYPE html>
   const BOSS_TIER_LABEL = { 1: "BOSS", 2: "史诗精英", 3: "传说精英", 4: "神话", 5: "世界 BOSS" };
   function renderWorldEvents(we) {
     const bar = $("worldBar");
-    if (!bar) return;
+    const bossBar = $("bossBar");
     const ev = we && we.event;
     const bosses = (we && Array.isArray(we.bosses)) ? we.bosses : [];
-    if (!ev && bosses.length === 0) {
-      bar.classList.remove("show");
-      bar.innerHTML = "";
-      return;
+
+    if (bar) {
+      if (ev) {
+        bar.innerHTML = `
+          <div class="ev-banner">
+            <span><strong>全图事件进行中：</strong>${escapeHtml(ev.name || "")}</span>
+            <span class="meta-pill">剩余 <strong>${Number(ev.left_sec || 0)}</strong> 秒</span>
+          </div>`;
+        bar.classList.add("show");
+      } else {
+        bar.classList.remove("show");
+        bar.innerHTML = "";
+      }
     }
-    let html = "";
-    if (ev) {
-      html += `
-        <div class="ev-banner">
-          <span><strong>全图事件进行中：</strong>${escapeHtml(ev.name || "")}</span>
-          <span class="meta-pill">剩余 <strong>${Number(ev.left_sec || 0)}</strong> 秒</span>
-        </div>`;
+
+    if (bossBar) {
+      if (bosses.length === 0) {
+        bossBar.classList.remove("show");
+        bossBar.innerHTML = "";
+      } else {
+        bossBar.innerHTML = bosses.map((b) => {
+          const t = Number(b.tier || 1);
+          const tLabel = BOSS_TIER_LABEL[t] || "BOSS";
+          const mvp = b.mvp_name ? `MVP: ${escapeHtml(b.mvp_name)} (${fmtNum(b.mvp_dmg)})` : "等待输出";
+          return `
+            <div class="boss-card t${t}">
+              <div class="boss-top">
+                <span style="display:flex;align-items:center;gap:8px;font-weight:700">
+                  <span class="boss-tier">${tLabel}</span>
+                  <span>${escapeHtml(b.name || "未知目标")}</span>
+                </span>
+                <span style="font-size:12px;color:var(--text-muted);font-variant-numeric:tabular-nums">${mvp} · ${fmtNum(b.hp)} / ${fmtNum(b.max_hp)} (${Number(b.pct || 0).toFixed(0)}%)</span>
+              </div>
+              <div class="bar" style="height:8px"><div class="boss-bar-fill" style="width:${Math.min(100, Math.max(0, Number(b.pct || 0)))}%"></div></div>
+            </div>`;
+        }).join("");
+        bossBar.classList.add("show");
+      }
     }
-    for (const b of bosses) {
-      const t = Number(b.tier || 1);
-      const tLabel = BOSS_TIER_LABEL[t] || "BOSS";
-      const mvp = b.mvp_name ? `MVP: ${escapeHtml(b.mvp_name)} (${fmtNum(b.mvp_dmg)})` : "等待输出";
-      html += `
-        <div class="boss-card t${t}">
-          <div class="boss-top">
-            <span style="display:flex;align-items:center;gap:8px;font-weight:700">
-              <span class="boss-tier">${tLabel}</span>
-              <span>${escapeHtml(b.name || "未知目标")}</span>
-            </span>
-            <span style="font-size:12px;color:var(--text-muted);font-variant-numeric:tabular-nums">${mvp} · ${fmtNum(b.hp)} / ${fmtNum(b.max_hp)} (${Number(b.pct || 0).toFixed(0)}%)</span>
-          </div>
-          <div class="bar" style="height:8px"><div class="boss-bar-fill" style="width:${Math.min(100, Math.max(0, Number(b.pct || 0)))}%"></div></div>
-        </div>`;
-    }
-    bar.innerHTML = html;
-    bar.classList.add("show");
   }
 
   function renderRtdBoard(stats) {
     const board = $("rtdBoard");
-    if (!board || !stats || Number(stats.total_rolls || 0) === 0 || activePlayerTab !== "online") {
-      if (board) board.style.display = "none";
+    if (!board) return;
+    if (!stats || Number(stats.total_rolls || 0) === 0) {
+      $("rtdDateTag").textContent = (stats && stats.date) || "-";
+      $("rtdTotalTag").textContent = "今日 0 次";
+      $("rtdLuckyList").innerHTML = '<div style="font-size:12px;color:var(--text-dim)">今日暂无网页投票记录</div>';
+      $("rtdUnluckyList").innerHTML = '<div style="font-size:12px;color:var(--text-dim)">今日暂无网页投票记录</div>';
       return;
     }
-    board.style.display = "";
     $("rtdDateTag").textContent = stats.date || "";
     $("rtdTotalTag").textContent = `今日共 ${stats.total_rolls} 次`;
     const lk = stats.lucky_top || [];
@@ -3625,17 +4231,40 @@ INDEX_HTML = r"""<!DOCTYPE html>
       return;
     }
 
+    let prev = null;
     feed.innerHTML = list.map((it) => {
       const isWeb = it.source === "web";
       const nm = it.name || (isWeb ? "访客" : "玩家");
       const sid = it.steamid || "";
+      const ts = Number(it.ts || 0);
+      const grouped = !!(
+        prev &&
+        prev.source === it.source &&
+        prev.name === nm &&
+        prev.steamid === sid &&
+        Boolean(prev.team) === Boolean(it.team) &&
+        ts > 0 && prev.ts > 0 && (ts - prev.ts) <= 180
+      );
+      prev = { source: it.source, name: nm, steamid: sid, team: it.team, ts };
+
+      if (grouped) {
+        return `
+          <div class="chat-row grouped ${isWeb ? "from-web" : ""}">
+            <div class="chat-av-slot"><span class="chat-hover-time">${escapeHtml((it.time_text || "").slice(0, 5))}</span></div>
+            <div class="chat-body">
+              <div class="chat-text">${escapeHtml(it.message || "")}</div>
+            </div>
+          </div>`;
+      }
+
+      const roleCls = !isWeb && it.role ? `role-${escapeHtml(it.role)}` : "";
       let avHtml = "";
       if (isWeb) {
-        avHtml = `<div class="chat-av web" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg></div>`;
+        avHtml = `<div class="chat-av web" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg></div>`;
       } else {
         const ch = escapeHtml((nm.trim().charAt(0) || "?").toUpperCase());
         const img = sid ? `<img src="/api/avatar?steamid=${encodeURIComponent(sid)}&v=2" alt="" decoding="async" onerror="this.remove()">` : "";
-        avHtml = `<div class="chat-av" aria-hidden="true">${ch}${img}</div>`;
+        avHtml = `<div class="chat-av ${roleCls}" aria-hidden="true">${ch}${img}</div>`;
       }
 
       let tagHtml = "";
@@ -3649,10 +4278,10 @@ INDEX_HTML = r"""<!DOCTYPE html>
 
       return `
         <div class="chat-row ${isWeb ? "from-web" : ""}">
-          ${avHtml}
+          <div class="chat-av-slot">${avHtml}</div>
           <div class="chat-body">
             <div class="chat-meta">
-              <span class="chat-name ${!isWeb && (sid || nm) ? "clickable" : ""}" ${!isWeb && (sid || nm) ? `data-profile-q="${escapeHtml(sid || nm)}" title="点击查看战绩卡片"` : ""}>${escapeHtml(nm)}</span>
+              <span class="chat-name ${roleCls} ${!isWeb && (sid || nm) ? "clickable" : ""}" ${!isWeb && (sid || nm) ? `data-profile-q="${escapeHtml(sid || nm)}" title="点击查看战绩卡片"` : ""}>${escapeHtml(nm)}</span>
               ${tagHtml}
               <span class="chat-time">${escapeHtml(it.time_text || "")}</span>
             </div>
@@ -3666,11 +4295,13 @@ INDEX_HTML = r"""<!DOCTYPE html>
     }
   }
 
+  function fmtSyncTimestamp(ms) {
+    const dt = new Date(ms);
+    const pad = (n) => String(n).padStart(2, "0");
+    return `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())} ${pad(dt.getHours())}:${pad(dt.getMinutes())}:${pad(dt.getSeconds())} 同步`;
+  }
+
   function updateCooldownTicks() {
-    if (lastFetchOkAt > 0) {
-      const ago = Math.max(0, Math.floor((Date.now() - lastFetchOkAt) / 1000));
-      $("updatedText").textContent = ago === 0 ? "刚刚更新" : `${ago} 秒前更新`;
-    }
     if (state && state.game && Array.isArray(state.game.players)) {
       for (const p of state.game.players) {
         const sid = p.steamid;
@@ -3710,6 +4341,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
         serverOffsetMs = data.server_time * 1000 - Date.now();
       }
       lastFetchOkAt = Date.now();
+      $("updatedText").textContent = fmtSyncTimestamp(lastFetchOkAt);
       renderAll(data);
     } catch (err) {
       const banner = $("errorBanner");
@@ -3789,6 +4421,12 @@ INDEX_HTML = r"""<!DOCTYPE html>
     if (savedNick && $("chatNick")) $("chatNick").value = savedNick;
   } catch {}
 
+  if ($("chatMsg") && $("chatCount")) {
+    $("chatMsg").addEventListener("input", () => {
+      $("chatCount").textContent = `${$("chatMsg").value.length}/60`;
+    });
+  }
+
   $("chatForm").addEventListener("submit", async (e) => {
     e.preventDefault();
     const nickEl = $("chatNick");
@@ -3812,6 +4450,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
       const data = await res.json().catch(() => ({}));
       if (data.ok) {
         msgEl.value = "";
+        if ($("chatCount")) $("chatCount").textContent = "0/60";
         showToast("已传话到游戏服务器");
         fetchOverview();
       } else {
@@ -3833,15 +4472,16 @@ INDEX_HTML = r"""<!DOCTYPE html>
 
   $("copyAddrBtn").addEventListener("click", async () => {
     const addr = $("addrText").textContent.trim();
-    const ok = await copyToClipboard(addr);
+    const cmd = `connect ${addr}`;
+    const ok = await copyToClipboard(cmd);
     if (ok) {
       const btn = $("copyAddrBtn");
       btn.style.borderColor = "rgba(34, 197, 94, 0.55)";
       clearTimeout(copyToClipboard._t);
       copyToClipboard._t = setTimeout(() => { btn.style.borderColor = ""; }, 1200);
-      showToast("已复制到剪贴板: " + addr);
+      showToast("已复制直连指令: " + cmd);
     } else {
-      window.prompt("当前浏览器不支持自动复制，请手动复制：", addr);
+      window.prompt("当前浏览器不支持自动复制，请手动复制：", cmd);
     }
   });
 
@@ -3917,25 +4557,30 @@ INDEX_HTML = r"""<!DOCTYPE html>
     }
   }
 
-  function switchPlayerTab(tab) {
-    activePlayerTab = tab;
-    const isOnline = tab === "online";
-    $("tabOnline").classList.toggle("active", isOnline);
-    $("tabOnline").setAttribute("aria-selected", String(isOnline));
-    $("tabTop").classList.toggle("active", !isOnline);
-    $("tabTop").setAttribute("aria-selected", String(!isOnline));
-    $("onlinePanel").style.display = isOnline ? "" : "none";
-    $("topPanel").style.display = isOnline ? "none" : "";
-    $("recentBox").style.visibility = isOnline ? "" : "hidden";
-    $("recentBox").style.display = isOnline ? "" : "none";
-    $("sec2Hint").innerHTML = isOnline
-      ? '每 3 秒自动同步 · 点击玩家名看战绩 · 点击 <strong>投票 RTD</strong> 强制掷骰'
-      : '全服转生 / 等级总榜 · 点击任意玩家名查看完整战绩卡片';
-    if (!isOnline) loadXpTop(false);
+  // Scheme A Main Navigation (overview / rank / maps / logs)
+  let activeView = "overview";
+  function switchView(view) {
+    activeView = view;
+    activePlayerTab = view === "rank" ? "top" : "online";
+    document.querySelectorAll("[data-view-btn]").forEach((btn) => {
+      const on = btn.dataset.viewBtn === view;
+      btn.classList.toggle("active", on);
+      btn.setAttribute("aria-selected", String(on));
+    });
+    document.querySelectorAll(".view-pane").forEach((pane) => {
+      pane.classList.toggle("active", pane.id === `view-${view}`);
+    });
+    if (view === "rank") { loadXpTop(false); loadDailyBoards(); }
+    if (view === "maps" && !mapsPayload) loadMaps();
+    if (view === "logs") loadActivity();
   }
+  document.querySelectorAll("[data-view-btn]").forEach((btn) => {
+    btn.addEventListener("click", () => switchView(btn.dataset.viewBtn));
+  });
 
-  $("tabOnline").addEventListener("click", () => switchPlayerTab("online"));
-  $("tabTop").addEventListener("click", () => switchPlayerTab("top"));
+  function switchPlayerTab(tab) {
+    switchView(tab === "top" ? "rank" : "overview");
+  }
 
   // Map pool (Item 3)
   let mapsPayload = null;
@@ -4029,19 +4674,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
     }
   }
 
-  function switchMapTab(tab) {
-    activeMapTab = tab;
-    $("tabMapPool").classList.toggle("active", tab === "pool");
-    $("tabMapPop").classList.toggle("active", tab === "pop");
-    $("tabMapRec").classList.toggle("active", tab === "rec");
-    $("mapPoolPane").style.display = tab === "pool" ? "" : "none";
-    $("mapPopPane").style.display = tab === "pop" ? "" : "none";
-    $("mapRecPane").style.display = tab === "rec" ? "" : "none";
-  }
-
-  $("tabMapPool").addEventListener("click", () => switchMapTab("pool"));
-  $("tabMapPop").addEventListener("click", () => switchMapTab("pop"));
-  $("tabMapRec").addEventListener("click", () => switchMapTab("rec"));
+  function switchMapTab() {}
   $("mapSearch").addEventListener("input", renderMapGrid);
   document.querySelectorAll("[data-map-cat]").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -4086,22 +4719,55 @@ INDEX_HTML = r"""<!DOCTYPE html>
     }
   }
 
-  $("tabActJoin").addEventListener("click", () => {
-    $("tabActJoin").classList.add("active");
-    $("tabActWd").classList.remove("active");
-    $("actJoinPane").style.display = "";
-    $("actWdPane").style.display = "none";
-  });
-  $("tabActWd").addEventListener("click", () => {
-    $("tabActWd").classList.add("active");
-    $("tabActJoin").classList.remove("active");
-    $("actJoinPane").style.display = "none";
-    $("actWdPane").style.display = "";
-  });
+  function fmtPlaySec(sec) {
+    const s = Math.max(0, Number(sec || 0));
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    if (h > 0) return `${h}h ${m}m`;
+    if (m > 0) return `${m} 分钟`;
+    return `${s} 秒`;
+  }
+
+  function renderDailyList(elId, rows, fmtVal, color) {
+    const el = $(elId);
+    if (!el) return;
+    if (!Array.isArray(rows) || rows.length === 0) {
+      el.innerHTML = '<div class="daily-empty">今日暂无新增数据</div>';
+      return;
+    }
+    el.innerHTML = rows.map((r, i) => {
+      const rkCls = i === 0 ? "r1" : (i === 1 ? "r2" : (i === 2 ? "r3" : ""));
+      return `
+        <div class="daily-row">
+          <span class="daily-name">
+            <span class="daily-rk ${rkCls}">#${i + 1}</span>
+            <span class="chat-name clickable" data-profile-q="${escapeHtml(r.steamid || r.name)}" title="点击查看战绩卡片" style="font-size:12px;overflow:hidden;text-overflow:ellipsis">${escapeHtml(r.name)}</span>
+          </span>
+          <span class="daily-val" style="color:${color}">${escapeHtml(fmtVal(r.value))}</span>
+        </div>`;
+    }).join("");
+  }
+
+  async function loadDailyBoards() {
+    try {
+      const res = await fetch("/api/daily_boards", { cache: "no-store" });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      const d = await res.json();
+      if (d.date && $("rtdDateTag")) {
+        $("rtdDateTag").textContent = d.since ? `${d.date} · ${d.since}起` : d.date;
+      }
+      renderDailyList("dailyKillsList", d.kills_top, (v) => `+${fmtNum(v)} 杀`, "#fde68a");
+      renderDailyList("dailyPlayList", d.play_top, (v) => fmtPlaySec(v), "#7dd3fc");
+      renderDailyList("dailyLevelsList", d.levels_top, (v) => `+${fmtNum(v)} 级`, "#86efac");
+      renderDailyList("dailyDeathsList", d.deaths_top, (v) => `+${fmtNum(v)} 次`, "#fca5a5");
+      renderDailyList("dailyHsList", d.headshots_top, (v) => `+${fmtNum(v)} 爆头`, "#d8b4fe");
+      renderDailyList("dailyChainList", d.chain_top, (v) => `${fmtNum(v)} 连杀`, "#fdba74");
+    } catch {}
+  }
 
   $("refreshBtn").addEventListener("click", () => {
     fetchOverview();
-    if (activePlayerTab === "top") loadXpTop(true);
+    if (activeView === "rank") { loadXpTop(true); loadDailyBoards(); }
     loadMaps();
     loadActivity();
     showToast("已手动刷新");
@@ -4154,6 +4820,12 @@ INDEX_HTML = r"""<!DOCTYPE html>
       const sid = d.steamid || "";
       const nm = d.name || sid || "玩家";
       const ch = escapeHtml((nm.trim().charAt(0) || "?").toUpperCase());
+      const steamUrl = (typeof d.steam_profile_url === "string" && d.steam_profile_url.startsWith("https://steamcommunity.com/profiles/"))
+        ? d.steam_profile_url
+        : "";
+      const nameHtml = steamUrl
+        ? `<a class="pf-steam-link" href="${escapeHtml(steamUrl)}" target="_blank" rel="noopener noreferrer" title="打开 Steam 主页"><span>${escapeHtml(nm)}</span><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M8 7h9v9"/></svg></a>`
+        : `<span>${escapeHtml(nm)}</span>`;
       const avImg = sid ? `<img src="/api/avatar?steamid=${encodeURIComponent(sid)}&v=2" alt="" onerror="this.remove()">` : "";
       const xp = d.xp || {};
       const cb = d.combat || {};
@@ -4216,7 +4888,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
           <div class="pf-av" aria-hidden="true">${ch}${avImg}</div>
           <div class="pf-info">
             <div class="pf-name">
-              <span>${escapeHtml(nm)}</span>
+              ${nameHtml}
               ${roleBadgeHtml(d.role)}
               <span class="lv-pill">${Number(xp.prestige || 0) > 0 ? `<span class="p-tag">P${Number(xp.prestige)}</span>` : ""}Lv.${Number(xp.level || 1)}</span>
             </div>
@@ -4546,6 +5218,8 @@ class StatusWebHandler(BaseHTTPRequestHandler):
             payload = dict(get_maps_payload())
             payload["nominated"] = get_nominated_maps()
             self.send_json(200, payload)
+        elif path == "/api/daily_boards":
+            self.send_json(200, get_daily_boards_payload())
         elif path == "/api/xp_top":
             try:
                 limit = int(qs.get("limit", ["20"])[0])
@@ -4580,6 +5254,8 @@ class StatusWebHandler(BaseHTTPRequestHandler):
                     if data.get("found"):
                         sid = str(data.get("steamid") or "")
                         data["role"] = get_admin_roles().get(sid, "")
+                        s64 = steamid_to_steam64(sid)
+                        data["steam_profile_url"] = f"https://steamcommunity.com/profiles/{s64}" if s64 else ""
                     self.send_json(200, data)
                 else:
                     self.send_json(502, {"found": False, "message": "内网 API 返回异常"})
@@ -4693,6 +5369,8 @@ class StatusWebHandler(BaseHTTPRequestHandler):
 def main():
     t = threading.Thread(target=_metrics_sampler_loop, daemon=True)
     t.start()
+    td = threading.Thread(target=_daily_sampler_loop, daemon=True)
+    td.start()
     servers = []
     threads = []
     for host in BIND_HOSTS:

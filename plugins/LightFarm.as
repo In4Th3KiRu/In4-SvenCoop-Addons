@@ -7,9 +7,10 @@
 // 仅补出白名单敌怪，不复制地图实体键值，不使用地图的刷怪器或触发器。
 // 以 ubuntu 上传本文件并登记插件，按原手册重启，再用 as_listplugins 检查。
 // 直接替换旧版，不要同时启用其他倍怪插件。!farm off 停刷并清理本插件剩余怪物。
-// 在线存活人数 1~2 / 3~5 / 6~8。默认标准档 10/16/22，狂潮档 16/22/28。
+// 在线存活人数 1~2 / 3~5 / 6~8。默认标准档 8/14/18，狂潮档 12/18/24。
 // 低负载档最多 5 只。下调上限只暂停补怪，已有怪会自然死亡或按时回收。
-// 命中或击杀原图普通敌怪即可开点。击杀补怪只延长原点寿命，不开新点。
+// 有限波次配额制：每只原图普通敌怪仅计一次配额（低2/标3/狂5，单点封顶6/12/18），打空停刷并进入区域冷却。
+// 击杀补怪不延长原点寿命；「分裂」每次2只且子怪免疫再次分裂，杜绝指数拉人头。
 // 每 5 连杀奖励 10 HP 和 5 护甲，精英另奖 15 HP 和 10 护甲。
 // 不适合以全图怪物数量判定过关的地图。可在插件块内加 "excluded_maps" "map1;map2"。
 
@@ -18,10 +19,17 @@ const float NORMAL_SECONDS = 0.50f;
 const float LOW_SECONDS = 1.50f;
 const uint MAX_SITES = 12;
 const uint MAX_TRACKED = 56;        // 额外活怪和待清理尸体共用
-const float SITE_SECONDS = 45.0f;
+const float SITE_SECONDS = 35.0f;   // 单点兜底最长寿命，击杀补怪不再刷新
+const float SITE_MERGE_RADIUS = 320.0f;
+const float SITE_COOLDOWN_RADIUS = 320.0f;
+const float SITE_COOLDOWN_SECONDS = 45.0f;
+const uint MAX_COOLDOWNS = 24;
+const uint MAX_SPLITS = 6;
+const int SPLIT_CHILDREN = 2;
+const int BLOOD_MAX_ELITES = 15;
 const float MIN_RANGE = 96.0f;
 const float MAX_RANGE = 1280.0f;
-const float CORPSE_SECONDS = 3.0f;
+const float CORPSE_SECONDS = 1.5f;
 const float AWAY_SECONDS = 6.0f;
 const float LIFE_SECONDS = 60.0f;
 const int ELITE_EVERY = 6;
@@ -132,17 +140,27 @@ class Site
     Vector pos;
     string kind;
     float expires;
+    int budget = 0;
+    int granted = 0;
     uint offset = 0;
+}
+
+class SiteCooldown
+{
+    Vector pos;
+    float expires;
 }
 
 class Extra
 {
     EHandle mob;
     Site@ site;
+    string kind;
     float born;
     float nearTime;
     float deadAt = -1.0f;
     bool elite;
+    bool isSplit = false;
     int index = -1;
     int rank = 0;
     uint64 traits = 0;
@@ -160,6 +178,7 @@ class Extra
 }
 
 array<Site@> sites;
+array<SiteCooldown@> siteCooldowns;
 array<Extra@> extras;
 array<EHandle> recent(32);
 array<int> kills(33, 0);
@@ -207,7 +226,7 @@ class SplitJob
 {
     Site@ anchor;
     Site@ parent;
-    int left = 3;
+    int left = SPLIT_CHILDREN;
 }
 
 array<SplitJob@> splits;
@@ -345,7 +364,7 @@ array<Effect@> effects(33);
 const array<string> features={"精英刷出","击杀奖励","受击开点","击杀开点","血月","复仇者","世界BOSS","怪物进化","宝藏怪","连杀悬赏","元素灾变","混沌怪潮","神话品质","怪物融合","娱乐词条"};
 array<bool> opt(15,true);
 uint64 disabled=0;
-int previousMode=2, chaos=0, world=0, bosses=0, element=0;
+int previousMode=2, chaos=0, world=0, bosses=0, element=0, bloodLeft=0;
 float bloodAt=0, bloodEnd=0, changeAt=0, pulseAt=0, fusionAt=0;
 array<int> hunts(33,0);
 int attempts=0, updates=0, damageCalls=0, perProbe=0, perUpdate=0, perHit=0, perSpawn=0, prevSpawn=0;
@@ -400,7 +419,7 @@ void Relabel(Extra@ x,CBaseEntity@ e)
     e.pev.rendercolor=x.treasure ? Vector(255,240,30) : QualityColor(x.rank);
     PublishFarmFX(x,e);
     e.GetCustomKeyvalues().SetKeyvalue("$i_lf_rank",x.rank); // real quality 1~6 for PlayerXP/BuyMenu/ServerFunEvents/WeaponMastery
-    g_EntityFuncs.DispatchKeyValue(e.edict(),"displayname",x.tag+EliteName(x.rank,x.traits,x.site.kind));
+    g_EntityFuncs.DispatchKeyValue(e.edict(),"displayname",x.tag+EliteName(x.rank,x.traits,x.kind));
 }
 void AddRank(Extra@ x,CBaseEntity@ e,int rank)
 {
@@ -408,7 +427,8 @@ void AddRank(Extra@ x,CBaseEntity@ e,int rank)
     e.pev.max_health*=ratio;
     e.pev.health*=ratio;
     x.rank=rank; x.elite=true;
-    x.traits=Grow(x.traits,Slots(rank)-CountBits(x.traits),rank>=5);
+    uint64 ban=x.isSplit ? (Bit(SPLIT)|Bit(50)) : 0;
+    x.traits=Grow(x.traits|ban,Slots(rank)-CountBits(x.traits),rank>=5) & ~ban;
     Relabel(x,e);
 }
 void Promote(CBaseEntity@ enemy)
@@ -484,7 +504,7 @@ void DeathEvent(Extra@ x,CBaseEntity@ e)
         if(valid.length()>0) bonus=valid[Math.RandomLong(0,int(valid.length())-1)];
     }
     if(Has(x,3)||bonus==3) Detonate(e);
-    if(Has(x,9)||bonus==9) AddSplit(x,e);
+    if(!x.isSplit && (Has(x,9)||bonus==9)) AddSplit(x,e);
     for(int n=32;n<=35;++n) if(n!=34 && (Has(x,n)||bonus==n)) Hazard(n,e.Center());
     const bool heal=Has(x,34)||bonus==34;
     const bool inherit=(Has(x,36)||bonus==36) && !x.inherited;
@@ -495,7 +515,7 @@ void DeathEvent(Extra@ x,CBaseEntity@ e)
         Extra@ y=extras[j]; CBaseEntity@ m=y.mob.GetEntity();
         if(y.deadAt>=0 || m is null || !m.IsAlive() || (m.pev.origin-e.pev.origin).Length()>512) continue;
         if(heal) HealMob(m,m.pev.max_health*0.5f);
-        if(inherit && !y.elite) nearby.insertLast(y);
+        if(inherit && !y.elite && !y.isSplit) nearby.insertLast(y);
     }
     if(nearby.length()>0)
     {
@@ -607,7 +627,7 @@ int ReadNum(CBaseEntity@ p,const string& in key)
 }
 void ResetEvents()
 {
-    fields.resize(0); world=0; bosses=0; chaos=0; element=0;
+    fields.resize(0); world=0; bosses=0; chaos=0; element=0; bloodLeft=0;
     bloodAt=g_Engine.time+300; bloodEnd=0; changeAt=g_Engine.time+60;
     pulseAt=0; fusionAt=0; sampleAt=g_Engine.time; framePeak=0;lastPeak=0;
     attempts=0; updates=0; damageCalls=0; prevSpawn=produced+children;
@@ -632,8 +652,8 @@ void Events(float now)
     }
     if(opt[4] && now>=bloodAt)
     {
-        bloodAt=now+300; bloodEnd=now+30;
-        Broadcast("血月降临！30秒内常规补怪至少稀有。");
+        bloodAt=now+300; bloodEnd=now+30; bloodLeft=BLOOD_MAX_ELITES;
+        Broadcast("血月降临！30秒内最多"+BLOOD_MAX_ELITES+"只常规补怪至少稀有。");
     }
     if(now>=changeAt)
     {
@@ -815,7 +835,11 @@ void Pulse(Extra@ x,CBaseEntity@ e,float now)
             }
             if(Has(x,38) && distance<512)
             {
-                if(y.auraUntil<now && y.rebirth==0) y.traits=Grow(0,1,false);
+                if(y.auraUntil<now && y.rebirth==0)
+                {
+                    uint64 ban=y.isSplit ? (Bit(SPLIT)|Bit(50)) : 0;
+                    y.traits=Grow(ban,1,false) & ~ban;
+                }
                 y.auraUntil=now+1.3f;
             }
         }
@@ -1269,7 +1293,7 @@ void ListElites(CBasePlayer@ p)
         CBaseEntity@ e = x.mob.GetEntity();
         if (e is null || !e.IsAlive()) continue;
         ++count;
-        string text = x.tag+EliteName(x.rank, x.traits, x.site.kind) + " HP " + int(e.pev.health) + "/" + int(e.pev.max_health);
+        string text = x.tag+EliteName(x.rank, x.traits, x.kind) + " HP " + int(e.pev.health) + "/" + int(e.pev.max_health);
         if (x.lockUntil > g_Engine.time) text += "  不屈中";
         if (x.fallen > 0) text += "  复仇+" + x.fallen * 10 + "%";
         if (count <= 5)
@@ -1344,6 +1368,7 @@ void MapInit()
 {
     StopFarmTimer(); // also covers repeated MapInit without a preceding MapChange
     sites.resize(0);
+    siteCooldowns.resize(0);
     extras.resize(0);
     for (uint j = 0; j < recent.length(); ++j) recent[j] = EHandle();
     for (int i = 0; i <= 32; ++i) ResetStats(i);
@@ -1405,8 +1430,74 @@ int Limit(int players)
 {
     if (players == 0 || mode == 0 || !ready) return 0;
     if (mode == 1) return 5;
-    const int baseCap = players <= 2 ? 10 : (players <= 5 ? 16 : 22);
-    return mode == 3 ? baseCap + 6 : baseCap;
+    if (mode == 3) return players <= 2 ? 12 : (players <= 5 ? 18 : 24);
+    return players <= 2 ? 8 : (players <= 5 ? 14 : 18);
+}
+
+int SiteMobQuota()
+{
+    return mode == 3 ? 5 : (mode == 2 ? 3 : 2);
+}
+
+int SiteQuotaCap()
+{
+    return mode == 3 ? 18 : (mode == 2 ? 12 : 6);
+}
+
+int SiteAliveLimit()
+{
+    return mode == 3 ? 9 : (mode == 2 ? 6 : 3);
+}
+
+bool HasOpenedSite(CBaseEntity@ m)
+{
+    if (m is null) return true;
+    CustomKeyvalues@ kv = m.GetCustomKeyvalues();
+    return kv !is null && kv.HasKeyvalue("$i_lf_seeded") && kv.GetKeyvalue("$i_lf_seeded").GetInteger() != 0;
+}
+
+void MarkOpenedSite(CBaseEntity@ m)
+{
+    if (m is null) return;
+    CustomKeyvalues@ kv = m.GetCustomKeyvalues();
+    if (kv !is null) kv.SetKeyvalue("$i_lf_seeded", 1);
+}
+
+bool InSiteCooldown(const Vector& in pos, float now)
+{
+    for (int i = int(siteCooldowns.length()) - 1; i >= 0; --i)
+    {
+        if (siteCooldowns[i].expires <= now)
+        {
+            siteCooldowns.removeAt(i);
+            continue;
+        }
+        if ((siteCooldowns[i].pos - pos).Length() < SITE_COOLDOWN_RADIUS) return true;
+    }
+    return false;
+}
+
+void AddSiteCooldown(const Vector& in pos, float now)
+{
+    for (uint i = 0; i < siteCooldowns.length(); ++i)
+    {
+        if ((siteCooldowns[i].pos - pos).Length() < SITE_COOLDOWN_RADIUS)
+        {
+            siteCooldowns[i].expires = now + SITE_COOLDOWN_SECONDS;
+            return;
+        }
+    }
+    SiteCooldown@ cd = SiteCooldown();
+    cd.pos = pos;
+    cd.expires = now + SITE_COOLDOWN_SECONDS;
+    if (siteCooldowns.length() >= MAX_COOLDOWNS)
+    {
+        uint oldest = 0;
+        for (uint i = 1; i < siteCooldowns.length(); ++i)
+            if (siteCooldowns[i].expires < siteCooldowns[oldest].expires) oldest = i;
+        siteCooldowns.removeAt(oldest);
+    }
+    siteCooldowns.insertLast(cd);
 }
 
 int Active()
@@ -1430,25 +1521,44 @@ bool Eligible(CBaseEntity@ m)
 
 void RecordSite(CBaseEntity@ m)
 {
+    if (HasOpenedSite(m)) return;
+    MarkOpenedSite(m);
+    const float now = g_Engine.time;
     const Vector pos = m.pev.origin;
+    if (InSiteCooldown(pos, now)) return;
+    const int perMob = SiteMobQuota();
+    const int cap = SiteQuotaCap();
     for (uint i = 0; i < sites.length(); ++i)
     {
-        if ((sites[i].pos - pos).Length() < 112.0f && sites[i].kind == m.GetClassname())
+        if ((sites[i].pos - pos).Length() < SITE_MERGE_RADIUS)
         {
-            sites[i].expires = g_Engine.time + SITE_SECONDS;
+            const int room = cap - sites[i].granted;
+            if (room <= 0) return;
+            const int add = perMob < room ? perMob : room;
+            sites[i].budget += add;
+            sites[i].granted += add;
+            sites[i].kind = m.GetClassname();
+            sites[i].expires = now + SITE_SECONDS;
             return;
         }
     }
     Site@ s = Site();
     s.pos = pos;
     s.kind = m.GetClassname();
-    s.expires = g_Engine.time + SITE_SECONDS;
+    s.expires = now + SITE_SECONDS;
+    s.budget = perMob < cap ? perMob : cap;
+    s.granted = s.budget;
     if (sites.length() >= MAX_SITES)
     {
-        uint oldest = 0;
+        uint drop = 0;
         for (uint i = 1; i < sites.length(); ++i)
-            if (sites[i].expires < sites[oldest].expires) oldest = i;
-        sites.removeAt(oldest);
+        {
+            const bool aEmpty = sites[drop].budget <= 0;
+            const bool bEmpty = sites[i].budget <= 0;
+            if ((bEmpty && !aEmpty) || (aEmpty == bEmpty && sites[i].expires < sites[drop].expires))
+                drop = i;
+        }
+        sites.removeAt(drop);
     }
     sites.insertLast(s);
     cursor = sites.length() - 1; // newly reached fights get first choice
@@ -1497,6 +1607,7 @@ HookReturnCode OnHit(DamageInfo@ info)
     CBaseEntity@ p = info.pAttacker;
     if (p is null || !p.IsPlayer() || !Eligible(m) || m.IsPlayerAlly() || m.IRelationship(p, true) <= 0)
         return HOOK_CONTINUE;
+    if (HasOpenedSite(m)) return HOOK_CONTINUE;
     nextHit = g_Engine.time + 0.10f;
     RecordSite(m);
     return HOOK_CONTINUE;
@@ -1558,8 +1669,7 @@ HookReturnCode OnKill(CBaseMonster@ m, CBaseEntity@ attacker, int gib)
     WorldKill();
     if (own !is null)
     {
-        // No recursive spawning: refresh this site's expiry only.
-        own.site.expires = g_Engine.time + SITE_SECONDS;
+        // Finite wave: killing LightFarm spawns never extends site lifetime or quota.
         Reward(p, own.elite);
         return HOOK_CONTINUE;
     }
@@ -1652,7 +1762,7 @@ bool SpawnAt(Site@ s, Site@ parent = null)
     const bool boss=normal && opt[6] && bosses>0;
     const int hunt=normal && !boss ? HunterFor(pos):0;
     const bool wave=normal && !boss && hunt==0 && opt[11] && chaos>0;
-    const bool blood=normal && opt[4] && g_Engine.time<bloodEnd;
+    const bool blood=normal && opt[4] && g_Engine.time<bloodEnd && bloodLeft>0;
     const bool gold=normal && !boss && hunt==0 && !wave && opt[8] && Math.RandomLong(1,100)<=3;
     const bool selected=normal && (boss || hunt>0 || wave || blood || gold || (ELITE_EVERY>0 && (produced+1)%ELITE_EVERY==0));
     int rank=selected?QualityFor(Math.RandomLong(1,100)):0;
@@ -1675,9 +1785,15 @@ bool SpawnAt(Site@ s, Site@ parent = null)
     x.mob = EHandle(e);
     if (parent is null) @x.site = s;
     else @x.site = parent;
+    x.kind = s.kind;
+    x.isSplit = parent !is null;
     x.born = g_Engine.time;
     x.nearTime = x.born;
-    if (parent is null) ++produced;
+    if (parent is null)
+    {
+        ++produced;
+        if (s.budget > 0) --s.budget;
+    }
     else ++children;
     x.elite = selected;
     x.rank = rank;
@@ -1685,6 +1801,7 @@ bool SpawnAt(Site@ s, Site@ parent = null)
     if(boss){--bosses;Broadcast("世界BOSS降临！80倍生命、8个词条。");}
     if(hunt>0){--hunts[hunt];x.hunter=EHandle(g_PlayerFuncs.FindPlayerByIndex(hunt));}
     if(wave) --chaos;
+    if(blood && bloodLeft>0) --bloodLeft;
     if(gold)
     {
         x.treasure=true; e.GetCustomKeyvalues().SetKeyvalue("$i_lf_gold",1);
@@ -1714,11 +1831,11 @@ bool SpawnAt(Site@ s, Site@ parent = null)
 
 void AddSplit(Extra@ parent, CBaseEntity@ e)
 {
-    if (splits.length() >= MAX_TRACKED) return;
+    if (parent is null || parent.isSplit || splits.length() >= MAX_SPLITS) return;
     SplitJob@ job = SplitJob();
     @job.parent = parent.site;
     @job.anchor = Site();
-    job.anchor.kind = parent.site.kind;
+    job.anchor.kind = parent.kind;
     job.anchor.pos = e.pev.origin;
     job.anchor.expires = g_Engine.time + SPLIT_TTL;
     splits.insertLast(job);
@@ -1775,12 +1892,15 @@ void FarmTick()
     Events(now);
     for (int q = int(splits.length()) - 1; q >= 0; --q)
         if (splits[q].anchor.expires <= now) splits.removeAt(q);
+    for (int c = int(siteCooldowns.length()) - 1; c >= 0; --c)
+        if (siteCooldowns[c].expires <= now) siteCooldowns.removeAt(c);
     if (sites.length() == 0 && extras.length() == 0 && splits.length() == 0) return;
     const int players = Living();
     if (players == 0)
     {
         Clean(true);
         sites.resize(0);
+        siteCooldowns.resize(0);
         return;
     }
     if (now >= nextClean)
@@ -1788,8 +1908,19 @@ void FarmTick()
         Clean(false);
         nextClean = now + 0.5f;
     }
+    const int siteCap = SiteQuotaCap();
     for (int i = int(sites.length()) - 1; i >= 0; --i)
-        if (sites[i].expires <= now) sites.removeAt(i);
+    {
+        if (sites[i].budget <= 0 && sites[i].granted >= siteCap)
+        {
+            AddSiteCooldown(sites[i].pos, now);
+            sites.removeAt(i);
+        }
+        else if (sites[i].expires <= now)
+        {
+            sites.removeAt(i);
+        }
+    }
 
     // Coarse game-frame guard, not an OS CPU or memory monitor.
     if (g_Engine.frametime >= 0.05f) ++slowFrames;
@@ -1806,7 +1937,7 @@ void FarmTick()
         return;
     }
     // One global budget per pass. No accumulated credit after a stall.
-    const int perSite = mode == 3 ? 12 : (mode == 2 ? 8 : 3);
+    const int perSite = SiteAliveLimit();
     int probes = 8;
     if (splits.length() > 0)
     {
@@ -1820,11 +1951,11 @@ void FarmTick()
         cursor %= sites.length();
         Site@ s = sites[cursor];
         ++cursor;
-        if (Nearest(s.pos) > MAX_RANGE + 180.0f) continue;
+        if (s.budget <= 0 || Nearest(s.pos) > MAX_RANGE + 180.0f) continue;
         int localCount = 0;
         for (uint j = 0; j < extras.length(); ++j)
             if (extras[j].site is s && extras[j].deadAt < 0) ++localCount;
-        for (int k = 0; k < 4 && budget > 0 && probes > 0 && localCount < perSite; ++k)
+        for (int k = 0; k < 4 && budget > 0 && probes > 0 && localCount < perSite && s.budget > 0; ++k)
         {
             --probes;
             if (!SpawnAt(s)) continue;
@@ -1927,7 +2058,7 @@ void ClearDifficulty()
 void ClearFarm()
 {
     ClearDifficulty();
-    sites.resize(0); cursor=0; Clean(true); ResetEvents();
+    sites.resize(0); siteCooldowns.resize(0); cursor=0; Clean(true); ResetEvents();
     nextTry=0; nextHit=0; nextClean=0; pauseUntil=0; slowFrames=0;
 }
 void SwitchMode(int n)
@@ -1949,6 +2080,14 @@ void SwitchMode(int n)
             @eliteTimer=g_Scheduler.SetInterval("EliteTick",ELITE_STEP,g_Scheduler.REPEAT_INFINITE_TIMES);
         }
         mode=n; previousMode=n;
+        const int cap=SiteQuotaCap();
+        for(uint i=0;i<sites.length();++i)
+        {
+            int spawned=sites[i].granted-sites[i].budget;
+            int maxRem=cap-spawned;
+            if(maxRem<0) maxRem=0;
+            if(sites[i].budget>maxRem) sites[i].budget=maxRem;
+        }
     }
 }
 int Sweep(CBasePlayer@ p)
@@ -2117,9 +2256,11 @@ void Panel(CBasePlayer@ p,int page)
 }
 void Status(CBasePlayer@ p)
 {
-    Tell(p,ModeName()+" | 刷怪点 "+sites.length()+" | 待分裂 "+splits.length()+" | 区域 "+fields.length()+" | 待伤害 "+pending.length());
+    int siteRem=0;
+    for(uint i=0;i<sites.length();++i) siteRem+=sites[i].budget;
+    Tell(p,ModeName()+" | 刷怪点 "+sites.length()+"(余"+siteRem+") | 冷却区 "+siteCooldowns.length()+" | 待分裂 "+splits.length()+" | 区域 "+fields.length()+" | 待伤害 "+pending.length());
     Tell(p,"BOSS进度 "+world+"/300 | 待刷 "+bosses+" | 混沌剩余 "+chaos+" | 灾变 "+(element>0?TRAIT_NAMES[element]:"无"));
-    Tell(p,"血月 "+(bloodEnd>g_Engine.time?"进行中":"未触发")+" | 保护 "+(pauseUntil>g_Engine.time?"暂停补怪":"正常")+" | CPU、内存需在主机查看");
+    Tell(p,"血月 "+(bloodEnd>g_Engine.time && bloodLeft>0?"进行中(余"+bloodLeft+")":"未触发")+" | 保护 "+(pauseUntil>g_Engine.time?"暂停补怪":"正常")+" | CPU、内存需在主机查看");
 }
 void SelectFarm(CTextMenu@ m,CBasePlayer@ p,int pg,const CTextMenuItem@ item)
 {
@@ -2162,7 +2303,7 @@ void ApplyChoice(CBasePlayer@ p,int page,int row)
         {
             int n=(page-2)*5+row;
             opt[n]=!opt[n]; ++revision;
-            if(n==4){bloodEnd=0;bloodAt=g_Engine.time+300;}
+            if(n==4){bloodEnd=0;bloodLeft=0;bloodAt=g_Engine.time+300;}
             if(n==6){world=0;bosses=0;}
             if(n==9) for(int j=1;j<=32;++j) hunts[j]=0;
             if(n==10){element=0;changeAt=g_Engine.time+60;}
@@ -2240,7 +2381,7 @@ void SyncIn4FarmSnapshot(CBasePlayer@ p)
     int meta = (mode & 3) | (ready ? 4 : 0) | (tuned ? 8 : 0) | ((farmPercent & 0xFF) << 4);
     int live = (Active() & 0x3FF) | ((Limit(Living()) & 0x3FF) << 10) | ((int(extras.length()) & 0x3FF) << 20);
     int sys  = (world & 0x3FF) | ((bosses & 0xFF) << 10) | ((chaos & 0xFF) << 18)
-             | ((bloodEnd > g_Engine.time ? 1 : 0) << 26) | ((pauseUntil > g_Engine.time ? 1 : 0) << 27);
+             | ((bloodEnd > g_Engine.time && bloodLeft > 0 ? 1 : 0) << 26) | ((pauseUntil > g_Engine.time ? 1 : 0) << 27);
     int peakMs = int(lastPeak * 1000.0f); if (peakMs < 0) peakMs = 0; if (peakMs > 255) peakMs = 255;
     int perf = (perSpawn & 0xFF) | ((perProbe & 0xFF) << 8) | ((perUpdate & 0xFF) << 16) | (peakMs << 24);
     int ent  = (g_EngineFuncs.NumberOfEntities() & 0xFFFF) | ((g_Engine.maxEntities & 0xFFFF) << 16);
@@ -2291,7 +2432,7 @@ void In4FarmPollAll()
         else if (act == 2 && arg >= 0 && arg < 15)
         {
             opt[arg] = !opt[arg]; ++revision;
-            if (arg == 4) { bloodEnd = 0; bloodAt = g_Engine.time + 300; }
+            if (arg == 4) { bloodEnd = 0; bloodLeft = 0; bloodAt = g_Engine.time + 300; }
             if (arg == 6) { world = 0; bosses = 0; }
             if (arg == 9) for (int j = 1; j <= 32; ++j) hunts[j] = 0;
             if (arg == 10) { element = 0; changeAt = g_Engine.time + 60; }

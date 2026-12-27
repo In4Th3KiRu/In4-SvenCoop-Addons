@@ -353,6 +353,7 @@ class StatusWebTest(unittest.TestCase):
                 d = json.loads(raw)
                 self.assertTrue(d["found"])
                 self.assertEqual(d["role"], "owner")
+                self.assertEqual(d["steam_profile_url"], "https://steamcommunity.com/profiles/76561197960290419")
                 self.assertEqual(d["records"]["best_chain"], 30)
 
     def test_xp_top_proxy_enriches_roles(self):
@@ -450,8 +451,13 @@ class StatusWebTest(unittest.TestCase):
                 web._rtd_stats_cache.update({"date": "", "players": {}, "total_rolls": 0, "loaded": False})
                 web.record_rtd_stat_locked("STEAM_0:1:1", "LuckyOne", 19, 1798336800.0)
                 web.record_rtd_stat_locked("STEAM_0:1:2", "DoomOne", 20, 1798336800.0)
+                for idx in range(3, 7):
+                    web.record_rtd_stat_locked(f"STEAM_0:1:{idx}", f"Luck{idx}", 1, 1798336800.0)
+                    web.record_rtd_stat_locked(f"STEAM_0:1:{idx}", f"Luck{idx}", 12, 1798336800.0)
             snap = web.get_rtd_stats_snapshot(1798336800.0)
-            self.assertEqual(snap["total_rolls"], 2)
+            self.assertEqual(snap["total_rolls"], 10)
+            self.assertEqual(len(snap["lucky_top"]), 3)
+            self.assertEqual(len(snap["unlucky_top"]), 3)
             self.assertEqual(snap["lucky_top"][0]["name"], "LuckyOne")
             self.assertEqual(snap["lucky_top"][0]["rare_good"], 1)
             self.assertEqual(snap["unlucky_top"][0]["name"], "DoomOne")
@@ -540,3 +546,34 @@ class StatusWebTest(unittest.TestCase):
             c_rm, b_rm = web.modify_admins_file("remove", "STEAM_0:1:22222")
             self.assertEqual(c_rm, 200)
             self.assertNotIn("STEAM_0:1:22222", b_rm["roles"])
+
+    def test_daily_boards_delta_tracking(self):
+        store_dir = self.root / "daily_store"
+        store_dir.mkdir(parents=True, exist_ok=True)
+        daily_file = self.root / "web_daily_boards.json"
+        (store_dir / "pxp5_0_1_11111_a.txt").write_text("PXP5|1|2|10|0|100|0|0|0|0|0|0|0|0|END\n", encoding="utf-8")
+        (store_dir / "bst1_0_1_11111.txt").write_text("BST1|STEAM_0:1:11111|1000|100|2|10|500|100|0|Alpha\n", encoding="utf-8")
+        with patch.object(web, "STORE_DIR", str(store_dir)), \
+             patch.object(web, "DAILY_BOARDS_FILE", str(daily_file)):
+            with web._daily_lock:
+                web._daily_state.update({"date": "", "since": "", "baseline": {}, "latest": {}, "last_sample_ts": 0.0, "loaded": False})
+            p0 = web.get_daily_boards_payload(now_fn=lambda: 1798336800.0, force=True)
+            self.assertEqual(p0["kills_top"], [])  # baseline initialized
+
+            # Player gains kills, playtime, levels, deaths, headshots; wfx1 tracks all-time best_chain
+            (store_dir / "pxp5_0_1_11111_b.txt").write_text("PXP5|2|2|15|0|140|0|0|0|0|0|0|0|0|END\n", encoding="utf-8")
+            (store_dir / "bst1_0_1_11111.txt").write_text("BST1|STEAM_0:1:11111|2800|140|5|20|900|200|0|Alpha\n", encoding="utf-8")
+            wfx_fields = ["F1", "2", "1", "0", "0", "77", "8", "1500", "4000", "12345"] + ["0"] * 28 + ["END"]
+            (store_dir / "wfx1_0_1_11111_a.txt").write_text("|".join(wfx_fields) + "\n", encoding="utf-8")
+            for idx, chain in ((22222, 60), (33333, 50), (44444, 40), (55555, 30)):
+                extra = ["F1", "1", "1", "0", "0", str(chain), "1", "100", "100", "12345"] + ["0"] * 28 + ["END"]
+                (store_dir / f"wfx1_0_1_{idx}_a.txt").write_text("|".join(extra) + "\n", encoding="utf-8")
+                (store_dir / f"bst1_0_1_{idx}.txt").write_text(f"BST1|STEAM_0:1:{idx}|100|10|1|1|10|10|0|P{idx}\n", encoding="utf-8")
+            p1 = web.get_daily_boards_payload(now_fn=lambda: 1798336900.0, force=True)
+            self.assertEqual(p1["kills_top"][0]["value"], 40)
+            self.assertEqual(p1["play_top"][0]["value"], 1800)
+            self.assertEqual(p1["levels_top"][0]["value"], 5)
+            self.assertEqual(p1["deaths_top"][0]["value"], 3)
+            self.assertEqual(p1["headshots_top"][0]["value"], 10)
+            self.assertEqual(len(p1["chain_top"]), 3)
+            self.assertEqual([r["value"] for r in p1["chain_top"]], [77, 60, 50])
