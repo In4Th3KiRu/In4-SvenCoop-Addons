@@ -614,6 +614,21 @@ class StatusWebTest(unittest.TestCase):
                 html = r.read().decode("utf-8")
                 self.assertIn("百科图鉴", html)
                 self.assertIn("服务器公告", html)
+                self.assertIn("相关链接", html)
+                for repo in (
+                    "In4Th3KiRu/In4-SvenCoop-Addons",
+                    "In4Th3KiRu/in4-menu-ui",
+                    "melon5595/ProjectSvenDivision",
+                    "hzqst/MetaHookSv",
+                    "ocornut/imgui",
+                    "mikke89/RmlUi",
+                    "freetype/freetype",
+                    "itfoundry/rajdhani",
+                    "FoxPlays24/FoxPlays-SC-Plugins",
+                    "wootguy/RockTheVote",
+                ):
+                    self.assertIn(repo, html)
+                self.assertNotIn("in4-svencoop-server", html)
                 self.assertIn("/favicon.svg", html)
                 self.assertIn("hlBrand", html)
 

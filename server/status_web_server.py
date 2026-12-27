@@ -182,6 +182,7 @@ DEFAULT_ANNOUNCEMENTS = {
                 "升级内网状态监测网站：新增玩家档案跳转 Steam 主页、今日榜单（击杀/在线时长/升级/死亡/爆头/连杀/欧皇/非酋）、聊天传话与全服暖心补给。",
                 "优化状态站动态背景与交互动效体验。",
                 "新增公网只读状态访问入口，未加入内网的伙伴也可直接查看在线状态、排行榜、百科图鉴与地图池（游戏联机与网页互动功能仍仅限内网）。",
+                "新增「相关链接」板块，汇总本服与各类开源依赖的 GitHub 仓库并致谢。",
             ],
         },
         {
@@ -2282,6 +2283,103 @@ INDEX_HTML = r"""<!DOCTYPE html>
   .ann-pinned-title { font-size: 15px; font-weight: 700; color: #fde68a; margin-bottom: 4px; }
   .ann-pinned-date { font-family: var(--mono); font-size: 11px; color: var(--text-dim); margin-bottom: 10px; }
   .ann-quick-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+
+  /* Related Links & Open-Source Thanks */
+  .links-intro {
+    background: linear-gradient(180deg, rgba(245, 158, 11, 0.09), rgba(56, 189, 248, 0.03));
+    border: 1px solid rgba(245, 158, 11, 0.28);
+    border-radius: var(--radius);
+    padding: 14px 16px;
+    margin-bottom: 14px;
+    font-size: 13px;
+    color: var(--text-muted);
+    line-height: 1.65;
+  }
+  .links-intro strong { color: #fde68a; }
+  .links-group { margin-bottom: 16px; }
+  .links-group:last-child { margin-bottom: 0; }
+  .links-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  @media (max-width: 760px) { .links-grid { grid-template-columns: 1fr; } }
+  .link-card {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    padding: 13px 15px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    text-decoration: none;
+    color: var(--text);
+    position: relative;
+    overflow: hidden;
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    --sx: 50%;
+    --sy: 50%;
+    --sa: 0;
+    transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.22s ease, box-shadow 0.22s ease;
+  }
+  .link-card::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    background: radial-gradient(300px circle at var(--sx) var(--sy), rgba(245, 158, 11, 0.11), rgba(56, 189, 248, 0.04) 45%, transparent 72%);
+    opacity: var(--sa);
+    transition: opacity 0.25s ease;
+  }
+  .link-card:hover {
+    transform: translateY(-2px);
+    border-color: rgba(245, 158, 11, 0.42);
+    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.30);
+  }
+  .link-card:active { transform: scale(0.985); }
+  .link-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+  }
+  .link-repo {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-family: var(--mono);
+    font-size: 13px;
+    font-weight: 700;
+    color: #fde68a;
+    word-break: break-word;
+  }
+  .link-repo svg { opacity: 0.72; flex-shrink: 0; }
+  .link-card:hover .link-repo { color: #fef08a; }
+  .link-badges { display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+  .link-badge {
+    font-size: 10.5px;
+    font-weight: 700;
+    padding: 1px 7px;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    background: rgba(255, 255, 255, 0.05);
+    color: var(--text-muted);
+  }
+  .link-badge.self { background: rgba(245, 158, 11, 0.16); border-color: rgba(245, 158, 11, 0.35); color: #fde68a; }
+  .link-badge.srv { background: rgba(34, 197, 94, 0.14); border-color: rgba(34, 197, 94, 0.30); color: #86efac; }
+  .link-badge.cli { background: rgba(56, 189, 248, 0.14); border-color: rgba(56, 189, 248, 0.30); color: #7dd3fc; }
+  .link-badge.ui { background: rgba(192, 132, 252, 0.16); border-color: rgba(192, 132, 252, 0.32); color: #d8b4fe; }
+  .link-desc { font-size: 12.5px; color: var(--text-muted); line-height: 1.55; }
+  .link-url { font-family: var(--mono); font-size: 11px; color: var(--text-dim); margin-top: auto; word-break: break-all; }
+  .view-pane.active .link-card { animation: cardEnter 0.30s cubic-bezier(0.22, 1, 0.36, 1) both; }
+  .view-pane.active .link-card:nth-child(2) { animation-delay: 0.03s; }
+  .view-pane.active .link-card:nth-child(3) { animation-delay: 0.06s; }
+  .view-pane.active .link-card:nth-child(4) { animation-delay: 0.09s; }
+  body.fx-off .link-card::after { display: none !important; }
+  body.fx-off .link-card:hover { transform: none !important; }
   @keyframes fadeIn { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: translateY(0); } }
 
   .split-overview {
@@ -3925,6 +4023,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
     }
     .nav-btn svg { width: 13px; height: 13px; flex-shrink: 0; }
     .nav-badge { font-size: 10px; padding: 0 5px; }
+    .nav-btn[data-view-btn="links"] { grid-column: 1 / -1; }
 
     /* Online player table -> clean mobile cards so RTD button is always visible */
     .players-online { min-width: 0 !important; }
@@ -4135,6 +4234,10 @@ INDEX_HTML = r"""<!DOCTYPE html>
     <button class="nav-btn" data-view-btn="logs" type="button" role="tab" aria-selected="false">
       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="16" y2="17"/></svg>
       <span>动态日志</span>
+    </button>
+    <button class="nav-btn" data-view-btn="links" type="button" role="tab" aria-selected="false">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+      <span>相关链接</span>
     </button>
   </nav>
 
@@ -4372,6 +4475,124 @@ INDEX_HTML = r"""<!DOCTYPE html>
           <div class="section-meta"><span class="meta-pill">自动每 15 秒同步</span></div>
         </div>
         <div class="panel"><div class="act-list" id="actWdPane"></div></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 视图 5：相关链接与开源致谢 -->
+  <div class="view-pane" id="view-links" role="tabpanel">
+    <div class="section-head">
+      <h2 class="section-title">相关链接 &amp; 开源致谢</h2>
+      <div class="section-meta"><span class="meta-pill">点击卡片直达 <strong>GitHub 仓库</strong></span></div>
+    </div>
+
+    <div class="links-intro">
+      衷心感谢以下所有开源项目作者与社区贡献者！本服务器的服务端插件、中文聊天修复、投票轮盘以及可选的客户端毛玻璃 HUD / 鼠标交互菜单，均离不开这些优秀开源项目的支持。客户端插件（<strong>MetaHookSv</strong> / <strong>ProjectSvenDivision</strong> / <strong>in4-menu-ui</strong>）均为可选安装，未安装的伙伴连接本服同样可以正常游玩。
+    </div>
+
+    <div class="links-group">
+      <div class="pf-sec-title" style="margin-bottom:8px">本服开源仓库与在线手册</div>
+      <div class="links-grid">
+        <a class="link-card" href="https://github.com/In4Th3KiRu/In4-SvenCoop-Addons" target="_blank" rel="noopener noreferrer">
+          <div class="link-head">
+            <span class="link-repo"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 17 17 7"/><path d="M8 7h9v9"/></svg>In4Th3KiRu/In4-SvenCoop-Addons</span>
+            <span class="link-badges"><span class="link-badge self">本服开源</span><span class="link-badge">MIT</span></span>
+          </div>
+          <div class="link-desc">本服脱敏公开插件与运维脚本合集（暗黑怪潮、武器专精觉醒、转生、商店、RTD 与状态监测站），由 In4Th3KiRu 与 AHUSKYQWQ 共同维护。</div>
+          <div class="link-url">https://github.com/In4Th3KiRu/In4-SvenCoop-Addons</div>
+        </a>
+        <a class="link-card" href="https://github.com/In4Th3KiRu/in4-menu-ui" target="_blank" rel="noopener noreferrer">
+          <div class="link-head">
+            <span class="link-repo"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 17 17 7"/><path d="M8 7h9v9"/></svg>In4Th3KiRu/in4-menu-ui</span>
+            <span class="link-badges"><span class="link-badge self">本服开源</span><span class="link-badge">MIT</span></span>
+          </div>
+          <div class="link-desc">面向 Sven Co-op 5.26 的独立 MetaHookSv + Dear ImGui 鼠标交互可视化菜单客户端插件，需配合服务端 In4Bridge.as 使用。</div>
+          <div class="link-url">https://github.com/In4Th3KiRu/in4-menu-ui</div>
+        </a>
+        <a class="link-card" href="https://in4th3kiru.github.io/In4-SvenCoop-Addons/" target="_blank" rel="noopener noreferrer">
+          <div class="link-head">
+            <span class="link-repo"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 17 17 7"/><path d="M8 7h9v9"/></svg>在线玩家手册（GitHub Pages）</span>
+            <span class="link-badges"><span class="link-badge self">玩家文档</span></span>
+          </div>
+          <div class="link-desc">包含联机安装指引、常用指令、18 组武器专精 / 28 把觉醒 / 84 个大招详表与可搜索地图池指南。</div>
+          <div class="link-url">https://in4th3kiru.github.io/In4-SvenCoop-Addons/</div>
+        </a>
+      </div>
+    </div>
+
+    <div class="links-group">
+      <div class="pf-sec-title" style="margin-bottom:8px">服务端开源依赖与致谢</div>
+      <div class="links-grid">
+        <a class="link-card" href="https://github.com/FoxPlays24/FoxPlays-SC-Plugins/tree/main/FixMyChat" target="_blank" rel="noopener noreferrer">
+          <div class="link-head">
+            <span class="link-repo"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 17 17 7"/><path d="M8 7h9v9"/></svg>FoxPlays24/FoxPlays-SC-Plugins</span>
+            <span class="link-badges"><span class="link-badge srv">服务端插件</span><span class="link-badge">开源社区</span></span>
+          </div>
+          <div class="link-desc">致谢 FoxPlays：FixMyChat 原作。本服基于原版适配 Sven Co-op 5.26，修复纯中文 / CJK 聊天被引擎吞掉的问题。</div>
+          <div class="link-url">https://github.com/FoxPlays24/FoxPlays-SC-Plugins/tree/main/FixMyChat</div>
+        </a>
+        <a class="link-card" href="https://github.com/wootguy/RockTheVote" target="_blank" rel="noopener noreferrer">
+          <div class="link-head">
+            <span class="link-repo"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 17 17 7"/><path d="M8 7h9v9"/></svg>wootguy/RockTheVote</span>
+            <span class="link-badges"><span class="link-badge srv">服务端插件</span><span class="link-badge">开源社区</span></span>
+          </div>
+          <div class="link-desc">致谢 wootguy：经典地图投票与提名（rtv / nom）插件原作。本服在其基础上新增随机地图轮盘与网页提名队列。</div>
+          <div class="link-url">https://github.com/wootguy/RockTheVote</div>
+        </a>
+      </div>
+    </div>
+
+    <div class="links-group">
+      <div class="pf-sec-title" style="margin-bottom:8px">客户端框架与 HUD / 渲染依赖（可选）</div>
+      <div class="links-grid">
+        <a class="link-card" href="https://github.com/melon5595/ProjectSvenDivision" target="_blank" rel="noopener noreferrer">
+          <div class="link-head">
+            <span class="link-repo"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 17 17 7"/><path d="M8 7h9v9"/></svg>melon5595/ProjectSvenDivision</span>
+            <span class="link-badges"><span class="link-badge cli">客户端 HUD</span><span class="link-badge">MIT</span></span>
+          </div>
+          <div class="link-desc">致谢 melon5595：提供《全境封锁 2》磨砂全息 HUD 与 Open Bridge v2 协议，同时启发了 in4-menu-ui 的 SHD 战术视觉风格。</div>
+          <div class="link-url">https://github.com/melon5595/ProjectSvenDivision</div>
+        </a>
+        <a class="link-card" href="https://github.com/hzqst/MetaHookSv" target="_blank" rel="noopener noreferrer">
+          <div class="link-head">
+            <span class="link-repo"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 17 17 7"/><path d="M8 7h9v9"/></svg>hzqst/MetaHookSv</span>
+            <span class="link-badges"><span class="link-badge cli">客户端框架</span><span class="link-badge">开源社区</span></span>
+          </div>
+          <div class="link-desc">致谢 hzqst 与 MetaHookSv 社区：Sven Co-op 客户端插件框架，支撑 ProjectSvenDivision 与 in4-menu-ui 的 OpenGL3 渲染与毛玻璃效果。</div>
+          <div class="link-url">https://github.com/hzqst/MetaHookSv</div>
+        </a>
+        <a class="link-card" href="https://github.com/ocornut/imgui" target="_blank" rel="noopener noreferrer">
+          <div class="link-head">
+            <span class="link-repo"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 17 17 7"/><path d="M8 7h9v9"/></svg>ocornut/imgui</span>
+            <span class="link-badges"><span class="link-badge ui">UI 引擎</span><span class="link-badge">MIT</span></span>
+          </div>
+          <div class="link-desc">致谢 Omar Cornut：Dear ImGui 即时模式图形界面库，为 in4-menu-ui 客户端可视化菜单提供核心控件与渲染底座。</div>
+          <div class="link-url">https://github.com/ocornut/imgui</div>
+        </a>
+        <a class="link-card" href="https://github.com/mikke89/RmlUi" target="_blank" rel="noopener noreferrer">
+          <div class="link-head">
+            <span class="link-repo"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 17 17 7"/><path d="M8 7h9v9"/></svg>mikke89/RmlUi</span>
+            <span class="link-badges"><span class="link-badge ui">UI 引擎</span><span class="link-badge">MIT</span></span>
+          </div>
+          <div class="link-desc">致谢 RmlUi 团队：HTML/CSS 风格客户端 UI 引擎，为 ProjectSvenDivision 提供界面排版与渲染能力。</div>
+          <div class="link-url">https://github.com/mikke89/RmlUi</div>
+        </a>
+        <a class="link-card" href="https://github.com/freetype/freetype" target="_blank" rel="noopener noreferrer">
+          <div class="link-head">
+            <span class="link-repo"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 17 17 7"/><path d="M8 7h9v9"/></svg>freetype/freetype</span>
+            <span class="link-badges"><span class="link-badge ui">字体渲染</span><span class="link-badge">FreeType License</span></span>
+          </div>
+          <div class="link-desc">致谢 FreeType 项目组：开源字体光栅化引擎，支撑 ProjectSvenDivision 客户端清晰的中英文文字显示。</div>
+          <div class="link-url">https://github.com/freetype/freetype</div>
+        </a>
+        <a class="link-card" href="https://github.com/itfoundry/rajdhani" target="_blank" rel="noopener noreferrer">
+          <div class="link-head">
+            <span class="link-repo"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 17 17 7"/><path d="M8 7h9v9"/></svg>itfoundry/rajdhani</span>
+            <span class="link-badges"><span class="link-badge ui">战术字体</span><span class="link-badge">SIL OFL 1.1</span></span>
+          </div>
+          <div class="link-desc">致谢 Indian Type Foundry：Rajdhani 开源无衬线字体，用于 ProjectSvenDivision 客户端战术 HUD 数字与标题展示。</div>
+          <div class="link-url">https://github.com/itfoundry/rajdhani</div>
+        </a>
       </div>
     </div>
   </div>
@@ -6280,7 +6501,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
       };
     }
 
-    const CARD_SEL = ".kpi-card, .panel, .daily-card, .rtd-board-card, .wiki-card, .cl-card, .ann-pinned";
+    const CARD_SEL = ".kpi-card, .panel, .daily-card, .rtd-board-card, .wiki-card, .cl-card, .ann-pinned, .link-card";
     let hotCard = null;
 
     window.addEventListener("pointermove", (e) => {
