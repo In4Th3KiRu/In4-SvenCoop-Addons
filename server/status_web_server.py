@@ -4252,17 +4252,17 @@ INDEX_HTML = r"""<!DOCTYPE html>
       <span class="updated-text" id="updatedText">正在拉取数据...</span>
       <button class="chip-btn" id="copyAddrBtn" type="button" title="点击复制控制台直连指令：connect IP:27015">
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
-        <span style="color:var(--text-muted);font-family:var(--sans)">游戏服</span>
+        <span id="addrLabel" style="color:var(--text-muted);font-family:var(--sans)">游戏服</span>
         <span id="addrText">127.0.0.1:27015</span>
       </button>
       <!--ADMIN_BTN_START--><button class="chip-btn sans" id="adminBtn" type="button" title="服主/管理员运维控制台（需要管理口令）">
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
         管理台
       </button><!--ADMIN_BTN_END-->
-      <button class="chip-btn sans" id="alertBtn" type="button" title="开启后有人进服或切图时发出提醒">
+      <!--RO_STRIP_ALERT_START--><button class="chip-btn sans" id="alertBtn" type="button" title="开启后有人进服或切图时发出提醒">
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
         <span id="alertBtnText">开黑提醒</span>
-      </button>
+      </button><!--RO_STRIP_ALERT_END-->
       <button class="chip-btn sans" id="fxToggleBtn" type="button" title="开关页面动态背景与交互动效">
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/></svg>
         <span id="fxToggleText">动效</span>
@@ -4398,17 +4398,17 @@ INDEX_HTML = r"""<!DOCTYPE html>
 
   <!-- 视图 1：总览（左：在线玩家 & RTD | 右：实时聊天 & 传话） -->
   <div class="view-pane active" id="view-overview" role="tabpanel">
-    <div class="split-overview">
+    <div class="split-overview" id="overviewSplit">
       <div class="stack-col">
         <section aria-label="实时玩家列表">
           <div class="section-head">
-            <h2 class="section-title">在线玩家 &amp; 投票 RTD</h2>
+            <h2 class="section-title" id="overviewTitle">在线玩家 &amp; 投票 RTD</h2>
             <div class="section-meta">
               <span class="meta-pill" id="rtdCdPill">RTD 冷却: <strong>3 分钟/人</strong></span>
-              <button class="chip-btn sans" id="supplyBtn" type="button" title="每 30 分钟可向全服免费投喂一次暖心补给（回满血 + $500）">
+              <!--RO_STRIP_SUPPLY_START--><button class="chip-btn sans" id="supplyBtn" type="button" title="每 30 分钟可向全服免费投喂一次暖心补给（回满血 + $500）">
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 12v10H4V12M2 7h20v5H2zM12 22V7M12 7H7.5a2.5 2.5 0 1 1 0-5C11 2 12 7 12 7zM12 7h4.5a2.5 2.5 0 1 0 0-5C13 2 12 7 12 7z"/></svg>
                 <span id="supplyBtnText">全服暖心补给</span>
-              </button>
+              </button><!--RO_STRIP_SUPPLY_END-->
             </div>
           </div>
           <div class="panel" id="onlinePanel">
@@ -4420,14 +4420,14 @@ INDEX_HTML = r"""<!DOCTYPE html>
             </div>
           </div>
           <div class="world-bar" id="bossBar" style="margin:12px 0 0"></div>
-          <div class="recent-box" id="recentBox">
+          <!--RO_STRIP_RECENT_START--><div class="recent-box" id="recentBox">
             <div class="recent-title">最近网页投票 RTD 记录</div>
             <div class="recent-list" id="recentList"></div>
-          </div>
+          </div><!--RO_STRIP_RECENT_END-->
         </section>
       </div>
 
-      <div class="stack-col">
+      <!--RO_STRIP_CHAT_START--><div class="stack-col">
         <section aria-label="实时聊天与传话">
           <div class="section-head">
             <h2 class="section-title">实时聊天 &amp; 传话</h2>
@@ -4467,7 +4467,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
             </form>
           </div>
         </section>
-      </div>
+      </div><!--RO_STRIP_CHAT_END-->
     </div>
   </div>
 
@@ -5066,6 +5066,12 @@ INDEX_HTML = r"""<!DOCTYPE html>
             </div>
           </div>`;
 
+      const opCell = PUBLIC_READONLY
+        ? ""
+        : `<td class="right">
+            <button type="button" class="${btnClass}" data-rtd-sid="${escapeHtml(sid)}" data-rtd-name="${escapeHtml(nm)}" title="${escapeHtml(btnTitle)}">${btnInner}</button>
+          </td>`;
+
       return `
         <tr data-sid="${escapeHtml(sid)}">
           <td>
@@ -5074,9 +5080,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
           <td>${lvHtml}</td>
           <td class="num">${Number(p.frags || 0)}</td>
           <td class="num">${escapeHtml(fmtMinutes(p.minutes))}</td>
-          <td class="right">
-            <button type="button" class="${btnClass}" data-rtd-sid="${escapeHtml(sid)}" data-rtd-name="${escapeHtml(nm)}" title="${escapeHtml(btnTitle)}"${PUBLIC_READONLY ? ' aria-disabled="true"' : ""}>${btnInner}</button>
-          </td>
+          ${opCell}
         </tr>`;
     }).join("");
 
@@ -5084,11 +5088,11 @@ INDEX_HTML = r"""<!DOCTYPE html>
       <table class="players players-online">
         <thead>
           <tr>
-            <th>玩家 ID</th>
+            <th>${PUBLIC_READONLY ? "在线ID（匿名）" : "玩家 ID"}</th>
             <th>转生 / 等级</th>
             <th class="num">击杀</th>
             <th class="num">在线时长</th>
-            <th class="right">操作</th>
+            ${PUBLIC_READONLY ? "" : '<th class="right">操作</th>'}
           </tr>
         </thead>
         <tbody>${rows}</tbody>
@@ -5114,6 +5118,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
 
   function renderRecent(list) {
     const box = $("recentBox");
+    if (!box) return;
     if (!Array.isArray(list) || list.length === 0) {
       box.classList.remove("show");
       return;
@@ -5178,9 +5183,11 @@ INDEX_HTML = r"""<!DOCTYPE html>
     const sys = data.system || {};
     const game = data.game || {};
 
-    $("srvName").textContent = game.hostname || "Sven Co-op 服务器状态监测";
-    $("gameVer").textContent = game.game || "Sven Co-op 5.26";
-    $("addrText").textContent = resolveGameAddress(game.address);
+    $("srvName").textContent = PUBLIC_READONLY
+      ? "In4 个人主机与项目状态看板"
+      : (game.hostname || "Sven Co-op 服务器状态监测");
+    $("gameVer").textContent = PUBLIC_READONLY ? "只读运行监控" : (game.game || "Sven Co-op 5.26");
+    if ($("addrText")) $("addrText").textContent = resolveGameAddress(game.address);
     $("curMap").textContent = game.map || "-";
     $("curPlayers").textContent = `${game.player_count || 0} / ${game.max_players || 8}`;
     if ($("tabOnlineCnt")) $("tabOnlineCnt").textContent = String(game.player_count || 0);
@@ -5244,7 +5251,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
     renderWorldEvents(data.world_events || null);
     renderChat(data.chat_messages || []);
     syncSupplyBtn(Number(data.supply_cooldown_until || 0));
-    checkAlerts(game);
+    if (!PUBLIC_READONLY) checkAlerts(game);
   }
 
   let supplyUntilSec = 0;
@@ -5270,7 +5277,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
     }
   }
 
-  $("supplyBtn").addEventListener("click", async () => {
+  $("supplyBtn")?.addEventListener("click", async () => {
     if (PUBLIC_READONLY) {
       showToast(RO_TIP);
       return;
@@ -5439,7 +5446,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
     prevMapName = curMap;
   }
 
-  $("alertBtn").addEventListener("click", async () => {
+  $("alertBtn")?.addEventListener("click", async () => {
     alertEnabled = !alertEnabled;
     try { localStorage.setItem("sven_web_alert", alertEnabled ? "1" : "0"); } catch {}
     if (alertEnabled && "Notification" in window && window.isSecureContext && Notification.permission === "default") {
@@ -5685,7 +5692,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
     });
   }
 
-  $("chatForm").addEventListener("submit", async (e) => {
+  $("chatForm")?.addEventListener("submit", async (e) => {
     e.preventDefault();
     if (PUBLIC_READONLY) {
       showToast(RO_TIP);
@@ -5732,7 +5739,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
     handleRtdClick(btn.dataset.rtdSid, btn.dataset.rtdName || btn.dataset.rtdSid);
   });
 
-  $("copyAddrBtn").addEventListener("click", async () => {
+  $("copyAddrBtn")?.addEventListener("click", async () => {
     const addr = $("addrText").textContent.trim();
     const cmd = `connect ${addr}`;
     const ok = await copyToClipboard(cmd);
@@ -6608,45 +6615,35 @@ INDEX_HTML = r"""<!DOCTYPE html>
   function applyPublicReadonlyUi() {
     if (!PUBLIC_READONLY) return;
     const netBadge = $("netBadge");
-    if (netBadge) netBadge.textContent = "公网只读预览 · 联机与互动仅限内网";
-    const adminBtn = $("adminBtn");
-    if (adminBtn) adminBtn.style.display = "none";
+    if (netBadge) netBadge.textContent = "个人只读状态展示";
+    const srvName = $("srvName");
+    if (srvName) srvName.textContent = "In4 个人主机与项目状态看板";
+    const gameVer = $("gameVer");
+    if (gameVer) gameVer.textContent = "只读运行监控";
+    const addrLabel = $("addrLabel");
+    if (addrLabel) addrLabel.textContent = "主机地址";
+    const copyAddrBtn = $("copyAddrBtn");
+    if (copyAddrBtn) copyAddrBtn.title = "仅作记录展示（点击可复制）";
+    const overviewSplit = $("overviewSplit");
+    if (overviewSplit) overviewSplit.style.gridTemplateColumns = "1fr";
+    const overviewTitle = $("overviewTitle");
+    if (overviewTitle) overviewTitle.textContent = "当前在线状态（匿名只读）";
     const rtdCdPill = $("rtdCdPill");
-    if (rtdCdPill) rtdCdPill.innerHTML = '投票 RTD: <strong>仅加入内网用户可用</strong>';
-    syncSupplyBtn(0);
-    const chatForm = $("chatForm");
-    if (chatForm) {
-      chatForm.classList.add("ro-locked");
-      chatForm.title = RO_TIP;
-      chatForm.addEventListener("click", () => showToast(RO_TIP));
+    if (rtdCdPill) rtdCdPill.innerHTML = '访问模式: <strong>纯只读预览</strong>';
+    const encBanner = $("encBanner");
+    if (encBanner) {
+      encBanner.innerHTML = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg><span><strong>本站为个人主机与开源项目状态只读展示页</strong> · 不提供注册、评论、聊天或投票等交互服务</span>';
     }
-    const chatNick = $("chatNick");
-    if (chatNick) { chatNick.disabled = true; chatNick.placeholder = "仅内网"; chatNick.title = RO_TIP; }
-    const chatMsg = $("chatMsg");
-    if (chatMsg) { chatMsg.disabled = true; chatMsg.placeholder = "公网只读模式：仅加入内网用户可用"; chatMsg.title = RO_TIP; }
-    const chatSendBtn = $("chatSendBtn");
-    if (chatSendBtn) {
-      chatSendBtn.disabled = true;
-      chatSendBtn.classList.add("ro-disabled");
-      chatSendBtn.title = RO_TIP;
-    }
-    const chatFeedWrap = $("chatFeedWrap");
-    if (chatFeedWrap) chatFeedWrap.classList.add("ro-blurred");
-    const chatRoOverlay = $("chatRoOverlay");
-    if (chatRoOverlay) chatRoOverlay.setAttribute("aria-hidden", "false");
-    renderChat([]);
-    const chatHint = $("chatHint");
-    if (chatHint) chatHint.textContent = "仅加入内网用户可用 · 公网已高斯模糊隐藏聊天内容";
     const mapNomHint = $("mapNomHint");
-    if (mapNomHint) mapNomHint.innerHTML = '公网只读浏览 · <strong>地图提名仅加入内网用户可用</strong>';
+    if (mapNomHint) mapNomHint.innerHTML = '地图清单 <strong>仅供只读浏览</strong>';
     const topHintPill = $("topHintPill");
-    if (topHintPill) topHintPill.textContent = "公网匿名展示 · 战绩卡片与 SteamID 仅内网可见";
+    if (topHintPill) topHintPill.textContent = "匿名数据统计展示";
     const actWdCol = $("actWdCol");
     if (actWdCol) actWdCol.style.display = "none";
     const logsSplit = $("logsSplit");
     if (logsSplit) logsSplit.style.gridTemplateColumns = "1fr";
     const pageFoot = $("pageFoot");
-    if (pageFoot) pageFoot.textContent = "公网只读预览 · 游戏联机与所有网页互动功能仅加入内网用户可用";
+    if (pageFoot) pageFoot.textContent = "个人主机与项目状态只读监测 · 仅作运行状态展示，不提供交互服务";
   }
 
   applyPublicReadonlyUi();
@@ -6861,6 +6858,25 @@ def render_index_html(public_readonly=False):
     html = re.sub(r"<!--ADMIN_BTN_START-->.*?<!--ADMIN_BTN_END-->", "", html, flags=re.S)
     html = re.sub(r"<!--ADMIN_MODAL_START-->.*?<!--ADMIN_MODAL_END-->", "", html, flags=re.S)
     html = re.sub(r"/\*ADMIN_JS_START\*/.*?/\*ADMIN_JS_END\*/", "", html, flags=re.S)
+    html = re.sub(r"<!--RO_STRIP_ALERT_START-->.*?<!--RO_STRIP_ALERT_END-->", "", html, flags=re.S)
+    html = re.sub(r"<!--RO_STRIP_SUPPLY_START-->.*?<!--RO_STRIP_SUPPLY_END-->", "", html, flags=re.S)
+    html = re.sub(r"<!--RO_STRIP_RECENT_START-->.*?<!--RO_STRIP_RECENT_END-->", "", html, flags=re.S)
+    html = re.sub(r"<!--RO_STRIP_CHAT_START-->.*?<!--RO_STRIP_CHAT_END-->", "", html, flags=re.S)
+    html = html.replace("<title>Sven Co-op 服务器状态监测</title>", "<title>In4 个人主机与项目状态看板</title>", 1)
+    html = html.replace("仅限 Tailscale / WireGuard 内网", "个人只读状态展示")
+    html = html.replace("Sven Co-op 服务器状态监测", "In4 个人主机与项目状态看板")
+    html = html.replace("Sven Co-op 5.26", "只读运行监控", 1)
+    html = html.replace(
+        '<strong>本服采用 Tailscale / WireGuard 全程加密</strong> · 游戏联机与内网管理不暴露公网端口',
+        '<strong>本站为个人主机与开源项目状态只读展示页</strong> · 不提供注册、评论、聊天或投票等交互服务',
+    )
+    html = html.replace(
+        "本页面仅通过 Tailscale / WireGuard 加密内网提供服务 · 每名玩家强制 RTD 独立冷却 180 秒",
+        "个人主机与项目状态只读监测 · 仅作运行状态展示，不提供交互服务",
+    )
+    html = html.replace('<span id="addrLabel" style="color:var(--text-muted);font-family:var(--sans)">游戏服</span>', '<span id="addrLabel" style="color:var(--text-muted);font-family:var(--sans)">主机地址</span>', 1)
+    html = html.replace('<h2 class="section-title" id="overviewTitle">在线玩家 &amp; 投票 RTD</h2>', '<h2 class="section-title" id="overviewTitle">当前在线状态（匿名只读）</h2>', 1)
+    html = html.replace('<span class="meta-pill" id="rtdCdPill">RTD 冷却: <strong>3 分钟/人</strong></span>', '<span class="meta-pill" id="rtdCdPill">访问模式: <strong>纯只读预览</strong></span>', 1)
     return html.replace(
         "<script>\n(() => {",
         "<script>window.__SC_PUBLIC_READONLY__=true;</script>\n<script>\n(() => {",
