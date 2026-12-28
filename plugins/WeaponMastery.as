@@ -274,6 +274,9 @@ array<EHandle> stormShots;
 array<EHandle> stormShooters;
 array<EHandle> portalShots;
 CScheduledFunction@ ammoTimer = null;
+CScheduledFunction@ webAdminTimer = null;
+const string WEB_WM_ADMIN_FILE = "scripts/plugins/store/web_wm_admin.txt";
+string g_lastWmAdminId = "";
 array<EHandle> launched;
 array<EHandle> owners;
 CScheduledFunction@ saveTimer = null;
@@ -498,6 +501,8 @@ void EndMap()
     @ammoTimer = null;
     if (hudTimer !is null && !hudTimer.HasBeenRemoved()) g_Scheduler.RemoveTimer(hudTimer);
     @hudTimer = null;
+    if (webAdminTimer !is null && !webAdminTimer.HasBeenRemoved()) g_Scheduler.RemoveTimer(webAdminTimer);
+    @webAdminTimer = null;
     for (int i = 1; i < int(profiles.length()); ++i) ClearSlot(i);
     hits.resize(0);
 }
@@ -526,6 +531,141 @@ void MapInit()
     @petTimer = g_Scheduler.SetInterval("PetTick",0.10f,g_Scheduler.REPEAT_INFINITE_TIMES);
     @hudTimer = g_Scheduler.SetInterval("HudTick", HUD_INTERVAL, g_Scheduler.REPEAT_INFINITE_TIMES);
     @saveTimer = g_Scheduler.SetInterval("SaveAll", SAVE_INTERVAL, g_Scheduler.REPEAT_INFINITE_TIMES);
+    @webAdminTimer = g_Scheduler.SetInterval("PollWebWmAdmin", 0.5f, g_Scheduler.REPEAT_INFINITE_TIMES);
+}
+
+void PollWebWmAdmin()
+{
+    File@ f = g_FileSystem.OpenFile(WEB_WM_ADMIN_FILE, OpenFile::READ);
+    if (f is null || !f.IsOpen()) return;
+    array<string> lines;
+    while (!f.EOFReached())
+    {
+        string line;
+        f.ReadLine(line);
+        line.Trim();
+        if (!line.IsEmpty()) lines.insertLast(line);
+    }
+    f.Close();
+    if (lines.length() == 0) return;
+
+    File@ cf = g_FileSystem.OpenFile(WEB_WM_ADMIN_FILE, OpenFile::WRITE);
+    if (cf !is null && cf.IsOpen()) cf.Close();
+
+    for (uint i = 0; i < lines.length(); ++i)
+    {
+        array<string>@ parts = lines[i].Split("|");
+        if (parts.length() < 2) continue;
+        string op = parts[0];
+        string rid = parts[1];
+        if (rid.IsEmpty() || rid == g_lastWmAdminId) continue;
+        g_lastWmAdminId = rid;
+
+        if (op == "FX_QUIET" && parts.length() >= 3)
+        {
+            fxQuiet = (parts[2] == "1");
+            g_PlayerFuncs.ClientPrintAll(HUD_PRINTTALK, "[管理台] 战斗装饰特效已" + (fxQuiet ? "暂停" : "恢复启用") + "。\n");
+            continue;
+        }
+        if (op == "ULT_STOP")
+        {
+            for (int j = 1; j <= g_Engine.maxClients; ++j)
+            {
+                CBasePlayer@ q = g_PlayerFuncs.FindPlayerByIndex(j);
+                Profile@ a = profiles[j];
+                if (q is null || a is null || !q.IsConnected()) continue;
+                a.visual.action = ""; a.visual.bannerEnd = 0;
+                for (int k = 0; k < 28; ++k) a.visual.armed[k] = false;
+                a.visual.queued = -1; a.visual.mythStep = 0; a.visual.rank = 0; a.castNow = false;
+                CancelAbility(q, a);
+                a.fortU = 0; a.boostU = 0; a.guardU = 0; a.lastStandU = 0; a.testU = false; a.freeU = false;
+            }
+            awZones.resize(0);
+            DropPets(0);
+            g_PlayerFuncs.ClientPrintAll(HUD_PRINTTALK, "[管理台] 已紧急停止全服大招并清场召唤物/区域。\n");
+            continue;
+        }
+        if (parts.length() < 3) continue;
+        string targetSid = parts[2];
+        if (targetSid.IsEmpty()) continue;
+
+        if (op == "ULT_UNLOCK" || op == "ULT_RESETCD" || op == "ULT_TEST")
+        {
+            bool flagVal = (parts.length() >= 4 && parts[3] == "1");
+            for (int j = 1; j <= g_Engine.maxClients; ++j)
+            {
+                CBasePlayer@ q = g_PlayerFuncs.FindPlayerByIndex(j);
+                if (q is null || !q.IsConnected()) continue;
+                if (targetSid != "ALL" && g_EngineFuncs.GetPlayerAuthId(q.edict()) != targetSid) continue;
+                Profile@ a = profiles[j];
+                if (a is null) continue;
+                if (op == "ULT_UNLOCK")
+                {
+                    a.freeU = flagVal;
+                    Tell(q, a.freeU ? "管理员已为你临时解锁本图满级武器。" : "管理员已关闭你的临时满级武器解锁。");
+                }
+                else if (op == "ULT_TEST")
+                {
+                    a.testU = flagVal;
+                    Tell(q, a.testU ? "管理员已为你开启大招免冷却测试。" : "管理员已关闭你的大招免冷却测试。");
+                }
+                else if (op == "ULT_RESETCD")
+                {
+                    for (int n = 0; n < 52; ++n) a.readyAt[n] = ClockU(a.form) == n ? a.activeUntil : 0;
+                    Tell(q, "管理员已重置你的所有大招冷却。");
+                }
+                if (targetSid != "ALL") break;
+            }
+            continue;
+        }
+
+        if (op == "AW_SET" && parts.length() >= 5)
+        {
+            int which = atoi(parts[3]);
+            int level = atoi(parts[4]);
+            if (which < -1 || which >= GUNS) continue;
+            if (level < 0) level = 0;
+            if (level > 5) level = 5;
+            for (int j = 1; j <= g_Engine.maxClients; ++j)
+            {
+                CBasePlayer@ q = g_PlayerFuncs.FindPlayerByIndex(j);
+                if (q is null || !q.IsConnected()) continue;
+                if (targetSid != "ALL" && g_EngineFuncs.GetPlayerAuthId(q.edict()) != targetSid) continue;
+                Profile@ data = PlayerData(q);
+                if (data !is null)
+                {
+                    SetAw(q, data, which, level);
+                    Tell(q, "管理员已将你的" + (which < 0 ? "全部武器" : tags[which]) + "觉醒设为 " + level + " 觉。");
+                }
+                if (targetSid != "ALL") break;
+            }
+            continue;
+        }
+
+        if (parts.length() < 4) continue;
+        int grp = atoi(parts[3]);
+        int skill = (grp >= 1 && grp <= SKILLS) ? (grp - 1) : -1;
+        int lv = (op == "MAX") ? MAX_LEVEL : ((op == "SET" && parts.length() >= 5) ? atoi(parts[4]) : 0);
+        if (lv < 0) lv = 0;
+        if (lv > MAX_LEVEL) lv = MAX_LEVEL;
+        string label = (skill == -1) ? "全部武器专精" : ("第 " + (skill + 1) + " 组专精");
+
+        for (int j = 1; j <= g_Engine.maxClients; ++j)
+        {
+            CBasePlayer@ q = g_PlayerFuncs.FindPlayerByIndex(j);
+            if (q is null || !q.IsConnected()) continue;
+            if (targetSid != "ALL" && g_EngineFuncs.GetPlayerAuthId(q.edict()) != targetSid) continue;
+            Profile@ data = PlayerData(q);
+            if (data is null) continue;
+            CancelAbility(q, data);
+            SetLevels(data, skill, lv);
+            Publish(q, data);
+            RecheckAmmo(q, data);
+            Save(data);
+            Tell(q, "管理员已将你的" + label + "设为 Lv." + lv + (lv == 0 ? "（对应觉醒已清零）" : "") + "。");
+            if (targetSid != "ALL") break;
+        }
+    }
 }
 
 int GunId(const string& in n)

@@ -189,6 +189,38 @@ uint              g_recentCursor = 0;
 
 CScheduledFunction@ g_hudTimer  = null;
 CScheduledFunction@ g_saveTimer = null;
+CScheduledFunction@ g_webAdminTimer = null;
+const string WEB_PXP_ADMIN_FILE = "scripts/plugins/store/web_pxp_admin.txt";
+const string WEB_EVENT_RATES_FILE = "scripts/plugins/store/web_event_rates.cfg";
+bool g_eventXpEnabled = false;
+int g_eventXpMult = 2;
+int g_eventRatesTick = 0;
+
+void LoadEventXpRates()
+{
+    File@ f = g_FileSystem.OpenFile(WEB_EVENT_RATES_FILE, OpenFile::READ);
+    if (f is null || !f.IsOpen())
+    {
+        g_eventXpEnabled = false;
+        g_eventXpMult = 2;
+        return;
+    }
+    string line;
+    f.ReadLine(line);
+    f.Close();
+    line.Trim();
+    if (line.IsEmpty()) return;
+    array<string>@ parts = line.Split("|");
+    if (parts.length() >= 5 && parts[0] == "RATES1")
+    {
+        g_eventXpEnabled = (atoi(parts[1]) != 0);
+        int xm = atoi(parts[2]);
+        if (xm < 1) xm = 1;
+        if (xm > 10) xm = 10;
+        g_eventXpMult = xm;
+    }
+}
+string g_lastPxpAdminId = "";
 CTextMenu@          g_mainMenu  = null;
 CTextMenu@          g_presMenu  = null;
 CTextMenu@          g_miscMenu  = null;
@@ -234,6 +266,10 @@ void CleanupAll()
         g_Scheduler.RemoveTimer(g_saveTimer);
     @g_saveTimer = null;
 
+    if (g_webAdminTimer !is null && !g_webAdminTimer.HasBeenRemoved())
+        g_Scheduler.RemoveTimer(g_webAdminTimer);
+    @g_webAdminTimer = null;
+
     SaveAll();
     for(int j=1;j<=32;++j) DropTint(j,true);
     for (int i = 1; i < int(g_profiles.length()); ++i)
@@ -275,6 +311,116 @@ void MapInit()
 
     @g_hudTimer  = g_Scheduler.SetInterval("HudTick",  HUD_TICK,  g_Scheduler.REPEAT_INFINITE_TIMES);
     @g_saveTimer = g_Scheduler.SetInterval("SaveAll",  SAVE_TICK, g_Scheduler.REPEAT_INFINITE_TIMES);
+    @g_webAdminTimer = g_Scheduler.SetInterval("PollWebPxpAdmin", 0.5f, g_Scheduler.REPEAT_INFINITE_TIMES);
+    LoadEventXpRates();
+}
+
+void PollWebPxpAdmin()
+{
+    g_eventRatesTick = (g_eventRatesTick + 1) % 4;
+    if (g_eventRatesTick == 0) LoadEventXpRates();
+
+    File@ f = g_FileSystem.OpenFile(WEB_PXP_ADMIN_FILE, OpenFile::READ);
+    if (f is null || !f.IsOpen()) return;
+    array<string> lines;
+    while (!f.EOFReached())
+    {
+        string line;
+        f.ReadLine(line);
+        line.Trim();
+        if (!line.IsEmpty()) lines.insertLast(line);
+    }
+    f.Close();
+    if (lines.length() == 0) return;
+
+    File@ cf = g_FileSystem.OpenFile(WEB_PXP_ADMIN_FILE, OpenFile::WRITE);
+    if (cf !is null && cf.IsOpen()) cf.Close();
+
+    for (uint i = 0; i < lines.length(); ++i)
+    {
+        array<string>@ parts = lines[i].Split("|");
+        if (parts.length() < 3) continue;
+        string op = parts[0];
+        string rid = parts[1];
+        string targetSid = parts[2];
+        if (rid.IsEmpty() || targetSid.IsEmpty() || rid == g_lastPxpAdminId) continue;
+        g_lastPxpAdminId = rid;
+
+        for (int j = 1; j <= g_Engine.maxClients; ++j)
+        {
+            CBasePlayer@ q = g_PlayerFuncs.FindPlayerByIndex(j);
+            if (q is null || !q.IsConnected()) continue;
+            if (g_EngineFuncs.GetPlayerAuthId(q.edict()) != targetSid) continue;
+            XPProfile@ d = GetProfile(q);
+            if (d is null) break;
+
+            if (op == "RESET")
+            {
+                d.prestige = 0;
+                d.level = 1;
+                d.xp = 0;
+                d.pool = 0;
+                d.coins = 0;
+                d.unlockedMask = 0;
+                d.enabledMask = 0;
+                d.hpTier = 0;
+                d.apTier = 0;
+                d.dirty = true;
+                SaveProfile(d);
+                DrawPlayerHUD(q, d);
+                Tell(q, "管理员已重置你的等级、转生、技能与转生币数据。");
+            }
+            else if (op == "SET" && parts.length() >= 5)
+            {
+                int lv = ParseInt(parts[3], 99999999);
+                int pr = ParseInt(parts[4], 999999);
+                if (lv < 1) lv = 1;
+                if (pr < 0) pr = 0;
+                d.level = lv;
+                d.prestige = pr;
+                d.xp = 0;
+                d.dirty = true;
+                SaveProfile(d);
+                DrawPlayerHUD(q, d);
+                Tell(q, "管理员已将你的等级调整为 " + FormatLevelTag(d.prestige, d.level) + "。");
+            }
+            else if (op == "ADDXP" && parts.length() >= 4)
+            {
+                int amt = ParseInt(parts[3], 99999999);
+                if (amt > 0)
+                {
+                    GrantXP(q, d, amt, false);
+                    SaveProfile(d);
+                    DrawPlayerHUD(q, d);
+                    Tell(q, "管理员已向你发放 " + amt + " XP。");
+                }
+            }
+            else if (op == "COIN" && parts.length() >= 4)
+            {
+                int amt = atoi(parts[3]);
+                int nextCoins = d.coins + amt;
+                if (nextCoins < 0) nextCoins = 0;
+                if (nextCoins > 999999) nextCoins = 999999;
+                d.coins = nextCoins;
+                d.dirty = true;
+                SaveProfile(d);
+                DrawPlayerHUD(q, d);
+                Tell(q, "管理员已调整你的转生币，当前可用: " + d.coins + " 枚。");
+            }
+            else if (op == "COIN_SET" && parts.length() >= 4)
+            {
+                int nextCoins = atoi(parts[3]);
+                if (nextCoins < 0) nextCoins = 0;
+                if (nextCoins > 999999) nextCoins = 999999;
+                d.coins = nextCoins;
+                d.dirty = true;
+                SaveProfile(d);
+                DrawPlayerHUD(q, d);
+                Tell(q, "管理员已将你的转生币设为: " + d.coins + " 枚。");
+            }
+            break;
+        }
+    }
 }
 
 void BuildMenus()
@@ -1965,6 +2111,10 @@ HookReturnCode OnMonsterKilled(CBaseMonster@ m, CBaseEntity@ attacker, int gib)
             if (evMult > 1.05f) mult *= evMult;
         }
     }
+
+    // 联动网页后台「经验/金币活动倍率」（整数倍，默认 2 倍）
+    if (g_eventXpEnabled && g_eventXpMult > 1)
+        mult *= float(g_eventXpMult);
 
     float rawGained = float(baseXP) * mult + 0.5f;
     int gained = (rawGained >= float(KILL_XP_SOFTCAP)) ? KILL_XP_SOFTCAP : int(rawGained);

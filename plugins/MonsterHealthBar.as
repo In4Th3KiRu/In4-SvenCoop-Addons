@@ -23,8 +23,60 @@ class BarEntry
 array<BarEntry@> g_bars;
 dictionary       g_tracked;
 CScheduledFunction@ g_pTimer = null;
+CScheduledFunction@ g_hpWebTimer = null;
+const string WEB_HPBAR_ADMIN_FILE = "scripts/plugins/store/web_hpbar_admin.txt";
+string g_lastHpBarAdminId = "";
 bool g_enabled = true;
 int  g_tickCount = 0;
+
+void StopHpWebTimer()
+{
+    if (g_hpWebTimer !is null && !g_hpWebTimer.HasBeenRemoved())
+        g_Scheduler.RemoveTimer(g_hpWebTimer);
+    @g_hpWebTimer = null;
+}
+
+void PollWebHpBarAdmin()
+{
+    File@ f = g_FileSystem.OpenFile(WEB_HPBAR_ADMIN_FILE, OpenFile::READ);
+    if (f is null || !f.IsOpen()) return;
+    array<string> lines;
+    while (!f.EOFReached())
+    {
+        string line;
+        f.ReadLine(line);
+        line.Trim();
+        if (!line.IsEmpty()) lines.insertLast(line);
+    }
+    f.Close();
+    if (lines.length() == 0) return;
+
+    File@ cf = g_FileSystem.OpenFile(WEB_HPBAR_ADMIN_FILE, OpenFile::WRITE);
+    if (cf !is null && cf.IsOpen()) cf.Close();
+
+    for (uint i = 0; i < lines.length(); ++i)
+    {
+        array<string>@ parts = lines[i].Split("|");
+        if (parts.length() < 3 || parts[0] != "SET") continue;
+        string rid = parts[1];
+        if (rid.IsEmpty() || rid == g_lastHpBarAdminId) continue;
+        g_lastHpBarAdminId = rid;
+        bool want = (parts[2] == "1");
+        if (want == g_enabled) continue;
+        g_enabled = want;
+        if (g_enabled)
+        {
+            StartTimer();
+            g_PlayerFuncs.ClientPrintAll(HUD_PRINTTALK, "[HPBar] [管理台] 管理员已开启怪物头顶 6 等分常显血条。\n");
+        }
+        else
+        {
+            StopTimer();
+            ClearAllBars(true);
+            g_PlayerFuncs.ClientPrintAll(HUD_PRINTTALK, "[HPBar] [管理台] 管理员已关闭怪物头顶血条。\n");
+        }
+    }
+}
 
 void PluginInit()
 {
@@ -38,22 +90,26 @@ void PluginInit()
 void MapInit()
 {
     StopTimer();
+    StopHpWebTimer();
     ClearAllBars(false);
     g_Game.PrecacheModel(SPRITE_PATH);
     g_Game.PrecacheGeneric(SPRITE_PATH);
     if (g_enabled)
         StartTimer();
+    @g_hpWebTimer = g_Scheduler.SetInterval("PollWebHpBarAdmin", 0.5f, g_Scheduler.REPEAT_INFINITE_TIMES);
 }
 
 void PluginExit()
 {
     StopTimer();
+    StopHpWebTimer();
     ClearAllBars(true);
 }
 
 HookReturnCode OnMapChange(const string& in szNextMap)
 {
     StopTimer();
+    StopHpWebTimer();
     ClearAllBars(false);
     return HOOK_CONTINUE;
 }

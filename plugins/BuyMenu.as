@@ -67,6 +67,38 @@ CTextMenu@ g_menuGear   = null;
 CScheduledFunction@ g_saveTimer  = null;
 CScheduledFunction@ g_bonusTimer = null;
 CScheduledFunction@ g_in4Timer   = null;
+CScheduledFunction@ g_webAdminTimer = null;
+const string WEB_BUY_ADMIN_FILE = "scripts/plugins/store/web_buy_admin.txt";
+const string WEB_EVENT_RATES_FILE = "scripts/plugins/store/web_event_rates.cfg";
+bool g_eventGoldEnabled = false;
+int g_eventGoldMult = 2;
+int g_eventRatesTick = 0;
+
+void LoadEventGoldRates()
+{
+    File@ f = g_FileSystem.OpenFile(WEB_EVENT_RATES_FILE, OpenFile::READ);
+    if (f is null || !f.IsOpen())
+    {
+        g_eventGoldEnabled = false;
+        g_eventGoldMult = 2;
+        return;
+    }
+    string line;
+    f.ReadLine(line);
+    f.Close();
+    line.Trim();
+    if (line.IsEmpty()) return;
+    array<string>@ parts = line.Split("|");
+    if (parts.length() >= 5 && parts[0] == "RATES1")
+    {
+        g_eventGoldEnabled = (atoi(parts[3]) != 0);
+        int gm = atoi(parts[4]);
+        if (gm < 1) gm = 1;
+        if (gm > 10) gm = 10;
+        g_eventGoldMult = gm;
+    }
+}
+string g_lastBuyAdminId = "";
 
 void PluginInit()
 {
@@ -101,6 +133,10 @@ void Cleanup()
     if (g_in4Timer !is null && !g_in4Timer.HasBeenRemoved())
         g_Scheduler.RemoveTimer(g_in4Timer);
     @g_in4Timer = null;
+
+    if (g_webAdminTimer !is null && !g_webAdminTimer.HasBeenRemoved())
+        g_Scheduler.RemoveTimer(g_webAdminTimer);
+    @g_webAdminTimer = null;
 
     SaveAll();
     for (uint i = 1; i < g_wallets.length(); ++i)
@@ -140,6 +176,81 @@ void MapInit()
     @g_saveTimer  = g_Scheduler.SetInterval("SaveAll",           SAVE_INTERVAL, g_Scheduler.REPEAT_INFINITE_TIMES);
     @g_bonusTimer = g_Scheduler.SetInterval("PollPendingGold",   1.0f,          g_Scheduler.REPEAT_INFINITE_TIMES);
     @g_in4Timer   = g_Scheduler.SetInterval("PollIn4BuyRequests",0.1f,          g_Scheduler.REPEAT_INFINITE_TIMES);
+    @g_webAdminTimer = g_Scheduler.SetInterval("PollWebBuyAdmin",0.5f,          g_Scheduler.REPEAT_INFINITE_TIMES);
+    LoadEventGoldRates();
+}
+
+void PollWebBuyAdmin()
+{
+    g_eventRatesTick = (g_eventRatesTick + 1) % 4;
+    if (g_eventRatesTick == 0) LoadEventGoldRates();
+
+    File@ f = g_FileSystem.OpenFile(WEB_BUY_ADMIN_FILE, OpenFile::READ);
+    if (f is null || !f.IsOpen()) return;
+    array<string> lines;
+    while (!f.EOFReached())
+    {
+        string line;
+        f.ReadLine(line);
+        line.Trim();
+        if (!line.IsEmpty()) lines.insertLast(line);
+    }
+    f.Close();
+    if (lines.length() == 0) return;
+
+    File@ cf = g_FileSystem.OpenFile(WEB_BUY_ADMIN_FILE, OpenFile::WRITE);
+    if (cf !is null && cf.IsOpen()) cf.Close();
+
+    for (uint i = 0; i < lines.length(); ++i)
+    {
+        array<string>@ parts = lines[i].Split("|");
+        if (parts.length() < 3) continue;
+        string op = parts[0];
+        string rid = parts[1];
+        if (rid.IsEmpty() || rid == g_lastBuyAdminId) continue;
+        g_lastBuyAdminId = rid;
+
+        if (op == "ALL_ADD")
+        {
+            int amt = ParseInt(parts[2], MAX_MONEY);
+            if (amt <= 0) continue;
+            int cnt = 0;
+            for (int j = 1; j <= g_Engine.maxClients; ++j)
+            {
+                CBasePlayer@ q = g_PlayerFuncs.FindPlayerByIndex(j);
+                if (q is null || !q.IsConnected()) continue;
+                Wallet@ w = GetWallet(q);
+                if (w is null) continue;
+                w.money = (w.money <= MAX_MONEY - amt) ? (w.money + amt) : MAX_MONEY;
+                w.dirty = true;
+                SaveWallet(w);
+                ShowMoneyHUD(q, w, true);
+                ++cnt;
+            }
+            g_PlayerFuncs.ClientPrintAll(HUD_PRINTTALK, "[管理台] 管理员向全服 " + cnt + " 名在线玩家发放红包 +$" + amt + "！\n");
+            continue;
+        }
+        if (parts.length() < 4) continue;
+        string targetSid = parts[2];
+        int val = ParseInt(parts[3], MAX_MONEY);
+        if (val < 0) continue;
+        for (int j = 1; j <= g_Engine.maxClients; ++j)
+        {
+            CBasePlayer@ q = g_PlayerFuncs.FindPlayerByIndex(j);
+            if (q is null || !q.IsConnected()) continue;
+            if (g_EngineFuncs.GetPlayerAuthId(q.edict()) != targetSid) continue;
+            Wallet@ w = GetWallet(q);
+            if (w is null) break;
+            if (op == "SET") w.money = val;
+            else if (op == "ADD") w.money = (w.money <= MAX_MONEY - val) ? (w.money + val) : MAX_MONEY;
+            else break;
+            w.dirty = true;
+            SaveWallet(w);
+            ShowMoneyHUD(q, w, true);
+            Tell(q, "管理员已将你的金币余额调整为: $" + w.money);
+            break;
+        }
+    }
 }
 
 void InitShopItems()
@@ -348,12 +459,15 @@ void LoadPXPBankForBounty(Wallet@ w, int bank, bool legacy=false)
 
 float GetWorldGoldMult()
 {
+    float baseMult = 1.0f;
+    if (g_eventGoldEnabled && g_eventGoldMult > 1)
+        baseMult = float(g_eventGoldMult);
     CBaseEntity@ w = g_EntityFuncs.FindEntityByClassname(null, "worldspawn");
-    if (w is null) return 1.0f;
+    if (w is null) return baseMult;
     CustomKeyvalues@ kv = w.GetCustomKeyvalues();
-    if (kv is null || !kv.HasKeyvalue("$f_sfe_gold_mult")) return 1.0f;
+    if (kv is null || !kv.HasKeyvalue("$f_sfe_gold_mult")) return baseMult;
     float m = kv.GetKeyvalue("$f_sfe_gold_mult").GetFloat();
-    return (m > 0.1f) ? m : 1.0f;
+    return (m > 0.1f) ? (baseMult * m) : baseMult;
 }
 
 void PollPendingGold()

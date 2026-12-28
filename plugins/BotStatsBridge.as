@@ -210,6 +210,206 @@ void CheckWebChatQueue()
             g_PlayerFuncs.ClientPrintAll(HUD_PRINTCENTER, TruncateUtf8Safe(aBody, 120) + "\n");
             continue;
         }
+        if (parts.length() >= 3 && parts[0] == "KICK")
+        {
+            string kId = parts[1];
+            string targetSid = CleanField(parts[2]);
+            string reason = (parts.length() >= 4) ? CleanField(parts[3]) : "管理员移出";
+            reason.Replace("\"", "");
+            reason.Replace(";", "");
+            if (kId.IsEmpty() || targetSid.IsEmpty() || kId == g_lastWebChatId) continue;
+            g_lastWebChatId = kId;
+            for (int j = 1; j <= g_Engine.maxClients; ++j)
+            {
+                CBasePlayer@ q = g_PlayerFuncs.FindPlayerByIndex(j);
+                if (q is null || !q.IsConnected()) continue;
+                if (g_EngineFuncs.GetPlayerAuthId(q.edict()) == targetSid)
+                {
+                    int uid = g_EngineFuncs.GetPlayerUserId(q.edict());
+                    string nm = CleanField(string(q.pev.netname));
+                    g_EngineFuncs.ServerCommand("kick #" + uid + " \"" + TruncateUtf8Safe(reason, 60) + "\"\n");
+                    g_EngineFuncs.ServerExecute();
+                    g_PlayerFuncs.ClientPrintAll(HUD_PRINTTALK, "[管理台] 已将 " + nm + " 移出服务器。\n");
+                    break;
+                }
+            }
+            continue;
+        }
+        if (parts.length() >= 4 && parts[0] == "BAN")
+        {
+            string bId = parts[1];
+            string targetSid = parts[2];
+            int mins = atoi(parts[3]);
+            if (mins < 0) mins = 0;
+            if (mins > 525600) mins = 525600;
+            string reason = (parts.length() >= 5) ? CleanField(parts[4]) : "管理员封禁";
+            reason.Replace("\"", "");
+            reason.Replace(";", "");
+            if (bId.IsEmpty() || targetSid.IsEmpty() || bId == g_lastWebChatId) continue;
+            g_lastWebChatId = bId;
+            g_EngineFuncs.ServerCommand("banid " + mins + " " + targetSid + " kick\nwriteid\n");
+            g_EngineFuncs.ServerExecute();
+            g_PlayerFuncs.ClientPrintAll(HUD_PRINTTALK, "[管理台] 已封禁 " + targetSid + (mins == 0 ? "（永久）" : ("（" + mins + " 分钟）")) + "。\n");
+            continue;
+        }
+        if (parts.length() >= 3 && parts[0] == "UNBAN")
+        {
+            string uId = parts[1];
+            string targetSid = parts[2];
+            if (uId.IsEmpty() || targetSid.IsEmpty() || uId == g_lastWebChatId) continue;
+            g_lastWebChatId = uId;
+            g_EngineFuncs.ServerCommand("removeid " + targetSid + "\nwriteid\n");
+            g_EngineFuncs.ServerExecute();
+            g_PlayerFuncs.ClientPrintAll(HUD_PRINTTALK, "[管理台] 已解除对 " + targetSid + " 的封禁。\n");
+            continue;
+        }
+        if (parts.length() >= 4 && parts[0] == "SLAP")
+        {
+            string sId = parts[1];
+            string targetSid = parts[2];
+            int dmg = atoi(parts[3]);
+            if (dmg < 0) dmg = 0;
+            if (dmg > 200) dmg = 200;
+            if (sId.IsEmpty() || targetSid.IsEmpty() || sId == g_lastWebChatId) continue;
+            g_lastWebChatId = sId;
+            for (int j = 1; j <= g_Engine.maxClients; ++j)
+            {
+                CBasePlayer@ q = g_PlayerFuncs.FindPlayerByIndex(j);
+                if (q is null || !q.IsConnected() || !q.IsAlive()) continue;
+                if (g_EngineFuncs.GetPlayerAuthId(q.edict()) != targetSid) continue;
+                if (dmg > 0) q.TakeDamage(q.pev, q.pev, float(dmg), DMG_GENERIC);
+                q.pev.velocity.x += Math.RandomFloat(-200.0f, 200.0f);
+                q.pev.velocity.y += Math.RandomFloat(-200.0f, 200.0f);
+                q.pev.velocity.z += 220.0f;
+                g_PlayerFuncs.ClientPrintAll(HUD_PRINTTALK, "[管理台] 拍打了 " + string(q.pev.netname) + "（-" + dmg + " HP）。\n");
+                break;
+            }
+            continue;
+        }
+        if (parts.length() >= 3 && parts[0] == "SLAY")
+        {
+            string kId = parts[1];
+            string targetSid = parts[2];
+            if (kId.IsEmpty() || targetSid.IsEmpty() || kId == g_lastWebChatId) continue;
+            g_lastWebChatId = kId;
+            for (int j = 1; j <= g_Engine.maxClients; ++j)
+            {
+                CBasePlayer@ q = g_PlayerFuncs.FindPlayerByIndex(j);
+                if (q is null || !q.IsConnected() || !q.IsAlive()) continue;
+                if (g_EngineFuncs.GetPlayerAuthId(q.edict()) != targetSid) continue;
+                q.Killed(q.pev, GIB_NEVER);
+                g_PlayerFuncs.ClientPrintAll(HUD_PRINTTALK, "[管理台] 已处死 " + string(q.pev.netname) + "。\n");
+                break;
+            }
+            continue;
+        }
+        if (parts.length() >= 4 && (parts[0] == "SET_HP" || parts[0] == "SET_AP"))
+        {
+            string vId = parts[1];
+            string targetSid = parts[2];
+            int val = atoi(parts[3]);
+            if (vId.IsEmpty() || targetSid.IsEmpty() || vId == g_lastWebChatId) continue;
+            g_lastWebChatId = vId;
+            bool isHp = (parts[0] == "SET_HP");
+            if (isHp) { if (val < 1) val = 1; if (val > 1000) val = 1000; }
+            else { if (val < 0) val = 0; if (val > 1000) val = 1000; }
+            for (int j = 1; j <= g_Engine.maxClients; ++j)
+            {
+                CBasePlayer@ q = g_PlayerFuncs.FindPlayerByIndex(j);
+                if (q is null || !q.IsConnected() || !q.IsAlive()) continue;
+                if (g_EngineFuncs.GetPlayerAuthId(q.edict()) != targetSid) continue;
+                if (isHp) q.pev.health = float(val);
+                else q.pev.armorvalue = float(val);
+                g_PlayerFuncs.ClientPrint(q, HUD_PRINTTALK, "[管理台] 你的" + (isHp ? "生命值" : "护甲值") + "已被设为 " + val + "。\n");
+                break;
+            }
+            continue;
+        }
+        if (parts.length() >= 4 && parts[0] == "TP_TO")
+        {
+            string tId = parts[1];
+            string fromSid = parts[2];
+            string toSid = parts[3];
+            if (tId.IsEmpty() || fromSid.IsEmpty() || toSid.IsEmpty() || fromSid == toSid || tId == g_lastWebChatId) continue;
+            g_lastWebChatId = tId;
+            CBasePlayer@ src = null;
+            CBasePlayer@ dst = null;
+            for (int j = 1; j <= g_Engine.maxClients; ++j)
+            {
+                CBasePlayer@ q = g_PlayerFuncs.FindPlayerByIndex(j);
+                if (q is null || !q.IsConnected()) continue;
+                string auth = g_EngineFuncs.GetPlayerAuthId(q.edict());
+                if (auth == fromSid) @src = q;
+                if (auth == toSid) @dst = q;
+            }
+            if (src !is null && dst !is null && dst.IsAlive())
+            {
+                Vector pos = dst.pev.origin + Vector(0.0f, 0.0f, 16.0f);
+                src.SetOrigin(pos);
+                NetworkMessage msg(MSG_BROADCAST, NetworkMessages::SVC_TEMPENTITY);
+                msg.WriteByte(TE_TELEPORT);
+                msg.WriteCoord(pos.x);
+                msg.WriteCoord(pos.y);
+                msg.WriteCoord(pos.z);
+                msg.End();
+                g_PlayerFuncs.ClientPrintAll(HUD_PRINTTALK, "[管理台] 已将 " + string(src.pev.netname) + " 传送至 " + string(dst.pev.netname) + " 身边。\n");
+            }
+            continue;
+        }
+        if (parts.length() >= 3 && parts[0] == "NEXTMAP")
+        {
+            string nId = parts[1];
+            string mapName = CleanField(parts[2]);
+            mapName.ToLowercase();
+            if (nId.IsEmpty() || mapName.IsEmpty() || nId == g_lastWebChatId) continue;
+            g_lastWebChatId = nId;
+            if (g_EngineFuncs.IsMapValid(mapName))
+            {
+                g_EngineFuncs.ServerCommand("mp_nextmap_cycle " + mapName + "\n");
+                g_EngineFuncs.ServerExecute();
+                g_PlayerFuncs.ClientPrintAll(HUD_PRINTTALK, "[管理台] 下一张地图已设置为：" + mapName + "。\n");
+            }
+            continue;
+        }
+        if (parts.length() >= 3 && parts[0] == "VOX")
+        {
+            string voxId = parts[1];
+            string voxLine = CleanField(parts[2]);
+            voxLine.Replace("\"", "");
+            voxLine.Replace(";", "");
+            if (voxId.IsEmpty() || voxLine.IsEmpty() || voxId == g_lastWebChatId) continue;
+            g_lastWebChatId = voxId;
+            NetworkMessage vmsg(MSG_ALL, NetworkMessages::SVC_STUFFTEXT, null);
+            vmsg.WriteString("spk \"" + voxLine + "\"");
+            vmsg.End();
+            g_PlayerFuncs.ClientPrintAll(HUD_PRINTTALK, "[VOX] " + voxLine + "\n");
+            continue;
+        }
+        if (parts.length() >= 2 && parts[0] == "HEAL_ALL")
+        {
+            string hId = parts[1];
+            if (hId.IsEmpty() || hId == g_lastWebChatId) continue;
+            g_lastWebChatId = hId;
+            int cnt = 0;
+            for (int j = 1; j <= g_Engine.maxClients; ++j)
+            {
+                CBasePlayer@ q = g_PlayerFuncs.FindPlayerByIndex(j);
+                if (q is null || !q.IsConnected() || !q.IsAlive()) continue;
+                float mh = (q.pev.max_health > 0.0f) ? q.pev.max_health : 100.0f;
+                float ma = 100.0f;
+                CustomKeyvalues@ kv = q.GetCustomKeyvalues();
+                if (kv !is null && kv.HasKeyvalue("$f_pxp_max_ap"))
+                {
+                    float v = kv.GetKeyvalue("$f_pxp_max_ap").GetFloat();
+                    if (v > ma) ma = v;
+                }
+                q.pev.health = mh;
+                q.pev.armorvalue = ma;
+                ++cnt;
+            }
+            g_PlayerFuncs.ClientPrintAll(HUD_PRINTTALK, "[管理台] 已为全服 " + cnt + " 名在线玩家补满血甲！\n");
+            continue;
+        }
         if (parts.length() < 4 || parts[0] != "CHAT") continue;
         string msgId = parts[1];
         string sender = CleanField(parts[2]);

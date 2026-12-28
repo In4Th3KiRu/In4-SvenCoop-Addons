@@ -14,6 +14,7 @@ const float  ATTN_BIG      = 0.25f;  // 大奖/红包/爆炸/天雷更大听距
 const string BOT_RTD_REQ_FILE = "scripts/plugins/store/bot_rtd_req.txt";
 const string BOT_RTD_RES_FILE = "scripts/plugins/store/bot_rtd_res.txt";
 const string WEB_SUPPLY_REQ_FILE = "scripts/plugins/store/web_supply_req.txt";
+const string WEB_RTD_STATE_FILE = "scripts/plugins/store/web_rtd_state.json";
 const int    BOT_RTD_CHECK_TICKS = 2; // 每 0.4s 轮询一次 QQ 机器人强制骰子请求
 
 // 20 个效果 ID
@@ -67,10 +68,14 @@ array<RTDState@>    g_rtd(33);
 CScheduledFunction@ g_tickTimer = null;
 int   g_beamSpr      = 0;
 int   g_expSpr       = 0;
-float g_cooldown     = DEFAULT_CD;
-bool  g_rtdEnabled   = true;
-bool  g_internalHit  = false;
+float g_cooldown      = DEFAULT_CD;
+bool  g_rtdEnabled    = true;
+bool  g_rtdSfxEnabled = true;
+int   g_rtdWeightPreset = 0; // 0=平衡(60.5/34.5/2/3), 1=欧皇(80/15/4/1), 2=地狱(35/55/2/8)
+array<bool> g_rtdFxEnabled(21, true);
+bool  g_internalHit   = false;
 int   g_botRtdTickCount = 0;
+int   g_webRtdStateTick = 0;
 string g_lastBotRtdId = "";
 string g_lastSupplyId = "";
 string g_lastEffectDetail = "";
@@ -78,7 +83,7 @@ string g_lastEffectDetail = "";
 void PluginInit()
 {
     g_Module.ScriptInfo.SetAuthor("In4_Server");
-    g_Module.ScriptInfo.SetContactInfo("RollTheDice 1.0 - Free 20-Effect RTD with Custom Nearby Sound FX");
+    g_Module.ScriptInfo.SetContactInfo("RollTheDice 1.1 - Free 20-Effect RTD with Hot Config & Live Sync");
 
     g_Hooks.RegisterHook(Hooks::Player::ClientPutInServer,     @OnJoin);
     g_Hooks.RegisterHook(Hooks::Player::ClientDisconnect,      @OnLeave);
@@ -135,6 +140,7 @@ void MapInit()
     }
 
     @g_tickTimer = g_Scheduler.SetInterval("RTDTick", 0.20f, g_Scheduler.REPEAT_INFINITE_TIMES);
+    WriteWebRtdState();
 }
 
 // ==================== 工具函数与跨插件联动 ====================
@@ -160,7 +166,7 @@ void Broadcast(const string& in s)
 
 void PlayNearbySFX(CBasePlayer@ p, const string& in file, float attn = ATTN_NEARBY, SOUND_CHANNEL ch = CHAN_VOICE)
 {
-    if (p is null || !p.IsConnected()) return;
+    if (!g_rtdSfxEnabled || p is null || !p.IsConnected()) return;
     g_SoundSystem.EmitSoundDyn(p.edict(), ch, SFX_DIR + file, 1.0f, attn, 0, PITCH_NORM);
 }
 
@@ -173,6 +179,7 @@ void RemoveSfxAnchor(EHandle hEnt)
 // 独立实体发声：避免与玩家实体上的 KillSoundFX / PlayerXP / 受伤 / 死亡音效通道互相覆盖截断
 void PlayDetachedSFX(CBasePlayer@ p, const Vector& in pos, const string& in file, float attn = ATTN_BIG, float lifeSec = 4.0f)
 {
+    if (!g_rtdSfxEnabled) return;
     Vector sfxPos = pos + Vector(0, 0, 24.0f);
     CBaseEntity@ anchor = g_EntityFuncs.Create("info_target", sfxPos, Vector(0, 0, 0), false);
     if (anchor !is null)
@@ -560,6 +567,11 @@ void RTDTick()
         CheckBotRtdQueue();
         CheckWebSupplyQueue();
     }
+    if (++g_webRtdStateTick >= 5)
+    {
+        g_webRtdStateTick = 0;
+        WriteWebRtdState();
+    }
 
     const float now = g_Engine.time;
     for (int i = 1; i <= g_Engine.maxClients; ++i)
@@ -655,13 +667,135 @@ void RTDTick()
 
 // ==================== 20 种骰子效果执行 ====================
 
+string RtdEffectShortName(int id)
+{
+    if (id == 1)  return "绝对无敌";
+    if (id == 2)  return "幽灵隐身";
+    if (id == 3)  return "高压反伤盾";
+    if (id == 4)  return "登月弹簧腿";
+    if (id == 5)  return "无限弹匣";
+    if (id == 6)  return "准星黑洞";
+    if (id == 7)  return "狂暴嗜血";
+    if (id == 8)  return "天降横财";
+    if (id == 9)  return "顿悟时刻";
+    if (id == 10) return "满状态补给";
+    if (id == 11) return "欧皇发红包";
+    if (id == 12) return "猎头蟹大礼包";
+    if (id == 13) return "人体定时炸弹";
+    if (id == 14) return "醉酒模式";
+    if (id == 15) return "火烧屁股";
+    if (id == 16) return "吃自己闪光弹";
+    if (id == 17) return "铅球绑腿";
+    if (id == 18) return "随机换位恶作剧";
+    if (id == 19) return "超级大满贯";
+    if (id == 20) return "晴天霹雳";
+    return "";
+}
+
+string SafeRtdJsonStr(const string& in raw)
+{
+    string o = "";
+    for (uint i = 0; i < raw.Length() && i < 64; ++i)
+    {
+        uint8 c = raw[i];
+        if (c == '\\' || c == '"' || c == '\r' || c == '\n' || c == '\t' || c < 32) continue;
+        o += raw.SubString(i, 1);
+    }
+    return o;
+}
+
+string SafeRtdMapName(const string& in raw)
+{
+    string o = "";
+    for (uint i = 0; i < raw.Length() && i < 64; ++i)
+    {
+        uint8 c = raw[i];
+        bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+               || (c >= '0' && c <= '9') || c == '_' || c == '-';
+        if (ok) o += raw.SubString(i, 1);
+    }
+    return o;
+}
+
+void WriteWebRtdState()
+{
+    const float now = g_Engine.time;
+    int fxMask = 0;
+    for (int i = 1; i <= 20; ++i)
+        if (g_rtdFxEnabled[i]) fxMask |= (1 << (i - 1));
+
+    string playersJs = "[";
+    bool first = true;
+    for (int i = 1; i <= g_Engine.maxClients; ++i)
+    {
+        CBasePlayer@ p = g_PlayerFuncs.FindPlayerByIndex(i);
+        if (p is null || !p.IsConnected()) continue;
+        string sid = g_EngineFuncs.GetPlayerAuthId(p.edict());
+        if (sid.IsEmpty()) continue;
+        RTDState@ st = g_rtd[i];
+        int efId = (st !is null) ? st.effect : 0;
+        int efLeft = (st !is null && efId != RTD_NONE && st.endAt > now) ? int(st.endAt - now + 0.99f) : 0;
+        int cdLeft = (st !is null && st.nextRollAt > now) ? int(st.nextRollAt - now + 0.99f) : 0;
+        if (!first) playersJs += ",";
+        playersJs += "{\"steamid\":\"" + SafeRtdJsonStr(sid)
+            + "\",\"name\":\"" + SafeRtdJsonStr(string(p.pev.netname))
+            + "\",\"alive\":" + (p.IsAlive() ? "true" : "false")
+            + ",\"effect_id\":" + efId
+            + ",\"effect_name\":\"" + SafeRtdJsonStr(RtdEffectShortName(efId))
+            + "\",\"effect_left\":" + efLeft
+            + ",\"cd_left\":" + cdLeft + "}";
+        first = false;
+    }
+    playersJs += "]";
+
+    string js = "{\"enabled\":" + (g_rtdEnabled ? "true" : "false")
+        + ",\"cd\":" + int(g_cooldown)
+        + ",\"sfx\":" + (g_rtdSfxEnabled ? "true" : "false")
+        + ",\"preset\":" + g_rtdWeightPreset
+        + ",\"fx_mask\":" + fxMask
+        + ",\"map\":\"" + SafeRtdMapName(string(g_Engine.mapname)) + "\""
+        + ",\"players\":" + playersJs + "}\n";
+
+    File@ wf = g_FileSystem.OpenFile(WEB_RTD_STATE_FILE, OpenFile::WRITE);
+    if (wf !is null && wf.IsOpen())
+    {
+        wf.Write(js);
+        wf.Close();
+    }
+}
+
+void ResetRtdConfig()
+{
+    g_rtdEnabled = true;
+    g_cooldown = DEFAULT_CD;
+    g_rtdSfxEnabled = true;
+    g_rtdWeightPreset = 0;
+    for (int i = 1; i <= 20; ++i) g_rtdFxEnabled[i] = true;
+}
+
 int PickWeightedEffect()
 {
+    array<int> goodPool;
+    array<int> badPool;
+    array<int> allPool;
+    for (int i = 1; i <= 11; ++i)
+        if (g_rtdFxEnabled[i]) { goodPool.insertLast(i); allPool.insertLast(i); }
+    for (int i = 12; i <= 18; ++i)
+        if (g_rtdFxEnabled[i]) { badPool.insertLast(i); allPool.insertLast(i); }
+    if (g_rtdFxEnabled[RTD_JACKPOT]) allPool.insertLast(RTD_JACKPOT);
+    if (g_rtdFxEnabled[RTD_THUNDER]) allPool.insertLast(RTD_THUNDER);
+    if (allPool.length() == 0) return RTD_NONE;
+
+    int jackCut = 20, thunCut = 50, goodCut = 655;
+    if (g_rtdWeightPreset == 1)      { jackCut = 40; thunCut = 50;  goodCut = 850; } // 纯爽欧皇: 4/1/80/15
+    else if (g_rtdWeightPreset == 2) { jackCut = 20; thunCut = 100; goodCut = 450; } // 地狱整活: 2/8/35/55
+
     int r = Math.RandomLong(1, 1000);
-    if (r <= 20)  return RTD_JACKPOT; // 2.0% 超级大满贯
-    if (r <= 50)  return RTD_THUNDER; // 3.0% 晴天霹雳
-    if (r <= 655) return Math.RandomLong(1, 11);  // 60.5% 11种正面效果
-    return Math.RandomLong(12, 18);               // 34.5% 7种整活惩罚
+    if (r <= jackCut && g_rtdFxEnabled[RTD_JACKPOT]) return RTD_JACKPOT;
+    if (r <= thunCut && g_rtdFxEnabled[RTD_THUNDER]) return RTD_THUNDER;
+    if (r <= goodCut && goodPool.length() > 0) return goodPool[Math.RandomLong(0, int(goodPool.length()) - 1)];
+    if (badPool.length() > 0) return badPool[Math.RandomLong(0, int(badPool.length()) - 1)];
+    return allPool[Math.RandomLong(0, int(allPool.length()) - 1)];
 }
 
 void SpawnSafeHeadcrabs(CBasePlayer@ p)
@@ -778,6 +912,115 @@ void CheckWebSupplyQueue()
                 {
                     g_cooldown = float(sec);
                     Broadcast("[系统] 管理员已将游戏内 !rtd 冷却调整为 " + sec + " 秒。");
+                }
+            }
+            else if (op == "sfx")
+            {
+                g_rtdSfxEnabled = (val == "1");
+                Broadcast("[系统] 管理员已" + (g_rtdSfxEnabled ? "开启" : "静音") + "幸运骰子音效。");
+            }
+            else if (op == "preset")
+            {
+                int pr = atoi(val);
+                if (pr >= 0 && pr <= 2)
+                {
+                    g_rtdWeightPreset = pr;
+                    string pNm = (pr == 1) ? "纯爽欧皇" : ((pr == 2) ? "地狱整活" : "默认平衡");
+                    Broadcast("[系统] 管理员已将 !rtd 概率档位设为「" + pNm + "」。");
+                }
+            }
+            else if (op == "fx_opt")
+            {
+                array<string>@ kvp = val.Split(":");
+                if (kvp.length() >= 2)
+                {
+                    int eid = atoi(kvp[0]);
+                    bool en = (kvp[1] == "1");
+                    if (eid >= 1 && eid <= 20)
+                    {
+                        g_rtdFxEnabled[eid] = en;
+                        Broadcast("[系统] 幸运骰子效果「" + RtdEffectShortName(eid) + "」已" + (en ? "启用" : "禁用") + "。");
+                    }
+                }
+            }
+            else if (op == "reset_cfg")
+            {
+                ResetRtdConfig();
+                Broadcast("[系统] 管理员已将 !rtd 恢复为默认配置（45 秒冷却 / 平衡权重 / 全部 20 效果）。");
+            }
+            WriteWebRtdState();
+            continue;
+        }
+        if (parts.length() >= 3 && parts[0] == "RTD_RESET")
+        {
+            string rId = parts[1];
+            string targetSid = parts[2];
+            if (rId.IsEmpty() || targetSid.IsEmpty() || rId == g_lastSupplyId) continue;
+            g_lastSupplyId = rId;
+            if (targetSid == "ALL")
+            {
+                for (int j = 1; j <= g_Engine.maxClients; ++j)
+                {
+                    CBasePlayer@ q = g_PlayerFuncs.FindPlayerByIndex(j);
+                    if (q is null || !q.IsConnected()) continue;
+                    RTDState@ qs = GetState(q);
+                    if (qs is null) continue;
+                    qs.nextRollAt = 0.0f;
+                    ClearEffect(q, true);
+                }
+                Broadcast("[管理台] 管理员已重置全服玩家的 !rtd 冷却并清除当前状态。");
+            }
+            else
+            {
+                CBasePlayer@ q = FindPlayerBySteamId(targetSid);
+                if (q !is null && q.IsConnected())
+                {
+                    RTDState@ qs = GetState(q);
+                    if (qs !is null)
+                    {
+                        qs.nextRollAt = 0.0f;
+                        ClearEffect(q, true);
+                        Tell(q, "[管理台] 管理员已重置你的 !rtd 冷却并清除当前状态。");
+                    }
+                }
+            }
+            WriteWebRtdState();
+            continue;
+        }
+        if (parts.length() >= 4 && parts[0] == "FORCE_FX")
+        {
+            string fId = parts[1];
+            string targetSid = parts[2];
+            int fxId = atoi(parts[3]);
+            if (fId.IsEmpty() || targetSid.IsEmpty() || fId == g_lastSupplyId) continue;
+            g_lastSupplyId = fId;
+            if (targetSid == "ALL")
+            {
+                for (int j = 1; j <= g_Engine.maxClients; ++j)
+                {
+                    CBasePlayer@ q = g_PlayerFuncs.FindPlayerByIndex(j);
+                    if (q is null || !q.IsConnected() || !q.IsAlive()) continue;
+                    RTDState@ qs = GetState(q);
+                    if (qs is null) continue;
+                    ClearEffect(q, true);
+                    int ev = (fxId >= 1 && fxId <= 20) ? fxId : PickWeightedEffect();
+                    ExecuteEffect(q, qs, ev);
+                }
+                Broadcast("[管理台] 管理员已为全服玩家触发幸运骰子！");
+            }
+            else
+            {
+                CBasePlayer@ q = FindPlayerBySteamId(targetSid);
+                if (q !is null && q.IsConnected() && q.IsAlive())
+                {
+                    RTDState@ qs = GetState(q);
+                    if (qs !is null)
+                    {
+                        ClearEffect(q, true);
+                        int ev = (fxId >= 1 && fxId <= 20) ? fxId : PickWeightedEffect();
+                        Broadcast("[管理台] 管理员已为 " + string(q.pev.netname) + " 触发指定骰子效果！");
+                        ExecuteEffect(q, qs, ev);
+                    }
                 }
             }
             continue;
@@ -1141,7 +1384,14 @@ void TryRollDice(CBasePlayer@ p, RTDState@ st)
 
     st.nextRollAt = now + g_cooldown;
     int rolled = PickWeightedEffect();
+    if (rolled == RTD_NONE)
+    {
+        st.nextRollAt = 0.0f;
+        Tell(p, "管理员当前禁用了全部骰子效果。");
+        return;
+    }
     ExecuteEffect(p, st, rolled);
+    WriteWebRtdState();
 }
 
 // ==================== !rtd 聊天指令 ====================
@@ -1177,12 +1427,14 @@ HookReturnCode OnChat(SayParameters@ args)
             if (sub == "on")
             {
                 g_rtdEnabled = true;
+                WriteWebRtdState();
                 Tell(p, "幸运骰子 (!rtd) 已全局开启。");
                 return HOOK_HANDLED;
             }
             if (sub == "off")
             {
                 g_rtdEnabled = false;
+                WriteWebRtdState();
                 Tell(p, "幸运骰子 (!rtd) 已全局关闭。");
                 return HOOK_HANDLED;
             }
@@ -1190,6 +1442,7 @@ HookReturnCode OnChat(SayParameters@ args)
             {
                 st.nextRollAt = 0.0f;
                 ClearEffect(p, true);
+                WriteWebRtdState();
                 Tell(p, "已重置你的 !rtd 冷却并清除当前状态。");
                 return HOOK_HANDLED;
             }
@@ -1198,6 +1451,7 @@ HookReturnCode OnChat(SayParameters@ args)
                 int sec = atoi(cmd[2]);
                 if (sec < 0 || sec > 300) { Tell(p, "冷却时间范围 0~300 秒。"); return HOOK_HANDLED; }
                 g_cooldown = float(sec);
+                WriteWebRtdState();
                 Tell(p, "!rtd 冷却时间已调整为 " + sec + " 秒。");
                 return HOOK_HANDLED;
             }

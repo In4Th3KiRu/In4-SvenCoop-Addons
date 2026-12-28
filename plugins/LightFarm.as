@@ -242,6 +242,65 @@ const array<int> farmPierce={0,0,5,8,12,15,20};
 array<bool> tuning={true,true,true,true,true,false,true};
 int farmPercent=100;
 bool tuned=true;
+const string WEB_COMBAT_CFG_FILE = "scripts/plugins/store/web_combat_cfg.txt";
+float g_combatDmgMult = 1.0f;
+bool  g_combatNewbieExempt = true;
+bool  g_combatRelaxCaps = false;
+bool  g_combatArmorPierce = false;
+
+string FormatMultX100(float m)
+{
+    int x100 = int(m * 100.0f + 0.5f);
+    if (x100 < 50) x100 = 50;
+    if (x100 > 1000) x100 = 1000;
+    int frac = x100 % 100;
+    return string(x100 / 100) + "." + (frac < 10 ? "0" : "") + string(frac);
+}
+
+void SaveCombatConfig()
+{
+    File@ wf = g_FileSystem.OpenFile(WEB_COMBAT_CFG_FILE, OpenFile::WRITE);
+    if (wf is null || !wf.IsOpen()) return;
+    wf.Write("COMBAT1|" + FormatMultX100(g_combatDmgMult)
+        + "|" + (g_combatNewbieExempt ? "1" : "0")
+        + "|" + (g_combatRelaxCaps ? "1" : "0")
+        + "|" + (g_combatArmorPierce ? "1" : "0") + "\n");
+    wf.Close();
+}
+
+void LoadCombatConfig()
+{
+    File@ rf = g_FileSystem.OpenFile(WEB_COMBAT_CFG_FILE, OpenFile::READ);
+    if (rf is null || !rf.IsOpen()) return;
+    if (!rf.EOFReached())
+    {
+        string line;
+        rf.ReadLine(line);
+        line.Trim();
+        array<string>@ parts = line.Split("|");
+        if (parts.length() >= 5 && parts[0] == "COMBAT1")
+        {
+            float m = atof(parts[1]);
+            if (m < 0.5f) m = 0.5f;
+            if (m > 10.0f) m = 10.0f;
+            g_combatDmgMult = m;
+            g_combatNewbieExempt = (parts[2] == "1");
+            g_combatRelaxCaps = (parts[3] == "1");
+            g_combatArmorPierce = (parts[4] == "1");
+            tuning[5] = g_combatArmorPierce;
+        }
+    }
+    rf.Close();
+}
+
+float CombatTierMult(float power)
+{
+    if (g_combatDmgMult > 0.999f && g_combatDmgMult < 1.001f) return 1.0f;
+    if (!g_combatNewbieExempt) return g_combatDmgMult;
+    if (power <= 250.0f) return 1.0f;
+    if (power >= 650.0f) return g_combatDmgMult;
+    return 1.0f + (g_combatDmgMult - 1.0f) * ((power - 250.0f) / 400.0f);
+}
 class Threat
 {
     float start=-10,last=-10,base=0,result=0,stamp=-10;
@@ -294,7 +353,9 @@ float AllowBonus(Threat@ t,float now,float budget,float extra)
 }
 float FarmDamage(Threat@ t,float now,float hp,float power,int q,float raw,float modified)
 {
-    if(!tuned || raw<=0 || modified<=0 || hp<=0 || q<0 || q>6) return modified;
+    if(raw<=0 || modified<=0 || hp<=0 || q<0 || q>6) return modified;
+    const float tierMult=CombatTierMult(power);
+    if(!tuned) return modified*tierMult;
     float growth=FarmGrowth(power);
     float n=modified;
     if(growth>0)
@@ -303,13 +364,15 @@ float FarmDamage(Threat@ t,float now,float hp,float power,int q,float raw,float 
         if(tuning[1]) n*=1+(farmQuality[q]-1)*growth/0.9f;
         n*=float(farmPercent)/100;
     }
-    if(tuning[2] && n>raw)
+    n*=tierMult;
+    const bool applyCaps = !(g_combatRelaxCaps && (power>250.0f || !g_combatNewbieExempt));
+    if(applyCaps && tuning[2] && n>raw)
     {
         float cap=raw*farmCeiling[q];
         if(hp*farmShare[q]<cap) cap=hp*farmShare[q];
         if(n>cap) n=cap<raw?raw:cap;
     }
-    if(tuning[3] && n>raw && growth>0)
+    if(applyCaps && tuning[3] && n>raw && growth>0)
     {
         float share=power<=350?0.20f:(power<=450?0.25f:(power<=550?0.30f:(power<=650?0.35f:0.40f)));
         n=raw+AllowBonus(t,now,hp*share,n-raw);
@@ -1028,7 +1091,7 @@ HookReturnCode PlayerHit(DamageInfo@ info)
     }
     bool pressure=false;
     int pierce=0;
-    if(tuned && !special && info.flDamage>0)
+    if((tuned || g_combatDmgMult!=1.0f) && !special && info.flDamage>0)
     {
         float power=FarmPower(p);
         if(threat[id] is null) @threat[id]=Threat();
@@ -1039,7 +1102,7 @@ HookReturnCode PlayerHit(DamageInfo@ info)
         if(power<=250 && tuning[6] && bridge !is null && info.pAttacker !is null)
             bridge.SetKeyvalue("$i_lf_rookie",info.pAttacker.entindex());
         pressure=power>250 && tuning[4];
-        if(power>250 && tuning[5] && p.pev.armorvalue>0) pierce=farmPierce[q];
+        if((power>250 || !g_combatNewbieExempt) && tuning[5] && p.pev.armorvalue>0) pierce=farmPierce[q];
     }
     if(!traits && !pressure && pierce==0) return HOOK_CONTINUE;
     if (effects[id] is null) @effects[id] = Effect();
@@ -1367,6 +1430,7 @@ void ResetStats(int i)
 void MapInit()
 {
     StopFarmTimer(); // also covers repeated MapInit without a preceding MapChange
+    LoadCombatConfig();
     sites.resize(0);
     siteCooldowns.resize(0);
     extras.resize(0);
@@ -1394,6 +1458,9 @@ void MapInit()
     @eliteTimer = g_Scheduler.SetInterval("EliteTick", ELITE_STEP, g_Scheduler.REPEAT_INFINITE_TIMES);
     @farmTimer = g_Scheduler.SetInterval("FarmTick", TICK, g_Scheduler.REPEAT_INFINITE_TIMES);
     for (int i = 1; i <= 32; ++i) g_in4FarmReqSeq[i] = 0;
+    g_lastExportedLfRev = -1;
+    g_lastExportedBloodActive = false;
+    g_lastExportedBloodLeft = -1;
     @g_in4FarmTimer = g_Scheduler.SetInterval("In4FarmPollAll", 0.25f, g_Scheduler.REPEAT_INFINITE_TIMES);
     ready = farmTimer !is null && eliteTimer !is null;
 }
@@ -2364,6 +2431,238 @@ void ApplyChoice(CBasePlayer@ p,int page,int row)
 CScheduledFunction@ g_in4FarmTimer = null;
 array<int> g_in4FarmReqSeq(33, 0);
 array<int> g_in4FarmAckSeq(33, 0);
+int g_webLfTick = 0;
+const string WEB_LF_ADMIN_FILE = "scripts/plugins/store/web_lf_admin.txt";
+const string WEB_LF_STATE_FILE = "scripts/plugins/store/web_lf_state.json";
+string g_lastLfAdminId = "";
+int g_lastExportedLfRev = -1;
+bool g_lastExportedBloodActive = false;
+int g_lastExportedBloodLeft = -1;
+
+string SafeJsonMapName(const string &in raw)
+{
+    string outStr = "";
+    for (uint i = 0; i < raw.Length() && i < 64; ++i)
+    {
+        uint8 c = raw[i];
+        bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+               || (c >= '0' && c <= '9') || c == '_' || c == '-';
+        if (ok) outStr += raw.SubString(i, 1);
+    }
+    return outStr;
+}
+
+void ExportWebLfState()
+{
+    const bool bloodActive = (bloodEnd > g_Engine.time && bloodLeft > 0);
+    int bLeftSec = 0;
+    if (bloodActive)
+    {
+        float rem = bloodEnd - g_Engine.time;
+        bLeftSec = int(rem + 0.99f);
+        if (bLeftSec < 0) bLeftSec = 0;
+    }
+    const int bElites = bloodActive ? bloodLeft : 0;
+
+    int optMask = 0;
+    for (int i = 0; i < 15; ++i) if (opt[i]) optMask |= (1 << i);
+    int tuneMask = 0;
+    for (int i = 0; i < 7; ++i) if (tuning[i]) tuneMask |= (1 << i);
+
+    string disArr = "[";
+    bool first = true;
+    for (int n = 1; n <= TRAIT_COUNT; ++n)
+    {
+        if ((disabled & Bit(n)) != 0)
+        {
+            if (!first) disArr += ",";
+            disArr += string(n);
+            first = false;
+        }
+    }
+    disArr += "]";
+
+    string js = "{\"mode\":" + mode
+        + ",\"ready\":" + (ready ? "true" : "false")
+        + ",\"tuned\":" + (tuned ? "true" : "false")
+        + ",\"pct\":" + farmPercent
+        + ",\"opt_mask\":" + optMask
+        + ",\"tune_mask\":" + tuneMask
+        + ",\"traits_disabled\":" + disArr
+        + ",\"blood_active\":" + (bloodActive ? "true" : "false")
+        + ",\"blood_left\":" + bLeftSec
+        + ",\"blood_elites\":" + bElites
+        + ",\"combat_dmg_mult\":" + FormatMultX100(g_combatDmgMult)
+        + ",\"combat_newbie_exempt\":" + (g_combatNewbieExempt ? "true" : "false")
+        + ",\"combat_relax_caps\":" + (g_combatRelaxCaps ? "true" : "false")
+        + ",\"combat_armor_pierce\":" + (g_combatArmorPierce ? "true" : "false")
+        + ",\"revision\":" + revision
+        + ",\"map\":\"" + SafeJsonMapName(string(g_Engine.mapname)) + "\"}\n";
+
+    File@ wf = g_FileSystem.OpenFile(WEB_LF_STATE_FILE, OpenFile::WRITE);
+    if (wf is null || !wf.IsOpen()) return;
+    wf.Write(js);
+    wf.Close();
+
+    g_lastExportedLfRev = revision;
+    g_lastExportedBloodActive = bloodActive;
+    g_lastExportedBloodLeft = bElites;
+}
+
+void PollWebLfAdmin()
+{
+    File@ f = g_FileSystem.OpenFile(WEB_LF_ADMIN_FILE, OpenFile::READ);
+    if (f is null || !f.IsOpen()) return;
+    array<string> lines;
+    while (!f.EOFReached())
+    {
+        string line;
+        f.ReadLine(line);
+        line.Trim();
+        if (!line.IsEmpty()) lines.insertLast(line);
+    }
+    f.Close();
+    if (lines.length() == 0) return;
+
+    File@ cf = g_FileSystem.OpenFile(WEB_LF_ADMIN_FILE, OpenFile::WRITE);
+    if (cf !is null && cf.IsOpen()) cf.Close();
+
+    for (uint i = 0; i < lines.length(); ++i)
+    {
+        array<string>@ parts = lines[i].Split("|");
+        if (parts.length() < 2) continue;
+        string op = parts[0];
+        string rid = parts[1];
+        if (rid.IsEmpty() || rid == g_lastLfAdminId) continue;
+        g_lastLfAdminId = rid;
+
+        if (op == "MODE" && parts.length() >= 3)
+        {
+            int m = atoi(parts[2]);
+            if (m >= 0 && m <= 3)
+            {
+                SwitchMode(m); ++revision;
+                Broadcast("[管理台] 刷怪模式已切换。");
+            }
+        }
+        else if (op == "OPT" && parts.length() >= 4)
+        {
+            int idx = atoi(parts[2]);
+            bool val = (parts[3] == "1");
+            if (idx >= 0 && idx < 15)
+            {
+                opt[idx] = val; ++revision;
+                if (idx == 4 && !val) { bloodEnd = 0; bloodLeft = 0; bloodAt = g_Engine.time + 300; }
+                if (idx == 6 && !val) { world = 0; bosses = 0; }
+                if (idx == 9 && !val) for (int j = 1; j <= 32; ++j) hunts[j] = 0;
+                if (idx == 10 && !val) { element = 0; changeAt = g_Engine.time + 60; }
+                if (idx == 11 && !val) chaos = 0;
+            }
+        }
+        else if (op == "BLOOD")
+        {
+            opt[4] = true;
+            bloodAt = g_Engine.time + 300;
+            bloodEnd = g_Engine.time + 30;
+            bloodLeft = BLOOD_MAX_ELITES;
+            ++revision;
+            Broadcast("[管理台] 血月降临！30秒内最多" + BLOOD_MAX_ELITES + "只常规补怪至少稀有。");
+        }
+        else if (op == "CLEAR")
+        {
+            ClearFarm(); ++revision;
+            Broadcast("[管理台] 已清空当前暗黑怪潮与刷怪点。");
+        }
+        else if (op == "SWEEP")
+        {
+            CBasePlayer@ refP = null;
+            for (int j = 1; j <= g_Engine.maxClients; ++j)
+            {
+                CBasePlayer@ q = g_PlayerFuncs.FindPlayerByIndex(j);
+                if (q !is null && q.IsConnected()) { @refP = q; break; }
+            }
+            int count = (refP !is null) ? Sweep(refP) : Active();
+            if (refP is null) { SwitchMode(0); ClearFarm(); }
+            ++revision;
+            Broadcast("[管理台] 已暂停刷怪并清理敌怪 " + count + " 只。");
+        }
+        else if (op == "TUNE" && parts.length() >= 4)
+        {
+            int idx = atoi(parts[2]);
+            bool val = (parts[3] == "1");
+            if (idx >= 0 && idx < 7)
+            {
+                tuning[idx] = val;
+                if (idx == 5) { g_combatArmorPierce = val; SaveCombatConfig(); }
+                ClearDifficulty(); ++revision;
+                Broadcast("[管理台] LightFarm 难度选项 #" + idx + " 已" + (val ? "开启" : "关闭") + "。");
+            }
+        }
+        else if (op == "TUNED" && parts.length() >= 3)
+        {
+            tuned = (parts[2] == "1"); ClearDifficulty(); ++revision;
+            Broadcast("[管理台] LightFarm 动态难度调整已" + (tuned ? "启用" : "还原旧版伤害") + "。");
+        }
+        else if (op == "PCT" && parts.length() >= 3)
+        {
+            int pct = atoi(parts[2]);
+            if (pct < 80) pct = 80;
+            if (pct > 120) pct = 120;
+            farmPercent = (pct / 10) * 10;
+            ClearDifficulty(); ++revision;
+            Broadcast("[管理台] LightFarm 全局系数已设为 " + farmPercent + "%。");
+        }
+        else if (op == "TUNE_RESET")
+        {
+            for (int k = 0; k < 7; ++k) tuning[k] = (k != 5);
+            g_combatArmorPierce = false; SaveCombatConfig();
+            farmPercent = 100; tuned = true; ClearDifficulty(); ++revision;
+            Broadcast("[管理台] LightFarm 难度设置已恢复推荐值并开启。");
+        }
+        else if (op == "TRAIT" && parts.length() >= 4)
+        {
+            int tid = atoi(parts[2]);
+            bool enable = (parts[3] == "1");
+            if (tid >= 1 && tid <= TRAIT_COUNT)
+            {
+                if (enable) disabled &= ~Bit(tid);
+                else disabled |= Bit(tid);
+                ++revision;
+                Broadcast("[管理台] 精英词条 [" + TRAIT_NAMES[tid] + "] 已" + (enable ? "启用" : "禁用") + "。");
+            }
+        }
+        else if (op == "TRAIT_RESET")
+        {
+            disabled = 0; ++revision;
+            Broadcast("[管理台] 已重新启用全部 50 条精英词条。");
+        }
+        else if (op == "COMBAT" && parts.length() >= 6)
+        {
+            int mx100 = atoi(parts[2]);
+            if (mx100 < 50) mx100 = 50;
+            if (mx100 > 1000) mx100 = 1000;
+            g_combatDmgMult = float(mx100) / 100.0f;
+            g_combatNewbieExempt = (parts[3] == "1");
+            g_combatRelaxCaps = (parts[4] == "1");
+            g_combatArmorPierce = (parts[5] == "1");
+            tuning[5] = g_combatArmorPierce;
+            SaveCombatConfig();
+            ClearDifficulty(); ++revision;
+            Broadcast("[管理台] 怪物伤害倍率已设为 " + FormatMultX100(g_combatDmgMult) + "x（已永久生效" + (g_combatNewbieExempt ? "，新手豁免" : "") + "）。");
+        }
+        else if (op == "COMBAT_RESET")
+        {
+            g_combatDmgMult = 1.0f;
+            g_combatNewbieExempt = true;
+            g_combatRelaxCaps = false;
+            g_combatArmorPierce = false;
+            tuning[5] = false;
+            SaveCombatConfig();
+            ClearDifficulty(); ++revision;
+            Broadcast("[管理台] 怪物伤害与难度平衡已恢复默认（1.00x）。");
+        }
+    }
+}
 
 void SyncIn4FarmSnapshot(CBasePlayer@ p)
 {
@@ -2407,6 +2706,15 @@ void PushIn4FarmAck(CBasePlayer@ p, int id, int code, int val)
 
 void In4FarmPollAll()
 {
+    if (++g_webLfTick >= 2)
+    {
+        g_webLfTick = 0;
+        PollWebLfAdmin();
+        const bool bAct = (bloodEnd > g_Engine.time && bloodLeft > 0);
+        const int bEli = bAct ? bloodLeft : 0;
+        if (revision != g_lastExportedLfRev || bAct != g_lastExportedBloodActive || (bAct && bEli != g_lastExportedBloodLeft))
+            ExportWebLfState();
+    }
     for (int i = 1; i <= g_Engine.maxClients; ++i)
     {
         CBasePlayer@ p = g_PlayerFuncs.FindPlayerByIndex(i);
