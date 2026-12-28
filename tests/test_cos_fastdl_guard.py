@@ -40,23 +40,23 @@ class CosFastDLGuardTest(unittest.TestCase):
 
     def test_trip_threshold_and_expiry_logic(self):
         quota = 10 * cos_fastdl_guard.BYTES_PER_GB
-        reserve = 500 * cos_fastdl_guard.BYTES_PER_MB
+        reserve = 200 * cos_fastdl_guard.BYTES_PER_MB
         now_dt = datetime(2026, 12, 29, 12, 0, 0, tzinfo=CST)
         pack_end = datetime(2027, 3, 28, 23, 59, 59, tzinfo=CST)
 
-        # Remaining 600 MB (> 500 MB) -> safe
+        # Remaining 250 MB (> 200 MB) -> safe
         self.assertIsNone(
             cos_fastdl_guard.evaluate_trip_reason(
-                used_bytes=9_400_000_000,
+                used_bytes=9_750_000_000,
                 quota_bytes=quota,
                 reserve_bytes=reserve,
                 now_dt=now_dt,
                 pack_end=pack_end,
             )
         )
-        # Remaining 499 MB (< 500 MB) -> must trip
+        # Remaining 199 MB (< 200 MB) -> must trip
         reason = cos_fastdl_guard.evaluate_trip_reason(
-            used_bytes=9_501_000_000,
+            used_bytes=9_801_000_000,
             quota_bytes=quota,
             reserve_bytes=reserve,
             now_dt=now_dt,
@@ -91,7 +91,7 @@ class CosFastDLGuardTest(unittest.TestCase):
             ts_past = int(datetime(2026, 12, 29, 0, 0, 0, tzinfo=CST).timestamp())
             ts_today = int(datetime(2026, 12, 30, 14, 0, 0, tzinfo=CST).timestamp())
 
-            # Mock Monitor server: returns 9.0 GB past + 0.6 GB today = 9.6 GB (remaining 400 MB < 500 MB)
+            # Mock Monitor server: returns 9.0 GB past + 0.85 GB today = 9.85 GB (remaining 150 MB < 200 MB)
             class MockMonitorHandler(BaseHTTPRequestHandler):
                 def do_POST(self):
                     length = int(self.headers.get("Content-Length", "0"))
@@ -101,7 +101,7 @@ class CosFastDLGuardTest(unittest.TestCase):
                     if req["Period"] == 86400:
                         dp = [{"Timestamps": [ts_past], "Values": [9_000_000_000]}]
                     else:
-                        dp = [{"Timestamps": [ts_today], "Values": [600_000_000]}]
+                        dp = [{"Timestamps": [ts_today], "Values": [850_000_000]}]
                     body = json.dumps({"Response": {"DataPoints": dp}}).encode("utf-8")
                     self.send_response(200)
                     self.send_header("Content-Type", "application/json")
@@ -147,7 +147,7 @@ class CosFastDLGuardTest(unittest.TestCase):
                     "pack_start": "2026-12-28T00:00:00+08:00",
                     "pack_end": "2027-03-28T23:59:59+08:00",
                     "quota_gb": 10.0,
-                    "reserve_mb": 500.0,
+                    "reserve_mb": 200.0,
                     "expire_lead_sec": 1800,
                     "server_cfg": str(server_cfg),
                     "fallback_url": "http://127.0.0.1:8080/",
@@ -170,7 +170,7 @@ class CosFastDLGuardTest(unittest.TestCase):
                     now_dt=now_dt,
                 )
                 self.assertTrue(st["tripped"])
-                self.assertEqual(st["used_bytes"], 9_600_000_000)
+                self.assertEqual(st["used_bytes"], 9_850_000_000)
                 self.assertEqual(seen_acls, ["private"])
                 updated_cfg = server_cfg.read_text(encoding="utf-8")
                 self.assertIn('sv_downloadurl "http://127.0.0.1:8080/"', updated_cfg)

@@ -3,7 +3,7 @@
 
 Monitors cumulative QCE/COS InternetTraffic (outbound bytes) over the configured
 traffic-pack window via Tencent Cloud Monitor API (TC3-HMAC-SHA256, stdlib only).
-When remaining quota drops below `reserve_mb` (default 500 MB) OR the traffic pack
+When remaining quota drops below `reserve_mb` (default 200 MB) OR the traffic pack
 is within `expire_lead_sec` (default 30 min) of expiring:
   1. Immediately sets the COS bucket ACL to `private` (PUT /?acl, x-cos-acl: private)
      so public downloads return HTTP 403 and stop accruing outbound charges.
@@ -425,7 +425,7 @@ def load_guard_config(config_path: str) -> dict:
         "pack_start": str(g.get("pack_start") or "2026-12-28T00:00:00+08:00"),
         "pack_end": str(g.get("pack_end") or "2027-03-28T23:59:59+08:00"),
         "quota_gb": float(g.get("quota_gb", 10.0)),
-        "reserve_mb": float(g.get("reserve_mb", 500.0)),
+        "reserve_mb": float(g.get("reserve_mb", 200.0)),
         "expire_lead_sec": int(g.get("expire_lead_sec", 1800)),
         "server_cfg": str(g.get("server_cfg") or DEFAULT_SERVER_CFG),
         "fallback_url": str(g.get("fallback_url") or DEFAULT_FALLBACK_URL),
