@@ -29,6 +29,7 @@ _THIS_DIR = os.path.dirname(os.path.abspath(__file__))
 if _THIS_DIR not in sys.path:
     sys.path.insert(0, _THIS_DIR)
 import admin_console
+import personal_board
 
 BIND_HOST = "127.0.0.1"
 BIND_HOSTS = ("127.0.0.1", "127.0.0.2")
@@ -8298,6 +8299,12 @@ def main():
     bind_specs = [(host, BIND_PORT, StatusWebHandler, "private mesh only") for host in BIND_HOSTS]
     bind_specs.append((PUBLIC_MASKED_HOST, PUBLIC_MASKED_PORT, PublicMaskedStatusWebHandler, "loopback public masked"))
     bind_specs.append((PUBLIC_READONLY_HOST, PUBLIC_READONLY_PORT, PublicReadonlyStatusWebHandler, "loopback public read-only"))
+    bind_specs.append((
+        personal_board.PERSONAL_BOARD_HOST,
+        personal_board.PERSONAL_BOARD_PORT,
+        personal_board.make_personal_board_handler(get_system_snapshot),
+        "loopback personal board",
+    ))
     for host, port, handler_cls, label in bind_specs:
         if host == "0.0.0.0":
             raise RuntimeError("Refusing to bind 0.0.0.0")
