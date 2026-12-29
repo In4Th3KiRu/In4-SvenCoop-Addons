@@ -16,6 +16,7 @@ from http.server import BaseHTTPRequestHandler
 SVEN_DIR = os.path.expanduser("~/svends")
 UPTIME_DAYS_FILE = os.path.join(SVEN_DIR, "board_uptime_days.json")
 ICP_NUMBER_FILE = os.path.join(SVEN_DIR, "board_icp.txt")
+BOARD_BG_FILE = os.path.join(SVEN_DIR, "board_bg.jpg")
 
 PERSONAL_BOARD_HOST = "127.0.0.1"
 PERSONAL_BOARD_PORT = 8085
@@ -272,14 +273,14 @@ BOARD_HTML = """<!DOCTYPE html>
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <style>
   :root {
-    --bg: #0d0f12;
-    --surface: #13161b;
-    --surface-hover: #181c23;
-    --border: #232830;
-    --border-strong: #323946;
+    --bg: #000000;
+    --surface: rgba(11, 13, 17, 0.84);
+    --surface-hover: rgba(18, 21, 28, 0.9);
+    --border: #1f242c;
+    --border-strong: #2d3440;
     --text: #e6edf3;
     --text-secondary: #9aa4b2;
-    --text-muted: #687280;
+    --text-muted: #6e7785;
     --accent: #4c8bf5;
     --ok: #2ea043;
     --warn: #d29922;
@@ -291,7 +292,7 @@ BOARD_HTML = """<!DOCTYPE html>
   html, body {
     min-height: 100%;
     overflow-x: clip;
-    background: var(--bg);
+    background: #000000;
     color: var(--text);
     font-family: var(--sans);
     font-size: 14px;
@@ -300,10 +301,51 @@ BOARD_HTML = """<!DOCTYPE html>
   }
   a { color: inherit; }
 
+  /* Fixed Moon Backdrop on Pure #000000 Space (never clips on scroll, iOS-safe) */
+  .moon-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+    overflow: hidden;
+    background: #000000;
+  }
+  .moon-backdrop img {
+    position: absolute;
+    right: clamp(16px, 4vw, 88px);
+    top: 50%;
+    transform: translateY(-50%);
+    width: min(40vw, 78vh, 680px);
+    height: auto;
+    display: block;
+    user-select: none;
+    -webkit-user-drag: none;
+  }
+
   .container {
-    max-width: 820px;
-    margin: 0 auto;
-    padding: calc(36px + env(safe-area-inset-top, 0px)) calc(24px + env(safe-area-inset-right, 0px)) calc(48px + env(safe-area-inset-bottom, 0px)) calc(24px + env(safe-area-inset-left, 0px));
+    position: relative;
+    z-index: 1;
+    max-width: 700px;
+    margin-left: clamp(28px, 6vw, 124px);
+    margin-right: auto;
+    padding: calc(36px + env(safe-area-inset-top, 0px)) calc(24px + env(safe-area-inset-right, 0px)) calc(56px + env(safe-area-inset-bottom, 0px)) calc(24px + env(safe-area-inset-left, 0px));
+  }
+  @media (min-width: 1120px) and (max-width: 1399px) {
+    .container {
+      max-width: min(680px, 52vw);
+      margin-left: clamp(20px, 3.5vw, 64px);
+    }
+  }
+  @media (max-width: 1119px) and (min-width: 721px) {
+    .container {
+      max-width: 720px;
+      margin: 0 auto;
+    }
+    .moon-backdrop img {
+      right: -6vw;
+      width: min(56vw, 540px);
+      opacity: 0.72;
+    }
   }
 
   /* Minimalist Blog Header */
@@ -545,19 +587,21 @@ BOARD_HTML = """<!DOCTYPE html>
   /* Open Source Repositories (Editorial Blog List) */
   .repo-list {
     border-top: 1px solid var(--border);
+    background: rgba(5, 6, 8, 0.72);
+    border-radius: 6px;
   }
   .repo-item {
     display: flex;
     align-items: flex-start;
     justify-content: space-between;
     gap: 18px;
-    padding: 16px 6px;
+    padding: 16px 10px;
     border-bottom: 1px solid var(--border);
     text-decoration: none;
     transition: background-color 0.15s ease;
   }
   .repo-item:hover {
-    background: var(--surface);
+    background: var(--surface-hover);
   }
   .repo-main { min-width: 0; flex: 1; }
   .repo-name {
@@ -627,30 +671,47 @@ BOARD_HTML = """<!DOCTYPE html>
 
   /* Responsive Mobile Layout */
   @media (max-width: 720px) {
+    .moon-backdrop img {
+      left: 50%;
+      right: auto;
+      top: calc(58px + env(safe-area-inset-top, 0px));
+      transform: translateX(-50%);
+      width: min(74vw, 300px);
+      opacity: 0.96;
+    }
     .container {
-      padding: calc(20px + env(safe-area-inset-top, 0px)) calc(14px + env(safe-area-inset-right, 0px)) calc(32px + env(safe-area-inset-bottom, 0px)) calc(14px + env(safe-area-inset-left, 0px));
+      max-width: 100%;
+      margin: 0 auto;
+      padding: calc(16px + env(safe-area-inset-top, 0px)) calc(14px + env(safe-area-inset-right, 0px)) calc(36px + env(safe-area-inset-bottom, 0px)) calc(14px + env(safe-area-inset-left, 0px));
     }
     .site-header {
       flex-wrap: wrap;
       gap: 10px;
-      padding-bottom: 14px;
+      padding-bottom: 12px;
+      background: rgba(0, 0, 0, 0.72);
     }
     .site-nav { gap: 14px; font-size: 12.5px; }
-    .intro { padding: 24px 0 22px; }
+    .intro {
+      padding: min(76vw, 310px) 0 22px;
+    }
     .intro h1 { font-size: 20px; }
     .intro p { font-size: 13.5px; }
-    .section { padding: 24px 0; }
+    .section {
+      padding: 24px 0;
+      background: linear-gradient(180deg, rgba(0, 0, 0, 0.78), rgba(0, 0, 0, 0.92));
+    }
     .section-head { flex-wrap: wrap; gap: 6px; }
     .metrics-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .metric-cell { padding: 13px 12px 11px; min-height: 122px; }
+    .metric-cell { padding: 13px 12px 11px; min-height: 122px; background: rgba(11, 13, 17, 0.9); }
     .metric-value { font-size: 19px; }
     .metric-value.uptime-val { font-size: 14.5px; }
     .metric-sub { font-size: 11px; flex-wrap: wrap; }
+    .uptime-box { background: rgba(11, 13, 17, 0.9); }
     .uptime-bars { gap: 2px; height: 14px; }
     .repo-item {
       flex-direction: column;
       gap: 8px;
-      padding: 14px 2px;
+      padding: 14px 8px;
     }
     .repo-side {
       flex-direction: row;
@@ -662,6 +723,7 @@ BOARD_HTML = """<!DOCTYPE html>
       flex-direction: column;
       align-items: flex-start;
       gap: 6px;
+      background: rgba(0, 0, 0, 0.9);
     }
   }
   @media (max-width: 359px) {
@@ -670,6 +732,9 @@ BOARD_HTML = """<!DOCTYPE html>
 </style>
 </head>
 <body>
+<div class="moon-backdrop" aria-hidden="true">
+  <img src="/bg-moon.jpg" alt="" decoding="async" onerror="this.style.display='none'">
+</div>
 <div class="container">
   <header class="site-header">
     <a class="site-brand" href="/">In4Th3KiRu</a>
@@ -943,7 +1008,7 @@ def make_personal_board_handler(get_system_snapshot_fn):
 
         def do_HEAD(self):
             path = self.path.split("?", 1)[0].rstrip("/") or "/"
-            if path in ("/", "/index.html", "/api/board", "/health", "/favicon.svg", "/favicon.ico", "/robots.txt"):
+            if path in ("/", "/index.html", "/api/board", "/health", "/favicon.svg", "/favicon.ico", "/robots.txt", "/bg-moon.jpg"):
                 self.send_response(200)
                 self._send_sec_headers()
                 self.end_headers()
@@ -960,6 +1025,17 @@ def make_personal_board_handler(get_system_snapshot_fn):
                 payload = build_board_payload(get_system_snapshot_fn)
                 raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
                 self._send_bytes(200, raw, "application/json; charset=utf-8", "public, max-age=5")
+            elif path == "/bg-moon.jpg":
+                try:
+                    if os.path.isfile(BOARD_BG_FILE):
+                        with open(BOARD_BG_FILE, "rb") as f:
+                            img = f.read(2 * 1024 * 1024)
+                        if img:
+                            self._send_bytes(200, img, "image/jpeg", "public, max-age=2592000, immutable")
+                            return
+                except OSError:
+                    pass
+                self._send_bytes(404, b"", "text/plain; charset=utf-8", "no-store")
             elif path == "/health":
                 raw = json.dumps({"ok": True, "service": "in4-personal-board"}).encode("utf-8")
                 self._send_bytes(200, raw, "application/json; charset=utf-8", "no-store")

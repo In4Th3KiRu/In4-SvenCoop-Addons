@@ -114,7 +114,18 @@ class PersonalBoardTest(unittest.TestCase):
             with urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=2) as r:
                 self.assertEqual(r.status, 200)
                 self.assertEqual(r.headers.get("X-Frame-Options"), "DENY")
-                self.assertIn("<title>In4Th3KiRu</title>", r.read().decode("utf-8"))
+                body = r.read().decode("utf-8")
+                self.assertIn("<title>In4Th3KiRu</title>", body)
+                self.assertIn("moon-backdrop", body)
+                self.assertIn("/bg-moon.jpg", body)
+
+            bg_file = self.root / "board_bg.jpg"
+            bg_file.write_bytes(b"\xff\xd8\xff\xe0FAKEJPEG")
+            with patch.object(pb, "BOARD_BG_FILE", str(bg_file)):
+                with urllib.request.urlopen(f"http://127.0.0.1:{port}/bg-moon.jpg", timeout=2) as r:
+                    self.assertEqual(r.status, 200)
+                    self.assertEqual(r.headers.get("Content-Type"), "image/jpeg")
+                    self.assertEqual(r.read(), b"\xff\xd8\xff\xe0FAKEJPEG")
 
             with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/board", timeout=2) as r:
                 data = json.loads(r.read().decode("utf-8"))
