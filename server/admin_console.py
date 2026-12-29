@@ -5,6 +5,7 @@ import collections
 import glob
 import hashlib
 import hmac
+import html as _html
 import http.cookies
 import json
 import os
@@ -2259,6 +2260,123 @@ def _parse_archive_bst(store_key):
     except Exception:
         pass
     return res
+
+
+_steam_name_lock = threading.Lock()
+_steam_name_cache = {}  # steam64 -> (exp_ts, name_str)
+
+
+def _steamid_yz(steamid):
+    s = str(steamid or "").strip().upper()
+    if not STEAMID_STRICT_RE.match(s):
+        return None
+    parts = s.split(":")
+    return int(parts[1]), int(parts[2])
+
+
+def steamid_to_steam64(steamid):
+    yz = _steamid_yz(steamid)
+    if yz is None:
+        return None
+    y, z = yz
+    return STEAM64_BASE + (z * 2) + y
+
+
+def _extract_steam_name_from_html(text):
+    if not text:
+        return ""
+    m_xml = re.search(r"<steamID><!\[CDATA\[(.*?)\]\]></steamID>", text, re.S)
+    if m_xml:
+        val = _html.unescape(m_xml.group(1)).strip()
+        if val:
+            return val[:64]
+    m_h1 = re.search(r"<h1[^>]*>(.*?)</h1>", text, re.S | re.I)
+    if m_h1:
+        val = re.sub(r"<[^>]+>", "", m_h1.group(1))
+        val = _html.unescape(val).strip()
+        if val and val.lower() not in ("steamid", "steam id", "not found", "error", "404"):
+            return val[:64]
+    m_title = re.search(r"<title[^>]*>(.*?)</title>", text, re.S | re.I)
+    if m_title:
+        val = _html.unescape(m_title.group(1)).strip()
+        if "· Steam ID" in val:
+            val = val.split("· Steam ID", 1)[0].strip()
+            if val:
+                return val[:64]
+    return ""
+
+
+def _fetch_remote_steam_name(steam64, timeout=3.0):
+    urls = (
+        f"https://steamid.xyz/{steam64}",
+        f"https://steamcommunity.com/profiles/{steam64}/?xml=1",
+    )
+    for url in urls:
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                raw = resp.read(200000).decode("utf-8", errors="ignore")
+            name = _extract_steam_name_from_html(raw)
+            if name:
+                return name
+        except Exception:
+            continue
+    return ""
+
+
+def resolve_admin_steam_names(admin_roles, online_players=None, allow_remote=True, now_fn=time.time):
+    """Resolve Steam display nicknames for admin SteamIDs (online -> bst1 store -> cached remote Steam lookup)."""
+    roles = admin_roles if isinstance(admin_roles, dict) else {}
+    if not roles:
+        return {}
+
+    online_by_yz = {}
+    for p in (online_players or []):
+        if not isinstance(p, dict):
+            continue
+        yz = _steamid_yz(p.get("steamid"))
+        nm = str(p.get("name") or "").strip()
+        if yz is not None and nm:
+            online_by_yz[yz] = nm
+
+    out = {}
+    now = now_fn()
+    for sid in roles.keys():
+        yz = _steamid_yz(sid)
+        if yz is None:
+            out[sid] = ""
+            continue
+        # 1. Online live player snapshot
+        if yz in online_by_yz:
+            out[sid] = online_by_yz[yz]
+            continue
+        # 2. Local bst1_* player store (normalize STEAM_0 / STEAM_1)
+        y, z = yz
+        local_name = ""
+        for univ in ("0", "1"):
+            bst = _parse_archive_bst(f"{univ}_{y}_{z}")
+            if bst.get("name"):
+                local_name = str(bst["name"]).strip()
+                break
+        if local_name:
+            out[sid] = local_name
+            continue
+        # 3. Cached remote Steam lookup (for admins who haven't joined yet)
+        if not allow_remote:
+            out[sid] = ""
+            continue
+        s64 = STEAM64_BASE + (z * 2) + y
+        with _steam_name_lock:
+            cached = _steam_name_cache.get(s64)
+            if cached and cached[0] > now:
+                out[sid] = cached[1]
+                continue
+        remote_name = _fetch_remote_steam_name(s64)
+        ttl = 6 * 3600.0 if remote_name else 600.0
+        with _steam_name_lock:
+            _steam_name_cache[s64] = (now + ttl, remote_name)
+        out[sid] = remote_name
+    return out
 
 
 def get_players_archive(online_players=None, admin_roles=None):
@@ -8452,21 +8570,25 @@ ADMIN_HTML = r"""<!DOCTYPE html>
   async function loadAdmins() {
     const d = await api("/api/admin/admins");
     const roles = d.roles || {};
+    const names = d.names || {};
     const keys = Object.keys(roles);
     const isOwner = currentAdminRole === "owner";
     $("adminsList").innerHTML = keys.length
-      ? `<table><thead><tr><th>SteamID</th><th>角色</th><th>操作</th></tr></thead><tbody>` + keys.map((k) => {
+      ? `<table><thead><tr><th>SteamID</th><th>Steam 昵称</th><th>角色</th><th>操作</th></tr></thead><tbody>` + keys.map((k) => {
           const r = roles[k];
+          const nm = String(names[k] || "").trim();
+          const nameHtml = nm ? `<span style="font-weight:600;color:var(--text)">${esc(nm)}</span>` : `<span style="color:var(--text-dim)">-</span>`;
           let opHtml = "";
           if (r === "owner") {
             opHtml = `<span class="pill" title="如需移除或修改服主，请登录服务器终端编辑 admins.txt">受保护</span>`;
           } else if (isOwner) {
-            opHtml = `<button class="btn sm danger" data-rm-adm="${esc(k)}" type="button">移除</button>`;
+            opHtml = `<button class="btn sm danger" data-rm-adm="${esc(k)}" data-rm-name="${esc(nm)}" type="button">移除</button>`;
           } else {
             opHtml = `<span class="pill">仅服主可操作</span>`;
           }
           return `<tr>
             <td class="mono">${esc(k)}</td>
+            <td>${nameHtml}</td>
             <td><span class="pill ${r === "owner" ? "owner" : "admin"}">${r === "owner" ? "服主" : "管理员"}</span></td>
             <td>${opHtml}</td>
           </tr>`;
@@ -8486,7 +8608,8 @@ ADMIN_HTML = r"""<!DOCTYPE html>
   $("adminsList").addEventListener("click", async (e) => {
     const b = e.target.closest("[data-rm-adm]");
     if (!b) return;
-    if (!(await askConfirm({ title: "确认移除管理员", message: `确定从 admins.txt 移除 ${b.dataset.rmAdm} 吗？其网页会话将立即失效。`, okText: "确认移除", danger: true }))) return;
+    const label = b.dataset.rmName ? `${b.dataset.rmName} (${b.dataset.rmAdm})` : b.dataset.rmAdm;
+    if (!(await askConfirm({ title: "确认移除管理员", message: `确定从 admins.txt 移除 ${label} 吗？其网页会话将立即失效。`, okText: "确认移除", danger: true }))) return;
     try { toast((await api("/api/admin/admins", { method: "POST", body: JSON.stringify({ action: "remove", steamid: b.dataset.rmAdm }) })).message); await loadAdmins(); }
     catch (err) { toast(err.message); }
   });

@@ -7491,7 +7491,13 @@ class StatusWebHandler(BaseHTTPRequestHandler):
             if code != 200:
                 self.send_json(code, {"ok": False, "message": sess_or_msg})
                 return
-            self.send_json(200, {"ok": True, "roles": get_admin_roles()})
+            roles = get_admin_roles()
+            try:
+                live_players = (build_overview().get("game") or {}).get("players") or []
+            except Exception:
+                live_players = []
+            names = admin_console.resolve_admin_steam_names(roles, online_players=live_players)
+            self.send_json(200, {"ok": True, "roles": roles, "names": names})
         elif path == "/api/admin/live_notice":
             if self.public_readonly:
                 self.send_json(403, {"ok": False, "status": "readonly", "message": "仅加入内网用户可用"})

@@ -789,6 +789,43 @@ class AdminConsoleTest(unittest.TestCase):
             finally:
                 adm.ANNOUNCEMENTS_FILE = orig_file
 
+    def test_resolve_admin_steam_names_local_universe_and_remote_cache(self):
+        self.assertIn("<th>Steam 昵称</th>", adm.ADMIN_HTML)
+        self.assertEqual(adm._extract_steam_name_from_html("<h1>Demo_Nick</h1>"), "Demo_Nick")
+        self.assertEqual(
+            adm._extract_steam_name_from_html("<steamID><![CDATA[XmlNick]]></steamID>"),
+            "XmlNick",
+        )
+        with tempfile.TemporaryDirectory() as td:
+            orig_store = adm.STORE_DIR
+            try:
+                adm.STORE_DIR = td
+                with adm._steam_name_lock:
+                    adm._steam_name_cache.clear()
+                # Store has STEAM_0 file while admins.txt lists STEAM_1
+                (pathlib.Path(td) / "bst1_0_1_93085308.txt").write_text(
+                    "BST1|STEAM_0:1:93085308|10|2|1|0|100|60|0|StoreNick\n",
+                    encoding="utf-8",
+                )
+                roles = {
+                    "STEAM_0:1:1000": "owner",
+                    "STEAM_1:1:93085308": "admin",
+                    "STEAM_1:0:65478176": "admin",
+                }
+                online = [{"steamid": "STEAM_0:1:1000", "name": "LiveOwner"}]
+                with patch.object(adm, "_fetch_remote_steam_name", return_value="RemoteNick") as m_rem:
+                    names = adm.resolve_admin_steam_names(roles, online_players=online)
+                    self.assertEqual(names["STEAM_0:1:1000"], "LiveOwner")
+                    self.assertEqual(names["STEAM_1:1:93085308"], "StoreNick")
+                    self.assertEqual(names["STEAM_1:0:65478176"], "RemoteNick")
+                    self.assertEqual(m_rem.call_count, 1)
+                    # Second call hits cache without another remote fetch
+                    names2 = adm.resolve_admin_steam_names(roles, online_players=online)
+                    self.assertEqual(names2["STEAM_1:0:65478176"], "RemoteNick")
+                    self.assertEqual(m_rem.call_count, 1)
+            finally:
+                adm.STORE_DIR = orig_store
+
 
 if __name__ == "__main__":
     unittest.main()
