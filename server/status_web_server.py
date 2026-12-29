@@ -31,7 +31,7 @@ if _THIS_DIR not in sys.path:
 import admin_console
 
 BIND_HOST = "127.0.0.1"
-BIND_HOSTS = ("127.0.0.1", "127.0.0.2")
+BIND_HOSTS = ("127.0.0.1", "127.0.0.2", "127.0.0.1")
 BIND_PORT = 8082
 PUBLIC_READONLY_HOST = "127.0.0.1"
 PUBLIC_READONLY_PORT = 8083
@@ -208,7 +208,7 @@ WIKI_DATA = json.loads(r'''{"weapons":[{"name":"撬棍","code":"crowbar","group"
 DEFAULT_ANNOUNCEMENTS = {
     "pinned": {
         "title": "欢迎来到 In4 的无限暗黑怪潮秘境",
-        "updated_at": "2026-12-28",
+        "updated_at": "2026-12-29",
         "items": [
             "本服务器仅限 Tailscale / WireGuard 加密内网联机，点击右上角「游戏服」地址即可复制控制台直连指令。",
             "常用指令、11 个转生技能、28 把武器觉醒与 84 招大招、20 种 RTD 效果均可直接在顶部「百科图鉴」内搜索查阅。",
@@ -216,6 +216,16 @@ DEFAULT_ANNOUNCEMENTS = {
         ],
     },
     "changelog": [
+        {
+            "date": "2026-12-29",
+            "tag": "opt",
+            "tag_label": "体验升级",
+            "title": "状态监测站与管理台接入安全域名入口",
+            "items": [
+                "升级状态监测站域名访问线路，支持完整实时面板、网页互动与安全访问门禁。",
+                "优化管理后台 HTTPS 登录与反向代理兼容性。",
+            ],
+        },
         {
             "date": "2026-12-28",
             "tag": "new",
@@ -7057,6 +7067,24 @@ def render_index_html(public_readonly=False):
 class StatusWebHandler(BaseHTTPRequestHandler):
     public_readonly = False
 
+    def _get_client_ip(self):
+        peer = self.client_address[0] if self.client_address else "local"
+        if peer == "127.0.0.1":
+            for hdr in ("CF-Connecting-IP", "X-Real-IP"):
+                raw = (self.headers.get(hdr) or "").strip()
+                if raw and len(raw) <= 64 and re.fullmatch(r"[0-9A-Fa-f.:]+", raw):
+                    return raw
+        return peer
+
+    def _get_forwarded_proto(self):
+        peer = self.client_address[0] if self.client_address else ""
+        if peer == "127.0.0.1":
+            return (self.headers.get("X-Forwarded-Proto") or "").strip().lower()
+        return ""
+
+    def _is_https_request(self):
+        return admin_console.is_https_host(self.headers.get("Host", ""), self._get_forwarded_proto())
+
     def send_security_headers(self):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
@@ -7128,27 +7156,32 @@ class StatusWebHandler(BaseHTTPRequestHandler):
             if self.public_readonly:
                 self.send_json(403, {"ok": False, "status": "readonly", "message": "当前为只读展示模式"})
                 return
-            client_ip = self.client_address[0] if self.client_address else "local"
-            url, cookie = admin_console.start_steam_login(self.headers.get("Host", ""), client_ip)
+            client_ip = self._get_client_ip()
+            url, cookie = admin_console.start_steam_login(
+                self.headers.get("Host", ""),
+                client_ip,
+                forwarded_proto=self._get_forwarded_proto(),
+            )
             self.send_redirect(url, cookies=[cookie])
         elif path == "/api/admin/steam/callback":
             if self.public_readonly:
                 self.send_json(403, {"ok": False, "status": "readonly", "message": "当前为只读展示模式"})
                 return
-            client_ip = self.client_address[0] if self.client_address else "local"
+            client_ip = self._get_client_ip()
             flat_qs = {k: v[0] for k, v in qs.items() if v}
             _, redir, cookies, _ = admin_console.handle_steam_callback(
                 flat_qs,
                 self.headers.get("Cookie", ""),
                 client_ip,
                 get_admin_roles,
+                secure=self._is_https_request(),
             )
             self.send_redirect(redir, cookies=cookies)
         elif path == "/api/admin/session":
             if self.public_readonly:
                 self.send_json(403, {"ok": False, "status": "readonly", "message": "当前为只读展示模式"})
                 return
-            client_ip = self.client_address[0] if self.client_address else "local"
+            client_ip = self._get_client_ip()
             st = admin_console.get_auth_status(self.headers.get("Cookie", ""), client_ip, get_admin_roles)
             if st.get("steamid"):
                 try:
@@ -7162,7 +7195,7 @@ class StatusWebHandler(BaseHTTPRequestHandler):
             if self.public_readonly:
                 self.send_json(403, {"ok": False, "status": "readonly", "message": "当前为只读展示模式"})
                 return
-            client_ip = self.client_address[0] if self.client_address else "local"
+            client_ip = self._get_client_ip()
             code, sess_or_msg = admin_console.verify_admin_session(self.headers.get("Cookie", ""), client_ip, get_admin_roles)
             if code != 200:
                 self.send_json(code, {"ok": False, "message": sess_or_msg})
@@ -7172,7 +7205,7 @@ class StatusWebHandler(BaseHTTPRequestHandler):
             if self.public_readonly:
                 self.send_json(403, {"ok": False, "status": "readonly", "message": "当前为只读展示模式"})
                 return
-            client_ip = self.client_address[0] if self.client_address else "local"
+            client_ip = self._get_client_ip()
             code, sess_or_msg = admin_console.verify_admin_session(self.headers.get("Cookie", ""), client_ip, get_admin_roles)
             if code != 200:
                 self.send_json(code, {"ok": False, "message": sess_or_msg})
@@ -7206,7 +7239,7 @@ class StatusWebHandler(BaseHTTPRequestHandler):
             if self.public_readonly:
                 self.send_json(403, {"ok": False, "status": "readonly", "message": "仅加入内网用户可用"})
                 return
-            client_ip = self.client_address[0] if self.client_address else "local"
+            client_ip = self._get_client_ip()
             code, sess_or_msg = admin_console.verify_admin_session(self.headers.get("Cookie", ""), client_ip, get_admin_roles)
             if code != 200:
                 self.send_json(code, {"ok": False, "message": sess_or_msg})
@@ -7216,7 +7249,7 @@ class StatusWebHandler(BaseHTTPRequestHandler):
             if self.public_readonly:
                 self.send_json(403, {"ok": False, "status": "readonly", "message": "仅加入内网用户可用"})
                 return
-            client_ip = self.client_address[0] if self.client_address else "local"
+            client_ip = self._get_client_ip()
             code, sess_or_msg = admin_console.verify_admin_session(self.headers.get("Cookie", ""), client_ip, get_admin_roles)
             if code != 200:
                 self.send_json(code, {"ok": False, "message": sess_or_msg})
@@ -7226,7 +7259,7 @@ class StatusWebHandler(BaseHTTPRequestHandler):
             if self.public_readonly:
                 self.send_json(403, {"ok": False, "status": "readonly", "message": "仅加入内网用户可用"})
                 return
-            client_ip = self.client_address[0] if self.client_address else "local"
+            client_ip = self._get_client_ip()
             code, sess_or_msg = admin_console.verify_admin_session(self.headers.get("Cookie", ""), client_ip, get_admin_roles)
             if code != 200:
                 self.send_json(code, {"ok": False, "message": sess_or_msg})
@@ -7236,7 +7269,7 @@ class StatusWebHandler(BaseHTTPRequestHandler):
             if self.public_readonly:
                 self.send_json(403, {"ok": False, "status": "readonly", "message": "仅加入内网用户可用"})
                 return
-            client_ip = self.client_address[0] if self.client_address else "local"
+            client_ip = self._get_client_ip()
             code, sess_or_msg = admin_console.verify_admin_session(self.headers.get("Cookie", ""), client_ip, get_admin_roles)
             if code != 200:
                 self.send_json(code, {"ok": False, "message": sess_or_msg})
@@ -7246,7 +7279,7 @@ class StatusWebHandler(BaseHTTPRequestHandler):
             if self.public_readonly:
                 self.send_json(403, {"ok": False, "status": "readonly", "message": "仅加入内网用户可用"})
                 return
-            client_ip = self.client_address[0] if self.client_address else "local"
+            client_ip = self._get_client_ip()
             code, sess_or_msg = admin_console.verify_admin_session(self.headers.get("Cookie", ""), client_ip, get_admin_roles)
             if code != 200:
                 self.send_json(code, {"ok": False, "message": sess_or_msg})
@@ -7256,7 +7289,7 @@ class StatusWebHandler(BaseHTTPRequestHandler):
             if self.public_readonly:
                 self.send_json(403, {"ok": False, "status": "readonly", "message": "仅加入内网用户可用"})
                 return
-            client_ip = self.client_address[0] if self.client_address else "local"
+            client_ip = self._get_client_ip()
             code, sess_or_msg = admin_console.verify_admin_session(self.headers.get("Cookie", ""), client_ip, get_admin_roles)
             if code != 200:
                 self.send_json(code, {"ok": False, "message": sess_or_msg})
@@ -7270,7 +7303,7 @@ class StatusWebHandler(BaseHTTPRequestHandler):
             if self.public_readonly:
                 self.send_json(403, {"ok": False, "status": "readonly", "message": "仅加入内网用户可用"})
                 return
-            client_ip = self.client_address[0] if self.client_address else "local"
+            client_ip = self._get_client_ip()
             code, sess_or_msg = admin_console.verify_admin_session(self.headers.get("Cookie", ""), client_ip, get_admin_roles)
             if code != 200:
                 self.send_json(code, {"ok": False, "message": sess_or_msg})
@@ -7282,7 +7315,7 @@ class StatusWebHandler(BaseHTTPRequestHandler):
             if self.public_readonly:
                 self.send_json(403, {"ok": False, "status": "readonly", "message": "仅加入内网用户可用"})
                 return
-            client_ip = self.client_address[0] if self.client_address else "local"
+            client_ip = self._get_client_ip()
             code, sess_or_msg = admin_console.verify_admin_session(self.headers.get("Cookie", ""), client_ip, get_admin_roles)
             if code != 200:
                 self.send_json(code, {"ok": False, "message": sess_or_msg})
@@ -7292,7 +7325,7 @@ class StatusWebHandler(BaseHTTPRequestHandler):
             if self.public_readonly:
                 self.send_json(403, {"ok": False, "status": "readonly", "message": "仅加入内网用户可用"})
                 return
-            client_ip = self.client_address[0] if self.client_address else "local"
+            client_ip = self._get_client_ip()
             code, sess_or_msg = admin_console.verify_admin_session(self.headers.get("Cookie", ""), client_ip, get_admin_roles)
             if code != 200:
                 self.send_json(code, {"ok": False, "message": sess_or_msg})
@@ -7302,7 +7335,7 @@ class StatusWebHandler(BaseHTTPRequestHandler):
             if self.public_readonly:
                 self.send_json(403, {"ok": False, "status": "readonly", "message": "仅加入内网用户可用"})
                 return
-            client_ip = self.client_address[0] if self.client_address else "local"
+            client_ip = self._get_client_ip()
             code, sess_or_msg = admin_console.verify_admin_session(self.headers.get("Cookie", ""), client_ip, get_admin_roles)
             if code != 200:
                 self.send_json(code, {"ok": False, "message": sess_or_msg})
@@ -7315,7 +7348,7 @@ class StatusWebHandler(BaseHTTPRequestHandler):
             if self.public_readonly:
                 self.send_json(403, {"ok": False, "status": "readonly", "message": "仅加入内网用户可用"})
                 return
-            client_ip = self.client_address[0] if self.client_address else "local"
+            client_ip = self._get_client_ip()
             code, sess_or_msg = admin_console.verify_admin_session(self.headers.get("Cookie", ""), client_ip, get_admin_roles)
             if code != 200:
                 self.send_json(code, {"ok": False, "message": sess_or_msg})
@@ -7325,7 +7358,7 @@ class StatusWebHandler(BaseHTTPRequestHandler):
             if self.public_readonly:
                 self.send_json(403, {"ok": False, "status": "readonly", "message": "仅加入内网用户可用"})
                 return
-            client_ip = self.client_address[0] if self.client_address else "local"
+            client_ip = self._get_client_ip()
             code, sess_or_msg = admin_console.verify_admin_session(self.headers.get("Cookie", ""), client_ip, get_admin_roles)
             if code != 200:
                 self.send_json(code, {"ok": False, "message": sess_or_msg})
@@ -7335,7 +7368,7 @@ class StatusWebHandler(BaseHTTPRequestHandler):
             if self.public_readonly:
                 self.send_json(403, {"ok": False, "status": "readonly", "message": "仅加入内网用户可用"})
                 return
-            client_ip = self.client_address[0] if self.client_address else "local"
+            client_ip = self._get_client_ip()
             code, sess_or_msg = admin_console.verify_admin_session(self.headers.get("Cookie", ""), client_ip, get_admin_roles)
             if code != 200:
                 self.send_json(code, {"ok": False, "message": sess_or_msg})
@@ -7473,7 +7506,7 @@ class StatusWebHandler(BaseHTTPRequestHandler):
             return
 
         if is_admin_post:
-            client_ip = self.client_address[0] if self.client_address else "local"
+            client_ip = self._get_client_ip()
             if path == "/api/admin/login":
                 code, body, cookies = admin_console.complete_admin_login(
                     payload.get("password", ""),
@@ -7481,11 +7514,16 @@ class StatusWebHandler(BaseHTTPRequestHandler):
                     client_ip,
                     load_admin_token,
                     get_admin_roles,
+                    secure=self._is_https_request(),
                 )
                 self.send_json(code, body, cookies=cookies)
                 return
             if path == "/api/admin/logout":
-                cookies = admin_console.logout_admin(self.headers.get("Cookie", ""), client_ip)
+                cookies = admin_console.logout_admin(
+                    self.headers.get("Cookie", ""),
+                    client_ip,
+                    secure=self._is_https_request(),
+                )
                 self.send_json(200, {"ok": True}, cookies=cookies)
                 return
             acode, sess_or_msg = admin_console.verify_admin_session(
@@ -7811,7 +7849,7 @@ class StatusWebHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/nominate":
-            client_ip = self.client_address[0] if self.client_address else "local"
+            client_ip = self._get_client_ip()
             code, body = queue_web_nomination(
                 payload.get("map", ""),
                 sender=payload.get("sender", ""),
@@ -7838,7 +7876,7 @@ class StatusWebHandler(BaseHTTPRequestHandler):
             is_online = (c == 200 and bool(d.get("online")))
         except Exception:
             is_online = True  # allow queueing if botapi is briefly busy
-        client_ip = self.client_address[0] if self.client_address else "local"
+        client_ip = self._get_client_ip()
         code, body = send_web_chat_message(
             payload.get("sender", ""),
             payload.get("message", ""),

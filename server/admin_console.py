@@ -63,6 +63,7 @@ CORE_SERVICES = (
 )
 STEAM_OPENID_VERIFY_URL_FILE = os.path.join(SVEN_DIR, "steam_openid_verify_url.txt")
 STEAM_PROXY_URL_FILE = os.path.join(SVEN_DIR, "steam_proxy_url.txt")
+WEB_PUBLIC_HOSTS_FILE = os.path.join(SVEN_DIR, "web_public_hosts.txt")
 
 DEFAULT_STEAM_OPENID_URL = "https://steamcommunity.com/openid/login"
 OPENID_NS = "http://specs.openid.net/auth/2.0"
@@ -74,6 +75,7 @@ ALLOWED_MESH_HOSTS = frozenset({
     "127.0.0.2:8082",
     "127.0.0.1:8082",
 })
+PUBLIC_HOST_RE = re.compile(r"^[a-z0-9](?:[a-z0-9\-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9\-]{0,61}[a-z0-9])?)+(?::\d{1,5})?$")
 
 STEAMID_STRICT_RE = re.compile(r"^STEAM_[01]:[01]:\d{1,12}$")
 STEAM64_CLAIMED_RE = re.compile(r"^https?://steamcommunity\.com/openid/id/(\d{17})/?$")
@@ -286,19 +288,48 @@ def _parse_cookies(cookie_header):
     return {k: v.value for k, v in jar.items()}
 
 
-def make_cookie(name, value, max_age):
-    return f"{name}={value}; Path=/; HttpOnly; SameSite=Lax; Max-Age={int(max_age)}"
+def make_cookie(name, value, max_age, secure=False):
+    sec = "; Secure" if secure else ""
+    return f"{name}={value}; Path=/; HttpOnly; SameSite=Lax; Max-Age={int(max_age)}{sec}"
 
 
-def clear_cookie(name):
-    return f"{name}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0"
+def clear_cookie(name, secure=False):
+    sec = "; Secure" if secure else ""
+    return f"{name}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0{sec}"
+
+
+def get_public_https_hosts():
+    hosts = set()
+    env_raw = os.environ.get("WEB_PUBLIC_HOSTS", "").strip()
+    if env_raw:
+        for item in env_raw.replace(";", ",").split(","):
+            h = item.strip().lower()
+            if h and PUBLIC_HOST_RE.match(h):
+                hosts.add(h)
+    try:
+        if os.path.isfile(WEB_PUBLIC_HOSTS_FILE):
+            with open(WEB_PUBLIC_HOSTS_FILE, "r", encoding="utf-8", errors="ignore") as f:
+                for line in f:
+                    h = line.split("#", 1)[0].strip().lower()
+                    if h and PUBLIC_HOST_RE.match(h):
+                        hosts.add(h)
+    except OSError:
+        pass
+    return frozenset(hosts)
 
 
 def resolve_mesh_host(host_header):
     h = str(host_header or "").strip().lower()
-    if h in ALLOWED_MESH_HOSTS:
+    if h in ALLOWED_MESH_HOSTS or h in get_public_https_hosts():
         return h
     return "127.0.0.1:8082"
+
+
+def is_https_host(host_header, forwarded_proto=""):
+    h = str(host_header or "").strip().lower()
+    if h in get_public_https_hosts():
+        return True
+    return str(forwarded_proto or "").strip().lower() == "https"
 
 
 def steam64_to_steamid(steam64):
@@ -358,24 +389,26 @@ def _get_steam_proxy_url():
     return ""
 
 
-def start_steam_login(host_header, client_ip, now_fn=time.time):
+def start_steam_login(host_header, client_ip, now_fn=time.time, forwarded_proto=""):
     now = now_fn()
     host = resolve_mesh_host(host_header)
+    use_https = is_https_host(host, forwarded_proto)
+    scheme = "https" if use_https else "http"
     state = secrets.token_urlsafe(24)
     with _lock:
         _prune_locked(now)
         _steam_states[state] = {"host": host, "ip": client_ip, "exp": now + STATE_TTL_SEC}
-    return_to = f"http://{host}/api/admin/steam/callback?state={urllib.parse.quote(state)}"
+    return_to = f"{scheme}://{host}/api/admin/steam/callback?state={urllib.parse.quote(state)}"
     params = {
         "openid.ns": OPENID_NS,
         "openid.mode": "checkid_setup",
         "openid.return_to": return_to,
-        "openid.realm": f"http://{host}/",
+        "openid.realm": f"{scheme}://{host}/",
         "openid.identity": OPENID_IDENTIFIER_SELECT,
         "openid.claimed_id": OPENID_IDENTIFIER_SELECT,
     }
     url = DEFAULT_STEAM_OPENID_URL + "?" + urllib.parse.urlencode(params)
-    return url, make_cookie(COOKIE_STATE, state, STATE_TTL_SEC)
+    return url, make_cookie(COOKIE_STATE, state, STATE_TTL_SEC, secure=use_https)
 
 
 def _post_openid_verify(verify_url, form_data, timeout=8.0):
@@ -398,7 +431,7 @@ def _post_openid_verify(verify_url, form_data, timeout=8.0):
         return resp.read().decode("utf-8", errors="ignore")
 
 
-def handle_steam_callback(query_params, cookie_header, client_ip, get_admin_roles_fn, now_fn=time.time):
+def handle_steam_callback(query_params, cookie_header, client_ip, get_admin_roles_fn, now_fn=time.time, secure=False):
     """Returns (ok, redirect_url, cookies_list, message)."""
     now = now_fn()
     cookies = _parse_cookies(cookie_header)
@@ -407,7 +440,7 @@ def handle_steam_callback(query_params, cookie_header, client_ip, get_admin_role
 
     def _fail(code, msg=""):
         qs = urllib.parse.urlencode({"steam_err": code, **({"msg": msg} if msg else {})})
-        return False, f"/admin?{qs}", [clear_cookie(COOKIE_STATE)], msg or code
+        return False, f"/admin?{qs}", [clear_cookie(COOKIE_STATE, secure=secure)], msg or code
 
     if not state or not cookie_state or not hmac.compare_digest(state, cookie_state):
         return _fail("state", "登录会话校验失败，请重新点击 Steam 登录")
@@ -457,7 +490,7 @@ def handle_steam_callback(query_params, cookie_header, client_ip, get_admin_role
             "exp": now + PRE_TTL_SEC,
         }
     append_audit(steamid, client_ip, "steam_step1_ok", role, "awaiting_password")
-    return True, "/admin?steam=ok", [clear_cookie(COOKIE_STATE), make_cookie(COOKIE_PRE, pre_tok, PRE_TTL_SEC)], "ok"
+    return True, "/admin?steam=ok", [clear_cookie(COOKIE_STATE, secure=secure), make_cookie(COOKIE_PRE, pre_tok, PRE_TTL_SEC, secure=secure)], "ok"
 
 
 def get_auth_status(cookie_header, client_ip, get_admin_roles_fn, now_fn=time.time):
@@ -508,7 +541,7 @@ def get_auth_status(cookie_header, client_ip, get_admin_roles_fn, now_fn=time.ti
     }
 
 
-def complete_admin_login(password, cookie_header, client_ip, load_admin_token_fn, get_admin_roles_fn, now_fn=time.time):
+def complete_admin_login(password, cookie_header, client_ip, load_admin_token_fn, get_admin_roles_fn, now_fn=time.time, secure=False):
     """Returns (http_code, body_dict, cookies_list)."""
     expected = str(load_admin_token_fn() or "").strip()
     if not expected:
@@ -525,13 +558,13 @@ def complete_admin_login(password, cookie_header, client_ip, load_admin_token_fn
             return 429, {"ok": False, "message": "口令错误次数过多，请 1 分钟后再试"}, []
         pre = _pre_sessions.get(pre_tok)
         if not pre or pre.get("ip") != client_ip:
-            return 401, {"ok": False, "message": "请先完成第一步 Steam 登录身份验证"}, [clear_cookie(COOKIE_PRE)]
+            return 401, {"ok": False, "message": "请先完成第一步 Steam 登录身份验证"}, [clear_cookie(COOKIE_PRE, secure=secure)]
 
     live_role = match_admin_role(pre["steamid"], get_admin_roles_fn())
     if not live_role:
         with _lock:
             _pre_sessions.pop(pre_tok, None)
-        return 403, {"ok": False, "message": "该 SteamID 已不在管理员列表中"}, [clear_cookie(COOKIE_PRE)]
+        return 403, {"ok": False, "message": "该 SteamID 已不在管理员列表中"}, [clear_cookie(COOKIE_PRE, secure=secure)]
 
     provided = str(password or "").strip()
     if not provided or not hmac.compare_digest(provided, expected):
@@ -559,10 +592,10 @@ def complete_admin_login(password, cookie_header, client_ip, load_admin_token_fn
         "steam64": pre["steam64"],
         "role": live_role,
         "message": "双重验证通过，已进入管理员控制台",
-    }, [clear_cookie(COOKIE_PRE), make_cookie(COOKIE_SESS, sess_tok, SESS_TTL_SEC)]
+    }, [clear_cookie(COOKIE_PRE, secure=secure), make_cookie(COOKIE_SESS, sess_tok, SESS_TTL_SEC, secure=secure)]
 
 
-def logout_admin(cookie_header, client_ip):
+def logout_admin(cookie_header, client_ip, secure=False):
     cookies = _parse_cookies(cookie_header)
     sid = ""
     with _lock:
@@ -573,7 +606,7 @@ def logout_admin(cookie_header, client_ip):
             sid = sess.get("steamid", "")
     if sid:
         append_audit(sid, client_ip, "logout", "", "")
-    return [clear_cookie(COOKIE_SESS), clear_cookie(COOKIE_PRE), clear_cookie(COOKIE_STATE)]
+    return [clear_cookie(COOKIE_SESS, secure=secure), clear_cookie(COOKIE_PRE, secure=secure), clear_cookie(COOKIE_STATE, secure=secure)]
 
 
 def verify_admin_session(cookie_header, client_ip, get_admin_roles_fn, now_fn=time.time):

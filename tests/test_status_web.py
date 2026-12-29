@@ -654,6 +654,10 @@ class StatusWebTest(unittest.TestCase):
                 self.assertEqual(a["changelog"][0]["date"], "2026-12-28")
                 self.assertTrue(len(a["changelog"]) >= 5)
 
+        self.assertEqual(web.DEFAULT_ANNOUNCEMENTS["changelog"][0]["date"], "2026-12-29")
+        self.assertIn("127.0.0.1", web.BIND_HOSTS)
+        self.assertNotIn("0.0.0.0", web.BIND_HOSTS)
+
     def test_public_readonly_listener_blocks_writes_and_admin(self):
         self.assertEqual(web.PUBLIC_READONLY_HOST, "127.0.0.1")
         self.assertEqual(web.PUBLIC_READONLY_PORT, 8083)

@@ -44,6 +44,26 @@ class AdminConsoleTest(unittest.TestCase):
         self.assertEqual(adm.resolve_mesh_host("127.0.0.2:8082"), "127.0.0.2:8082")
         self.assertEqual(adm.resolve_mesh_host("evil.example.com"), "127.0.0.1:8082")
 
+    def test_public_https_hosts_config_and_secure_cookies(self):
+        hosts_file = self.root / "web_public_hosts.txt"
+        hosts_file.write_text("# public domains\nstatus.example.com\nwww.status.example.com\nbad/host\n", encoding="utf-8")
+        with patch.object(adm, "WEB_PUBLIC_HOSTS_FILE", str(hosts_file)):
+            self.assertEqual(adm.resolve_mesh_host("status.example.com"), "status.example.com")
+            self.assertEqual(adm.resolve_mesh_host("WWW.STATUS.EXAMPLE.COM"), "www.status.example.com")
+            self.assertEqual(adm.resolve_mesh_host("evil.example.com"), "127.0.0.1:8082")
+            self.assertTrue(adm.is_https_host("status.example.com"))
+            self.assertFalse(adm.is_https_host("127.0.0.1:8082"))
+            self.assertTrue(adm.is_https_host("127.0.0.1:8082", "https"))
+
+            url, state_cookie = adm.start_steam_login("status.example.com", "203.0.113.10")
+            self.assertIn("openid.return_to=https%3A%2F%2Fstatus.example.com%2Fapi%2Fadmin%2Fsteam%2Fcallback", url)
+            self.assertIn("openid.realm=https%3A%2F%2Fstatus.example.com%2F", url)
+            self.assertIn("; Secure", state_cookie)
+
+            url_lan, lan_cookie = adm.start_steam_login("127.0.0.1:8082", "100.65.4.10")
+            self.assertIn("openid.return_to=http%3A%2F%2F127.0.0.1%3A8082%2Fapi%2Fadmin%2Fsteam%2Fcallback", url_lan)
+            self.assertNotIn("; Secure", lan_cookie)
+
     def test_full_2fa_flow_and_live_revocation(self):
         audit_file = self.root / "audit.log"
         roles = {"STEAM_0:1:53208582": "owner"}
