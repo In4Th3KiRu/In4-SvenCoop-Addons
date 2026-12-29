@@ -655,7 +655,8 @@ class StatusWebTest(unittest.TestCase):
                 self.assertTrue(len(a["changelog"]) >= 5)
 
         self.assertEqual(web.DEFAULT_ANNOUNCEMENTS["changelog"][0]["date"], "2026-12-29")
-        self.assertIn("127.0.0.1", web.BIND_HOSTS)
+        self.assertEqual(web.PUBLIC_MASKED_HOST, "127.0.0.1")
+        self.assertEqual(web.PUBLIC_MASKED_PORT, 8082)
         self.assertNotIn("0.0.0.0", web.BIND_HOSTS)
 
     def test_public_readonly_listener_blocks_writes_and_admin(self):
@@ -812,3 +813,135 @@ class StatusWebTest(unittest.TestCase):
                     urllib.request.urlopen(req, timeout=2)
                 self.assertEqual(ctx.exception.code, 403)
                 ctx.exception.close()
+
+    def test_public_masked_domain_privacy_and_lan_only_admin(self):
+        self.assertEqual(web.mask_player_name_short(""), "***")
+        self.assertEqual(web.mask_player_name_short("STEAM_0:1:12345"), "***")
+        self.assertEqual(web.mask_player_name_short("A"), "A***")
+        self.assertEqual(web.mask_player_name_short("AB"), "A***")
+        self.assertEqual(web.mask_player_name_short("老王"), "老***")
+        self.assertEqual(web.mask_player_name_short("张三丰"), "张三***")
+        self.assertEqual(web.mask_player_name_short("In4Th3KiRu"), "In***")
+
+        wd_file = self.root / "wd_pm.log"
+        wd_file.write_text("[2026-12-29 10:00:01] internal restart\n", encoding="utf-8")
+        log_dir = self.root / "logs_pm"
+        log_dir.mkdir(parents=True, exist_ok=True)
+        (log_dir / "2026-12-29.log").write_text(
+            'L 29/12/2026 - 10:00:00: "In4Th3KiRu<1><STEAM_0:1:12345><player>" has entered the game\n',
+            encoding="utf-8",
+        )
+        fake_status = (200, {
+            "online": True, "hostname": "In4 Server", "address": "127.0.0.1:27015",
+            "game": "Sven Co-op 5.26", "map": "osprey", "max_players": 8, "player_count": 2,
+            "players": [
+                {"name": "In4Th3KiRu", "steamid": "STEAM_0:1:12345", "frags": 50, "minutes": 20, "prestige": 2, "level": 88},
+                {"name": "老王", "steamid": "STEAM_0:0:99999", "frags": 10, "minutes": 5, "prestige": 0, "level": 12},
+            ],
+            "updated_at": int(time.time()), "snapshot_stale": False,
+        })
+        with patch.object(web, "WATCHDOG_LOG_FILE", str(wd_file)), \
+             patch.object(web, "LOGS_DIR", str(log_dir)), \
+             patch.object(web, "call_bot_api", return_value=fake_status):
+            with web._activity_lock:
+                web._activity_cache["data"] = None
+                web._activity_cache["ts"] = 0.0
+            with web._public_cache_lock:
+                web._public_cache.clear()
+            srv = ThreadingHTTPServer(("127.0.0.1", 0), web.PublicMaskedStatusWebHandler)
+            port = srv.server_address[1]
+            t = threading.Thread(target=srv.serve_forever, daemon=True)
+            t.start()
+            self.addCleanup(srv.server_close)
+            self.addCleanup(srv.shutdown)
+
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=2) as r:
+                html = r.read().decode("utf-8")
+                self.assertIn("window.__SC_PUBLIC_MASKED__=true;", html)
+                self.assertNotIn("copyAddrBtn", html.split("<script>", 1)[0])
+                self.assertNotIn("127.0.0.1", html.split("<script>", 1)[0])
+                self.assertIn("百科图鉴", html)
+                self.assertIn("chatRoOverlay", html)
+
+            for admin_path in ("/admin", "/adamin"):
+                with self.assertRaises(urllib.error.HTTPError) as ctx:
+                    urllib.request.urlopen(f"http://127.0.0.1:{port}{admin_path}", timeout=2)
+                self.assertEqual(ctx.exception.code, 403)
+                body_html = ctx.exception.read().decode("utf-8")
+                self.assertIn("管理员控制台仅限内网用户操作", body_html)
+                self.assertNotIn("127.0.0.1", body_html)
+                ctx.exception.close()
+
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/overview", timeout=2) as r:
+                raw_ov = r.read().decode("utf-8")
+                self.assertNotIn("In4Th3KiRu", raw_ov)
+                self.assertNotIn("老王", raw_ov)
+                self.assertNotIn("STEAM_0:1:12345", raw_ov)
+                self.assertNotIn("127.0.0.1", raw_ov)
+                ov = json.loads(raw_ov)
+                self.assertTrue(ov["public_masked"])
+                self.assertFalse(ov["public_readonly"])
+                self.assertEqual(ov["game"]["address"], "")
+                self.assertEqual(ov["chat_messages"], [])
+                self.assertEqual(ov["game"]["players"][0]["name"], "In***")
+                self.assertEqual(ov["game"]["players"][1]["name"], "老***")
+                self.assertTrue(ov["game"]["players"][0]["steamid"].startswith("pub_"))
+                pub_tok = ov["game"]["players"][0]["steamid"]
+
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/activity", timeout=2) as r:
+                act = json.loads(r.read().decode("utf-8"))
+                self.assertEqual(act["watchdog"], [])
+                self.assertEqual(act["events"][0]["name"], "In***")
+                self.assertEqual(act["events"][0]["steamid"], "")
+
+            with patch.object(web, "call_bot_api", return_value=(200, {"top": [{"rank": 1, "name": "In4Th3KiRu", "steamid": "STEAM_0:1:12345", "prestige": 50, "level": 299, "total_xp": 999, "total_kills": 100}]})):
+                with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/xp_top?limit=10", timeout=2) as r:
+                    top = json.loads(r.read().decode("utf-8"))
+                    self.assertEqual(top["top"][0]["name"], "In***")
+                    self.assertEqual(top["top"][0]["steamid"], "")
+
+            # Blocked endpoints on public masked domain
+            for blocked_get in ("/api/admin/logs", "/api/admin/session", "/api/admin/steam/login", "/api/avatar?steamid=STEAM_0:1:12345", "/api/player?q=In4"):
+                with self.assertRaises(urllib.error.HTTPError) as ctx:
+                    urllib.request.urlopen(f"http://127.0.0.1:{port}{blocked_get}", timeout=2)
+                self.assertEqual(ctx.exception.code, 403)
+                ctx.exception.close()
+
+            for blocked_post in ("/api/chat", "/api/admin/login", "/api/admin/restart"):
+                req = urllib.request.Request(
+                    f"http://127.0.0.1:{port}{blocked_post}",
+                    data=b"{}",
+                    method="POST",
+                    headers={"Content-Type": "application/json"},
+                )
+                with self.assertRaises(urllib.error.HTTPError) as ctx:
+                    urllib.request.urlopen(req, timeout=2)
+                self.assertEqual(ctx.exception.code, 403)
+                ctx.exception.close()
+
+            # /api/rtd rejects raw SteamID but accepts anonymous pub_ token and masks output
+            req_bad = urllib.request.Request(
+                f"http://127.0.0.1:{port}/api/rtd",
+                data=json.dumps({"steamid": "STEAM_0:1:12345"}).encode("utf-8"),
+                method="POST",
+                headers={"Content-Type": "application/json"},
+            )
+            with self.assertRaises(urllib.error.HTTPError) as ctx:
+                urllib.request.urlopen(req_bad, timeout=2)
+            self.assertEqual(ctx.exception.code, 400)
+            ctx.exception.close()
+
+            with patch.object(web, "trigger_web_rtd", return_value=(200, {"ok": True, "player_name": "In4Th3KiRu", "detail": "与 老王 互换位置", "steamid": "STEAM_0:1:12345"})) as m_rtd:
+                req_ok = urllib.request.Request(
+                    f"http://127.0.0.1:{port}/api/rtd",
+                    data=json.dumps({"steamid": pub_tok, "voter": "路人甲"}).encode("utf-8"),
+                    method="POST",
+                    headers={"Content-Type": "application/json"},
+                )
+                with urllib.request.urlopen(req_ok, timeout=2) as r:
+                    res_rtd = json.loads(r.read().decode("utf-8"))
+                    self.assertTrue(res_rtd["ok"])
+                    self.assertEqual(res_rtd["player_name"], "In***")
+                    self.assertEqual(res_rtd["detail"], "与 老*** 互换位置")
+                    self.assertEqual(res_rtd["steamid"], pub_tok)
+                m_rtd.assert_called_once_with("STEAM_0:1:12345", voter="路人甲")

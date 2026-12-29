@@ -31,11 +31,17 @@ if _THIS_DIR not in sys.path:
 import admin_console
 
 BIND_HOST = "127.0.0.1"
-BIND_HOSTS = ("127.0.0.1", "127.0.0.2", "127.0.0.1")
+BIND_HOSTS = ("127.0.0.1", "127.0.0.2")
 BIND_PORT = 8082
+PUBLIC_MASKED_HOST = "127.0.0.1"
+PUBLIC_MASKED_PORT = 8082
 PUBLIC_READONLY_HOST = "127.0.0.1"
 PUBLIC_READONLY_PORT = 8083
 PUBLIC_CACHE_TTL_SEC = 3.0
+
+_PUBLIC_RTD_KEY = secrets.token_bytes(32)
+_public_rtd_lock = threading.Lock()
+_public_rtd_map = {}
 
 _public_cache_lock = threading.Lock()
 _public_cache = {}
@@ -135,13 +141,42 @@ def mask_player_name(name):
     return s[:3] + "*" * (n - 3)
 
 
-def _mask_player_rows(rows, name_key="name"):
+def mask_player_name_short(name):
+    s = str(name or "").strip()
+    if not s or STEAMID_STRICT_RE.match(s):
+        return "***"
+    if len(s) <= 2:
+        return s[0] + "***"
+    return s[:2] + "***"
+
+
+def make_public_rtd_token(steamid):
+    sid = str(steamid or "").strip()
+    if not sid:
+        return ""
+    tok = "pub_" + hmac.new(_PUBLIC_RTD_KEY, sid.encode("utf-8"), "sha256").hexdigest()[:16]
+    with _public_rtd_lock:
+        if len(_public_rtd_map) > 2048:
+            _public_rtd_map.clear()
+        _public_rtd_map[tok] = sid
+    return tok
+
+
+def resolve_public_rtd_token(token):
+    tok = str(token or "").strip()
+    if not tok.startswith("pub_"):
+        return ""
+    with _public_rtd_lock:
+        return _public_rtd_map.get(tok, "")
+
+
+def _mask_player_rows(rows, name_key="name", mask_fn=mask_player_name):
     out = []
     for r in (rows or []):
         if not isinstance(r, dict):
             continue
         item = dict(r)
-        item[name_key] = mask_player_name(item.get(name_key, ""))
+        item[name_key] = mask_fn(item.get(name_key, ""))
         if "steamid" in item:
             item["steamid"] = ""
         if "role" in item:
@@ -219,11 +254,11 @@ DEFAULT_ANNOUNCEMENTS = {
         {
             "date": "2026-12-29",
             "tag": "opt",
-            "tag_label": "体验升级",
-            "title": "状态监测站与管理台接入安全域名入口",
+            "tag_label": "隐私与安全",
+            "title": "公网域名状态站上线隐私打码与管理后台内网隔离",
             "items": [
-                "升级状态监测站域名访问线路，支持完整实时面板、网页互动与安全访问门禁。",
-                "优化管理后台 HTTPS 登录与反向代理兼容性。",
+                "升级公网域名状态站隐私保护：隐藏服务器地址，全站玩家昵称与头像自动打码。",
+                "实时聊天传话与管理员控制台收口为仅限加密内网访问。",
             ],
         },
         {
@@ -349,7 +384,7 @@ PUBLIC_COMPLIANCE_ANNOUNCEMENTS = {
 }
 
 
-def get_announcements_payload(public_readonly=False):
+def get_announcements_payload(public_readonly=False, public_masked=False):
     if public_readonly:
         return {
             "pinned": dict(PUBLIC_COMPLIANCE_ANNOUNCEMENTS["pinned"]),
@@ -371,6 +406,13 @@ def get_announcements_payload(public_readonly=False):
                     base["changelog"] = extra + base["changelog"]
     except Exception:
         pass
+    if public_masked and isinstance(base.get("pinned"), dict):
+        items = []
+        for it in (base["pinned"].get("items") or []):
+            s = str(it or "").replace("，点击右上角「游戏服」地址即可复制控制台直连指令", "（公网页面已隐藏服务器地址）")
+            s = re.sub(r"\b\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?\b", "[内网地址已隐藏]", s)
+            items.append(s)
+        base["pinned"] = {**base["pinned"], "items": items}
     return base
 
 
@@ -2024,7 +2066,7 @@ def trigger_web_supply_drop(sender="", now_fn=time.time, is_online=True):
     }
 
 
-def build_overview(now_fn=time.time, public_readonly=False):
+def build_overview(now_fn=time.time, public_readonly=False, public_masked=False):
     now = now_fn()
     system = get_system_snapshot()
 
@@ -2032,7 +2074,7 @@ def build_overview(now_fn=time.time, public_readonly=False):
     game = {
         "online": False,
         "hostname": "My Sven Co-op Server",
-        "address": "127.0.0.1:27015",
+        "address": "" if (public_readonly or public_masked) else "127.0.0.1:27015",
         "game": "Sven Co-op 5.26",
         "map": "-",
         "max_players": 8,
@@ -2046,7 +2088,7 @@ def build_overview(now_fn=time.time, public_readonly=False):
         if code == 200 and isinstance(data, dict):
             game["online"] = bool(data.get("online"))
             game["hostname"] = str(data.get("hostname") or game["hostname"])
-            game["address"] = str(data.get("address") or game["address"])
+            game["address"] = "" if (public_readonly or public_masked) else str(data.get("address") or game["address"])
             game["game"] = str(data.get("game") or game["game"])
             game["map"] = str(data.get("map") or "-")
             game["max_players"] = int(data.get("max_players") or 8)
@@ -2060,10 +2102,22 @@ def build_overview(now_fn=time.time, public_readonly=False):
                     continue
                 sid = str(p.get("steamid") or "")
                 left, until = get_rtd_cooldown_left(sid, now) if sid else (0, 0.0)
+                if public_readonly:
+                    p_name = mask_player_name(p.get("name") or sid)
+                    p_sid = ""
+                    p_role = ""
+                elif public_masked:
+                    p_name = mask_player_name_short(p.get("name") or sid)
+                    p_sid = make_public_rtd_token(sid) if sid else ""
+                    p_role = ""
+                else:
+                    p_name = str(p.get("name") or sid or "未知玩家")
+                    p_sid = sid
+                    p_role = admin_roles.get(sid, "")
                 enriched.append({
-                    "name": mask_player_name(p.get("name") or sid) if public_readonly else str(p.get("name") or sid or "未知玩家"),
-                    "steamid": "" if public_readonly else sid,
-                    "role": "" if public_readonly else admin_roles.get(sid, ""),
+                    "name": p_name,
+                    "steamid": p_sid,
+                    "role": p_role,
                     "frags": int(p.get("frags") or 0),
                     "minutes": int(p.get("minutes") or 0),
                     "prestige": int(p.get("prestige") or 0),
@@ -2081,21 +2135,23 @@ def build_overview(now_fn=time.time, public_readonly=False):
     with _rtd_lock:
         recent = list(_recent_rtd)
 
-    chat_messages = [] if public_readonly else get_chat_messages(now_fn=now_fn)
+    chat_messages = [] if (public_readonly or public_masked) else get_chat_messages(now_fn=now_fn)
     rtd_stats = get_rtd_stats_snapshot(now)
     world_events = get_world_events(now_fn=now_fn)
-    if public_readonly:
+    if public_readonly or public_masked:
+        mfn = mask_player_name if public_readonly else mask_player_name_short
         game["address"] = ""
-        game["hostname"] = "In4 个人主机与项目状态看板"
-        game["game"] = "公网只读模式"
+        if public_readonly:
+            game["hostname"] = "In4 个人主机与项目状态看板"
+            game["game"] = "公网只读模式"
         recent = [
             {
                 **r,
-                "player_name": mask_player_name(r.get("player_name") or r.get("player") or ""),
-                "voter": mask_player_name(r.get("voter", "")) if r.get("voter") else "",
+                "player_name": mfn(r.get("player_name") or r.get("player") or ""),
+                "voter": mfn(r.get("voter", "")) if r.get("voter") else "",
                 "detail": re.sub(
                     r"与\s*(.+?)\s*互换位置",
-                    lambda m: f"与 {mask_player_name(m.group(1))} 互换位置",
+                    lambda m: f"与 {mfn(m.group(1))} 互换位置",
                     str(r.get("detail") or ""),
                 ),
                 "steamid": "",
@@ -2106,14 +2162,14 @@ def build_overview(now_fn=time.time, public_readonly=False):
         if isinstance(rtd_stats, dict):
             rtd_stats = {
                 **rtd_stats,
-                "lucky_top": _mask_player_rows(rtd_stats.get("lucky_top")),
-                "unlucky_top": _mask_player_rows(rtd_stats.get("unlucky_top")),
+                "lucky_top": _mask_player_rows(rtd_stats.get("lucky_top"), mask_fn=mfn),
+                "unlucky_top": _mask_player_rows(rtd_stats.get("unlucky_top"), mask_fn=mfn),
             }
         if isinstance(world_events, dict) and isinstance(world_events.get("bosses"), list):
             world_events = {
                 **world_events,
                 "bosses": [
-                    {**b, "mvp_name": mask_player_name(b.get("mvp_name") or b.get("mvp") or "") if (b.get("mvp_name") or b.get("mvp")) else ""}
+                    {**b, "mvp_name": mfn(b.get("mvp_name") or b.get("mvp") or "") if (b.get("mvp_name") or b.get("mvp")) else ""}
                     for b in world_events["bosses"]
                     if isinstance(b, dict)
                 ],
@@ -2123,6 +2179,7 @@ def build_overview(now_fn=time.time, public_readonly=False):
     return {
         "server_time": int(now),
         "public_readonly": bool(public_readonly),
+        "public_masked": bool(public_masked),
         "rtd_cooldown_sec": RTD_COOLDOWN_SEC,
         "supply_cooldown_left": sup_left,
         "supply_cooldown_until": round(sup_until, 2),
@@ -2541,6 +2598,33 @@ INDEX_HTML = r"""<!DOCTYPE html>
     margin-top: 6px;
   }
   .chat-skel-line.amber { background: rgba(245, 158, 11, 0.36); }
+  .p-avatar.masked {
+    background:
+      repeating-linear-gradient(45deg, rgba(148, 163, 184, 0.24) 0 4px, rgba(30, 41, 59, 0.55) 4px 8px),
+      linear-gradient(135deg, rgba(245, 158, 11, 0.22), rgba(56, 189, 248, 0.14));
+    border: 1px solid rgba(148, 163, 184, 0.32);
+    color: rgba(226, 232, 240, 0.78);
+    position: relative;
+    overflow: hidden;
+  }
+  .p-avatar.masked::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    backdrop-filter: blur(2.5px);
+    -webkit-backdrop-filter: blur(2.5px);
+  }
+  .p-avatar.masked svg {
+    position: relative;
+    z-index: 1;
+    opacity: 0.82;
+  }
+  .chat-composer.masked-locked {
+    opacity: 0.48;
+    filter: blur(1.2px);
+    pointer-events: none;
+    user-select: none;
+  }
 
   /* Related Links & Open-Source Thanks */
   .links-intro {
@@ -4999,6 +5083,9 @@ INDEX_HTML = r"""<!DOCTYPE html>
 <script>
 (() => {
   const PUBLIC_READONLY = Boolean(window.__SC_PUBLIC_READONLY__);
+  const PUBLIC_MASKED = Boolean(window.__SC_PUBLIC_MASKED__);
+  const HIDE_IDENTITY = PUBLIC_READONLY || PUBLIC_MASKED;
+  const MASKED_AVATAR_SVG = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>';
   const REFRESH_MS = PUBLIC_READONLY ? 10000 : 3000;
   const RO_TIP = PUBLIC_READONLY ? "当前为只读展示模式" : "仅加入内网用户可用";
   let state = null;
@@ -5163,7 +5250,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
         : `<span class="lv-pill">Lv.${level}</span>`;
 
       const av = avatarState.get(sid);
-      const skipImg = PUBLIC_READONLY || !sid || (av && av.status === "fail" && (Date.now() - av.ts) < 300000);
+      const skipImg = HIDE_IDENTITY || !sid || (av && av.status === "fail" && (Date.now() - av.ts) < 300000);
       const imgCls = (av && av.status === "ok") ? "loaded" : "";
       const avImg = skipImg
         ? ""
@@ -5176,12 +5263,12 @@ INDEX_HTML = r"""<!DOCTYPE html>
         roleHtml = `<span class="role-badge admin" title="服务器管理员"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>管理员</span>`;
       }
 
-      const pIdHtml = PUBLIC_READONLY
+      const pIdHtml = HIDE_IDENTITY
         ? `<div class="p-identity">
-            <div class="p-avatar" aria-hidden="true">${avatar}</div>
+            <div class="p-avatar${PUBLIC_MASKED ? " masked" : ""}" aria-hidden="true">${PUBLIC_MASKED ? MASKED_AVATAR_SVG : avatar}</div>
             <div style="min-width:0">
               <div class="p-name"><span>${escapeHtml(nm)}</span></div>
-              <div class="p-sid">匿名玩家</div>
+              <div class="p-sid">${PUBLIC_MASKED ? "隐私已打码" : "匿名玩家"}</div>
             </div>
           </div>`
         : `<div class="p-identity clickable" data-profile-q="${escapeHtml(sid || nm)}" title="点击查看战绩卡片">
@@ -5266,6 +5353,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
   }
 
   function resolveGameAddress(fallbackAddr) {
+    if (PUBLIC_MASKED) return "";
     const fallback = String(fallbackAddr || "127.0.0.1:27015");
     if (PUBLIC_READONLY) return fallback;
     const port = fallback.includes(":") ? fallback.split(":").pop() : "27015";
@@ -5597,7 +5685,9 @@ INDEX_HTML = r"""<!DOCTYPE html>
   function renderChat(list) {
     const feed = $("chatFeed");
     if (!feed) return;
-    if (PUBLIC_READONLY) {
+    if (PUBLIC_READONLY || PUBLIC_MASKED) {
+      const wrap = $("chatFeedWrap");
+      if (wrap) wrap.classList.add("ro-blurred");
       if (lastChatSig === "__RO_MASKED__" && feed.children.length > 0) return;
       lastChatSig = "__RO_MASKED__";
       const rows = [
@@ -5831,8 +5921,8 @@ INDEX_HTML = r"""<!DOCTYPE html>
 
   $("chatForm")?.addEventListener("submit", async (e) => {
     e.preventDefault();
-    if (PUBLIC_READONLY) {
-      showToast(RO_TIP);
+    if (PUBLIC_READONLY || PUBLIC_MASKED) {
+      showToast(PUBLIC_MASKED ? "实时聊天传话功能仅限内网访问" : RO_TIP);
       return;
     }
     const nickEl = $("chatNick");
@@ -5924,16 +6014,16 @@ INDEX_HTML = r"""<!DOCTYPE html>
         const sid = r.steamid || "";
         const nm = r.name || sid || "玩家";
         const ch = escapeHtml((nm.trim().charAt(0) || "?").toUpperCase());
-        const avImg = (!PUBLIC_READONLY && sid) ? `<img src="/api/avatar?steamid=${encodeURIComponent(sid)}&v=2" alt="" decoding="async" class="loaded" onerror="this.remove()">` : "";
+        const avImg = (!HIDE_IDENTITY && sid) ? `<img src="/api/avatar?steamid=${encodeURIComponent(sid)}&v=2" alt="" decoding="async" class="loaded" onerror="this.remove()">` : "";
         const p = Number(r.prestige || 0);
         const lv = Number(r.level || 1);
         const lvHtml = p > 0 ? `<span class="lv-pill"><span class="p-tag">P${p}</span>Lv.${lv}</span>` : `<span class="lv-pill">Lv.${lv}</span>`;
-        const idCell = PUBLIC_READONLY
+        const idCell = HIDE_IDENTITY
           ? `<div class="p-identity">
-              <div class="p-avatar" aria-hidden="true">${ch}</div>
+              <div class="p-avatar${PUBLIC_MASKED ? " masked" : ""}" aria-hidden="true">${PUBLIC_MASKED ? MASKED_AVATAR_SVG : ch}</div>
               <div style="min-width:0">
                 <div class="p-name"><span>${escapeHtml(nm)}</span></div>
-                <div class="p-sid">匿名玩家</div>
+                <div class="p-sid">${PUBLIC_MASKED ? "隐私已打码" : "匿名玩家"}</div>
               </div>
             </div>`
           : `<div class="p-identity clickable" data-profile-q="${escapeHtml(sid || nm)}" title="点击查看战绩卡片">
@@ -6308,7 +6398,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
               <div class="map-list-row">
                 <span style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0">
                   <span class="act-tag ${isJoin ? "join" : "leave"}">${isJoin ? "进服" : "离服"}</span>
-                  ${PUBLIC_READONLY
+                  ${HIDE_IDENTITY
                     ? `<span class="chat-name">${escapeHtml(e.name)}</span>`
                     : `<span class="chat-name clickable" data-profile-q="${escapeHtml(e.steamid || e.name)}">${escapeHtml(e.name)}</span>${roleBadgeHtml(e.role)}`}
                 </span>
@@ -6352,7 +6442,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
         <div class="daily-row">
           <span class="daily-name">
             <span class="daily-rk ${rkCls}">#${i + 1}</span>
-            ${PUBLIC_READONLY
+            ${HIDE_IDENTITY
               ? `<span class="chat-name" style="font-size:12px;overflow:hidden;text-overflow:ellipsis">${escapeHtml(r.name)}</span>`
               : `<span class="chat-name clickable" data-profile-q="${escapeHtml(r.steamid || r.name)}" title="点击查看战绩卡片" style="font-size:12px;overflow:hidden;text-overflow:ellipsis">${escapeHtml(r.name)}</span>`}
           </span>
@@ -6407,6 +6497,10 @@ INDEX_HTML = r"""<!DOCTYPE html>
   }
 
   async function openPlayerProfile(query) {
+    if (HIDE_IDENTITY) {
+      showToast("玩家详细档案仅限内网访问");
+      return;
+    }
     const q = String(query || "").trim();
     if (!q) return;
     $("profileContent").innerHTML = `
@@ -6785,7 +6879,37 @@ INDEX_HTML = r"""<!DOCTYPE html>
     if (pageFoot) pageFoot.textContent = "个人主机与项目状态只读监测 · 仅作运行状态展示，不提供交互服务";
   }
 
+  function applyPublicMaskedUi() {
+    if (!PUBLIC_MASKED || PUBLIC_READONLY) return;
+    const topHintPill = $("topHintPill");
+    if (topHintPill) topHintPill.textContent = "公网模式 · 玩家昵称与头像已打码保护";
+    const actWdCol = $("actWdCol");
+    if (actWdCol) actWdCol.style.display = "none";
+    const logsSplit = $("logsSplit");
+    if (logsSplit) logsSplit.style.gridTemplateColumns = "1fr";
+    const adminBtn = $("adminBtn");
+    if (adminBtn) adminBtn.title = "管理员控制台（仅限内网访问）";
+    const wrap = $("chatFeedWrap");
+    if (wrap) wrap.classList.add("ro-blurred");
+    const ov = $("chatRoOverlay");
+    if (ov) {
+      ov.setAttribute("aria-hidden", "false");
+      const t = ov.querySelector(".chat-ro-title");
+      const s = ov.querySelector(".chat-ro-sub");
+      if (t) t.textContent = "实时聊天传话 · 仅限内网访问";
+      if (s) s.textContent = "聊天内容与网页传话已打码保护，仅限加密内网用户使用";
+    }
+    const form = $("chatForm");
+    if (form) {
+      form.classList.add("masked-locked");
+      form.querySelectorAll("input, button").forEach((el) => { el.disabled = true; });
+    }
+    if ($("chatMsg")) $("chatMsg").placeholder = "仅限内网用户使用";
+    if ($("chatHint")) $("chatHint").textContent = "实时聊天传话仅限加密内网访问";
+  }
+
   applyPublicReadonlyUi();
+  applyPublicMaskedUi();
   fetchOverview();
   loadMaps();
   if (!PUBLIC_READONLY) {
@@ -6992,10 +7116,111 @@ INDEX_HTML = r"""<!DOCTYPE html>
 """
 
 
-def render_index_html(public_readonly=False):
+ADMIN_LAN_ONLY_HTML = """<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>管理员控制台 · 仅限内网访问</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    min-height: 100vh;
+    display: grid;
+    place-items: center;
+    padding: 24px;
+    background: radial-gradient(circle at 50% 20%, #1a2130 0%, #0b0e14 68%);
+    color: #e5e7eb;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  }
+  .card {
+    width: 100%;
+    max-width: 440px;
+    background: rgba(17, 22, 32, 0.92);
+    border: 1px solid rgba(245, 158, 11, 0.34);
+    border-radius: 16px;
+    padding: 32px 28px;
+    text-align: center;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
+  }
+  .icon {
+    width: 56px;
+    height: 56px;
+    margin: 0 auto 18px;
+    border-radius: 14px;
+    display: grid;
+    place-items: center;
+    background: rgba(245, 158, 11, 0.14);
+    border: 1px solid rgba(245, 158, 11, 0.42);
+    color: #fbbf24;
+  }
+  h1 {
+    font-size: 20px;
+    font-weight: 700;
+    margin-bottom: 10px;
+    color: #f8fafc;
+  }
+  p {
+    font-size: 14px;
+    line-height: 1.7;
+    color: #94a3b8;
+    margin-bottom: 22px;
+  }
+  .tag {
+    display: inline-block;
+    font-size: 12px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: rgba(239, 68, 68, 0.14);
+    border: 1px solid rgba(239, 68, 68, 0.36);
+    color: #fca5a5;
+    margin-bottom: 14px;
+  }
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 20px;
+    border-radius: 10px;
+    background: linear-gradient(135deg, #f59e0b, #d97706);
+    color: #0b0e14;
+    font-size: 14px;
+    font-weight: 700;
+    text-decoration: none;
+    transition: transform 0.16s ease, filter 0.16s ease;
+  }
+  .btn:hover { transform: translateY(-1px); filter: brightness(1.08); }
+</style>
+</head>
+<body>
+  <main class="card">
+    <div class="icon" aria-hidden="true">
+      <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+    </div>
+    <div class="tag">HTTP 403 · 公网入口已拦截</div>
+    <h1>管理员控制台仅限内网用户操作</h1>
+    <p>为保障服务器运维安全，管理员控制台与全部后台接口已从公网屏蔽。<br>请接入加密内网后，通过内网专属地址进入管理台。</p>
+    <a class="btn" href="/">返回状态监测站</a>
+  </main>
+</body>
+</html>
+"""
+
+
+def render_index_html(public_readonly=False, public_masked=False):
     html = INDEX_HTML
     html = re.sub(r"<!--ADMIN_MODAL_START-->.*?<!--ADMIN_MODAL_END-->", "", html, flags=re.S)
     html = re.sub(r"/\*ADMIN_JS_START\*/.*?/\*ADMIN_JS_END\*/", "", html, flags=re.S)
+    if public_masked and not public_readonly:
+        html = re.sub(r"<!--RO_STRIP_ADDR_START-->.*?<!--RO_STRIP_ADDR_END-->", "", html, flags=re.S)
+        html = html.replace("127.0.0.1:27015", "").replace("127.0.0.1", "")
+        return html.replace(
+            "<script>\n(() => {",
+            "<script>window.__SC_PUBLIC_MASKED__=true;</script>\n<script>\n(() => {",
+            1,
+        )
     if not public_readonly:
         return html
     html = re.sub(r"<!--ADMIN_BTN_START-->.*?<!--ADMIN_BTN_END-->", "", html, flags=re.S)
@@ -7066,6 +7291,7 @@ def render_index_html(public_readonly=False):
 
 class StatusWebHandler(BaseHTTPRequestHandler):
     public_readonly = False
+    public_masked = False
 
     def _get_client_ip(self):
         peer = self.client_address[0] if self.client_address else "local"
@@ -7140,16 +7366,25 @@ class StatusWebHandler(BaseHTTPRequestHandler):
         parsed = urllib.parse.urlsplit(self.path)
         path = parsed.path.rstrip("/") or "/"
         qs = urllib.parse.parse_qs(parsed.query)
+        if self.public_masked and path.startswith("/api/admin/"):
+            self.send_json(403, {"ok": False, "status": "lan_only", "message": "管理员控制台仅限内网用户访问"})
+            return
         if path in ("/", "/index.html"):
-            self.send_html(200, render_index_html(public_readonly=self.public_readonly))
+            self.send_html(200, render_index_html(public_readonly=self.public_readonly, public_masked=self.public_masked))
         elif path == "/adamin":
             if self.public_readonly:
                 self.send_json(403, {"ok": False, "status": "readonly", "message": "当前为只读展示模式"})
+                return
+            if self.public_masked:
+                self.send_html(403, ADMIN_LAN_ONLY_HTML)
                 return
             self.send_redirect("/admin")
         elif path == "/admin":
             if self.public_readonly:
                 self.send_json(403, {"ok": False, "status": "readonly", "message": "当前为只读展示模式"})
+                return
+            if self.public_masked:
+                self.send_html(403, ADMIN_LAN_ONLY_HTML)
                 return
             self.send_html(200, admin_console.ADMIN_HTML)
         elif path == "/api/admin/steam/login":
@@ -7223,10 +7458,12 @@ class StatusWebHandler(BaseHTTPRequestHandler):
             if self.public_readonly:
                 ov = get_public_cached("overview", lambda: build_overview(public_readonly=True))
                 self.send_json(200, ov)
+            elif self.public_masked:
+                self.send_json(200, build_overview(public_masked=True))
             else:
                 self.send_json(200, build_overview(public_readonly=False))
         elif path == "/api/avatar":
-            if self.public_readonly:
+            if self.public_readonly or self.public_masked:
                 self.send_json(403, {"ok": False, "error": "仅加入内网用户可用"})
                 return
             sid = qs.get("steamid", [""])[0]
@@ -7380,10 +7617,17 @@ class StatusWebHandler(BaseHTTPRequestHandler):
                 return
             self.send_json(200, WIKI_DATA)
         elif path == "/api/announcements":
-            self.send_json(200, get_announcements_payload(public_readonly=self.public_readonly))
+            self.send_json(200, get_announcements_payload(public_readonly=self.public_readonly, public_masked=self.public_masked))
         elif path == "/api/activity":
             if self.public_readonly:
                 self.send_json(403, {"ok": False, "status": "readonly", "message": "仅加入内网用户可用"})
+                return
+            if self.public_masked:
+                act = get_activity_payload(include_watchdog=False)
+                self.send_json(200, {
+                    "events": _mask_player_rows(act.get("events"), mask_fn=mask_player_name_short),
+                    "watchdog": [],
+                })
                 return
             act = get_activity_payload(include_watchdog=True)
             self.send_json(200, act)
@@ -7392,20 +7636,22 @@ class StatusWebHandler(BaseHTTPRequestHandler):
             payload["nominated"] = get_nominated_maps()
             self.send_json(200, payload)
         elif path == "/api/daily_boards":
-            if self.public_readonly:
+            if self.public_readonly or self.public_masked:
+                mfn = mask_player_name if self.public_readonly else mask_player_name_short
+                cache_k = "daily_boards" if self.public_readonly else "daily_boards_masked"
                 def _pub_daily():
                     db = get_daily_boards_payload()
                     return {
                         "date": db.get("date", ""),
                         "since": db.get("since", ""),
-                        "kills_top": _mask_player_rows(db.get("kills_top")),
-                        "play_top": _mask_player_rows(db.get("play_top")),
-                        "levels_top": _mask_player_rows(db.get("levels_top")),
-                        "deaths_top": _mask_player_rows(db.get("deaths_top")),
-                        "headshots_top": _mask_player_rows(db.get("headshots_top")),
-                        "chain_top": _mask_player_rows(db.get("chain_top")),
+                        "kills_top": _mask_player_rows(db.get("kills_top"), mask_fn=mfn),
+                        "play_top": _mask_player_rows(db.get("play_top"), mask_fn=mfn),
+                        "levels_top": _mask_player_rows(db.get("levels_top"), mask_fn=mfn),
+                        "deaths_top": _mask_player_rows(db.get("deaths_top"), mask_fn=mfn),
+                        "headshots_top": _mask_player_rows(db.get("headshots_top"), mask_fn=mfn),
+                        "chain_top": _mask_player_rows(db.get("chain_top"), mask_fn=mfn),
                     }
-                self.send_json(200, get_public_cached("daily_boards", _pub_daily))
+                self.send_json(200, get_public_cached(cache_k, _pub_daily))
             else:
                 self.send_json(200, get_daily_boards_payload())
         elif path == "/api/xp_top":
@@ -7414,14 +7660,16 @@ class StatusWebHandler(BaseHTTPRequestHandler):
             except (ValueError, TypeError):
                 limit = 20
             limit = max(1, min(50, limit))
-            if self.public_readonly:
+            if self.public_readonly or self.public_masked:
+                mfn = mask_player_name if self.public_readonly else mask_player_name_short
+                cache_k = f"xp_top_{limit}" if self.public_readonly else f"xp_top_masked_{limit}"
                 def _pub_xp_top():
                     code, data = call_bot_api("GET", f"/api/xp_top?limit={limit}", timeout=4.0)
                     if code == 200 and isinstance(data, dict):
-                        return 200, {**data, "top": _mask_player_rows(data.get("top") or [])}
+                        return 200, {**data, "top": _mask_player_rows(data.get("top") or [], mask_fn=mfn)}
                     return 502, {"top": [], "message": "内网 API 返回异常"}
                 try:
-                    code, payload = get_public_cached(f"xp_top_{limit}", _pub_xp_top)
+                    code, payload = get_public_cached(cache_k, _pub_xp_top)
                     self.send_json(code, payload)
                 except Exception:
                     self.send_json(502, {"top": [], "message": "无法连接游戏内网 API"})
@@ -7440,8 +7688,8 @@ class StatusWebHandler(BaseHTTPRequestHandler):
                 except Exception:
                     self.send_json(502, {"top": [], "message": "无法连接游戏内网 API"})
         elif path == "/api/player":
-            if self.public_readonly:
-                self.send_json(403, {"found": False, "ok": False, "status": "readonly", "message": "仅加入内网用户可用"})
+            if self.public_readonly or self.public_masked:
+                self.send_json(403, {"found": False, "ok": False, "status": "lan_only" if self.public_masked else "readonly", "message": "玩家详细档案仅限内网访问" if self.public_masked else "仅加入内网用户可用"})
                 return
             q = (qs.get("q", [""])[0] or "").strip()
             if not q or len(q) > 64:
@@ -7501,11 +7749,34 @@ class StatusWebHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/rtd":
-            code, body = trigger_web_rtd(payload.get("steamid", ""), voter=payload.get("voter", ""))
+            raw_sid = str(payload.get("steamid", "") or "").strip()
+            if self.public_masked:
+                real_sid = resolve_public_rtd_token(raw_sid)
+                if not real_sid:
+                    self.send_json(400, {"ok": False, "status": "invalid_target", "message": "无效的玩家目标，请刷新页面后重试"})
+                    return
+                code, body = trigger_web_rtd(real_sid, voter=payload.get("voter", ""))
+                if isinstance(body, dict):
+                    body = dict(body)
+                    if body.get("player_name"):
+                        body["player_name"] = mask_player_name_short(body["player_name"])
+                    if body.get("detail"):
+                        body["detail"] = re.sub(
+                            r"与\s*(.+?)\s*互换位置",
+                            lambda m: f"与 {mask_player_name_short(m.group(1))} 互换位置",
+                            str(body["detail"]),
+                        )
+                    body["steamid"] = raw_sid
+                self.send_json(code, body)
+                return
+            code, body = trigger_web_rtd(raw_sid, voter=payload.get("voter", ""))
             self.send_json(code, body)
             return
 
         if is_admin_post:
+            if self.public_masked:
+                self.send_json(403, {"ok": False, "status": "lan_only", "message": "管理员控制台仅限内网用户访问"})
+                return
             client_ip = self._get_client_ip()
             if path == "/api/admin/login":
                 code, body, cookies = admin_console.complete_admin_login(
@@ -7870,6 +8141,9 @@ class StatusWebHandler(BaseHTTPRequestHandler):
             return
 
         # /api/chat: verify game server online quickly without blocking
+        if self.public_masked:
+            self.send_json(403, {"ok": False, "status": "lan_only", "message": "实时聊天传话功能仅限内网访问"})
+            return
         is_online = True
         try:
             c, d = call_bot_api("GET", "/api/status", timeout=1.5)
@@ -7889,6 +8163,10 @@ class StatusWebHandler(BaseHTTPRequestHandler):
         pass
 
 
+class PublicMaskedStatusWebHandler(StatusWebHandler):
+    public_masked = True
+
+
 class PublicReadonlyStatusWebHandler(StatusWebHandler):
     public_readonly = True
 
@@ -7901,6 +8179,7 @@ def main():
     servers = []
     threads = []
     bind_specs = [(host, BIND_PORT, StatusWebHandler, "private mesh only") for host in BIND_HOSTS]
+    bind_specs.append((PUBLIC_MASKED_HOST, PUBLIC_MASKED_PORT, PublicMaskedStatusWebHandler, "loopback public masked"))
     bind_specs.append((PUBLIC_READONLY_HOST, PUBLIC_READONLY_PORT, PublicReadonlyStatusWebHandler, "loopback public read-only"))
     for host, port, handler_cls, label in bind_specs:
         if host == "0.0.0.0":
