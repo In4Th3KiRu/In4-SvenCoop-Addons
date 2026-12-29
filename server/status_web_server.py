@@ -254,11 +254,12 @@ DEFAULT_ANNOUNCEMENTS = {
         {
             "date": "2026-12-29",
             "tag": "opt",
-            "tag_label": "隐私与安全",
-            "title": "公网域名状态站上线隐私打码与管理后台内网隔离",
+            "tag_label": "隐私与体验",
+            "title": "公网域名状态站上线隐私打码、内网隔离与移动端适配",
             "items": [
                 "升级公网域名状态站隐私保护：隐藏服务器地址，全站玩家昵称与头像自动打码。",
-                "实时聊天传话与管理员控制台收口为仅限加密内网访问。",
+                "实时聊天传话、投票 RTD、地图提名与管理员控制台收口为仅限加密内网访问。",
+                "全面优化手机端与小屏设备的页面布局、排行榜卡片与触控浏览体验。",
             ],
         },
         {
@@ -410,6 +411,8 @@ def get_announcements_payload(public_readonly=False, public_masked=False):
         items = []
         for it in (base["pinned"].get("items") or []):
             s = str(it or "").replace("，点击右上角「游戏服」地址即可复制控制台直连指令", "（公网页面已隐藏服务器地址）")
+            if "提名下局换图" in s or "网页投票 RTD" in s:
+                s = "在「总览」「排行榜」「地图池」可实时查看战况、榜单与地图清单；投票 RTD、地图提名、实时聊天与管理后台仅限加密内网访问。"
             s = re.sub(r"\b\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?\b", "[内网地址已隐藏]", s)
             items.append(s)
         base["pinned"] = {**base["pinned"], "items": items}
@@ -2108,7 +2111,7 @@ def build_overview(now_fn=time.time, public_readonly=False, public_masked=False)
                     p_role = ""
                 elif public_masked:
                     p_name = mask_player_name_short(p.get("name") or sid)
-                    p_sid = make_public_rtd_token(sid) if sid else ""
+                    p_sid = ""
                     p_role = ""
                 else:
                     p_name = str(p.get("name") or sid or "未知玩家")
@@ -2122,8 +2125,8 @@ def build_overview(now_fn=time.time, public_readonly=False, public_masked=False)
                     "minutes": int(p.get("minutes") or 0),
                     "prestige": int(p.get("prestige") or 0),
                     "level": int(p.get("level") or 1),
-                    "rtd_cooldown_left": 0 if public_readonly else left,
-                    "rtd_cooldown_until": 0.0 if public_readonly else round(until, 2),
+                    "rtd_cooldown_left": 0 if (public_readonly or public_masked) else left,
+                    "rtd_cooldown_until": 0.0 if (public_readonly or public_masked) else round(until, 2),
                 })
             game["players"] = enriched
             game["player_count"] = len(enriched)
@@ -2980,7 +2983,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
   @media (max-width: 920px) {
     .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   }
-  @media (max-width: 520px) {
+  @media (max-width: 359px) {
     .kpi-grid { grid-template-columns: 1fr; }
   }
 
@@ -4323,20 +4326,29 @@ INDEX_HTML = r"""<!DOCTYPE html>
   }
 
   /* ==================== Mobile Responsive Fixes (<= 720px) ==================== */
-  html, body { overflow-x: clip; }
+  html, body { overflow-x: clip; -webkit-tap-highlight-color: transparent; }
+  .player-table-wrap { -webkit-overflow-scrolling: touch; }
+  @media (hover: none), (max-width: 720px) {
+    .cursor-glow { display: none !important; }
+  }
   @media (max-width: 720px) {
-    .wrap { padding: 12px 12px 28px; }
+    .wrap {
+      padding: calc(12px + env(safe-area-inset-top, 0px)) calc(12px + env(safe-area-inset-right, 0px)) calc(28px + env(safe-area-inset-bottom, 0px)) calc(12px + env(safe-area-inset-left, 0px));
+    }
     .topbar {
       flex-direction: column;
       align-items: flex-start;
       gap: 10px;
+      margin-bottom: 16px;
       padding-bottom: 12px;
     }
     .brand {
       width: 100%;
       min-width: 0;
       align-items: flex-start;
+      gap: 10px;
     }
+    .brand-icon { width: 38px; height: 38px; border-radius: 10px; }
     .brand-title {
       font-size: 15px;
       line-height: 1.35;
@@ -4357,35 +4369,49 @@ INDEX_HTML = r"""<!DOCTYPE html>
       font-size: 11px;
     }
     .topbar-actions .chip-btn {
-      padding: 6px 9px;
+      padding: 7px 10px;
       font-size: 12px;
+      min-height: 34px;
     }
+    .section { margin-bottom: 16px; }
     .section-head {
       flex-wrap: wrap;
       gap: 8px;
       height: auto;
+      margin-bottom: 10px;
     }
+    .section-title { font-size: 14.5px; }
     .section-meta { flex-wrap: wrap; gap: 6px; }
+    .meta-pill { font-size: 11px; padding: 3px 8px; }
 
-    /* Show all 6 nav tabs cleanly in a 3x2 grid with zero clipping */
+    /* Compact 2x2 KPI cards on mobile */
+    .kpi-grid { gap: 10px; }
+    .kpi-card { padding: 12px 12px 11px; }
+    .kpi-head { font-size: 11.5px; margin-bottom: 6px; }
+    .kpi-val { font-size: 22px; }
+    .kpi-foot { font-size: 11px; gap: 4px; flex-wrap: wrap; }
+
+    /* Show all nav tabs cleanly in a 3-column grid with zero clipping */
     .main-nav {
       display: grid;
       grid-template-columns: repeat(3, minmax(0, 1fr));
       gap: 5px;
       padding: 5px;
+      margin-bottom: 14px;
     }
     .nav-btn {
       justify-content: center;
-      padding: 8px 4px;
+      padding: 9px 4px;
       font-size: 12px;
       gap: 4px;
       min-width: 0;
+      min-height: 36px;
     }
     .nav-btn svg { width: 13px; height: 13px; flex-shrink: 0; }
     .nav-badge { font-size: 10px; padding: 0 5px; }
     .nav-btn[data-view-btn="links"] { grid-column: 1 / -1; }
 
-    /* Online player table -> clean mobile cards so RTD button is always visible */
+    /* Online player table -> clean mobile cards */
     .players-online { min-width: 0 !important; }
     .players-online thead { display: none; }
     .players-online,
@@ -4421,6 +4447,92 @@ INDEX_HTML = r"""<!DOCTYPE html>
     }
     .players-online tbody td:nth-child(4)::before { content: "时长 "; color: var(--text-dim); }
     .players-online tbody td:nth-child(5) { order: 5; margin-left: auto; }
+
+    /* XP Top 20 rank table -> mobile cards (zero horizontal scroll) */
+    #topWrap .players { min-width: 0 !important; }
+    #topWrap .players thead { display: none; }
+    #topWrap .players,
+    #topWrap .players tbody { display: block; width: 100%; }
+    #topWrap .players tbody tr {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px 10px;
+      padding: 11px 12px;
+      border-bottom: 1px solid var(--border);
+    }
+    #topWrap .players tbody tr:last-child { border-bottom: 0; }
+    #topWrap .players tbody td {
+      display: block;
+      padding: 0 !important;
+      border: 0 !important;
+      width: auto !important;
+      text-align: left !important;
+    }
+    #topWrap .players tbody td:nth-child(1) { order: 1; flex: 0 0 auto; }
+    #topWrap .players tbody td:nth-child(2) { order: 2; flex: 1 1 140px; min-width: 0; }
+    #topWrap .players tbody td:nth-child(3) { order: 3; margin-left: auto; }
+    #topWrap .players tbody td:nth-child(4) {
+      order: 4;
+      font-size: 12px;
+      color: var(--text-muted);
+      padding-left: 2px !important;
+    }
+    #topWrap .players tbody td:nth-child(4)::before { content: "经验 "; color: var(--text-dim); }
+    #topWrap .players tbody td:nth-child(5) {
+      order: 5;
+      font-size: 12px;
+      color: var(--text-muted);
+      margin-left: auto;
+    }
+    #topWrap .players tbody td:nth-child(5)::before { content: "总击杀 "; color: var(--text-dim); }
+
+    /* Inputs, filters, map pool, wiki, changelog, banners & modals on mobile */
+    input[type="text"], input[type="search"], .map-search, .wiki-search, .chat-input {
+      font-size: 16px !important;
+    }
+    .map-toolbar, .wiki-toolbar {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 8px;
+    }
+    .map-search, .wiki-search { width: 100% !important; max-width: none !important; }
+    .map-cats, .wiki-tabs {
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .map-cat-btn, .wiki-tab-btn {
+      padding: 6px 10px;
+      font-size: 12px;
+      min-height: 32px;
+    }
+    .map-pill {
+      padding: 6px 10px;
+      font-size: 12px;
+    }
+    .split-maps .map-grid { max-height: 360px; }
+    .map-list-row {
+      flex-wrap: wrap;
+      gap: 6px 10px;
+      padding: 8px 0;
+    }
+    .cl-head {
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .enc-banner, .live-notice-bar {
+      padding: 10px 12px;
+      font-size: 12px;
+      line-height: 1.55;
+      align-items: flex-start;
+    }
+    .modal, .profile-modal {
+      width: calc(100vw - 24px) !important;
+      max-width: calc(100vw - 24px) !important;
+      max-height: 85dvh;
+      overflow-y: auto;
+      padding: 18px 16px;
+    }
   }
 </style>
 </head>
@@ -5279,7 +5391,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
             </div>
           </div>`;
 
-      const opCell = PUBLIC_READONLY
+      const opCell = HIDE_IDENTITY
         ? ""
         : `<td class="right">
             <button type="button" class="${btnClass}" data-rtd-sid="${escapeHtml(sid)}" data-rtd-name="${escapeHtml(nm)}" title="${escapeHtml(btnTitle)}">${btnInner}</button>
@@ -5301,11 +5413,11 @@ INDEX_HTML = r"""<!DOCTYPE html>
       <table class="players players-online">
         <thead>
           <tr>
-            <th>${PUBLIC_READONLY ? "在线ID（匿名）" : "玩家 ID"}</th>
+            <th>${PUBLIC_READONLY ? "在线ID（匿名）" : (PUBLIC_MASKED ? "在线玩家（已打码）" : "玩家 ID")}</th>
             <th>转生 / 等级</th>
             <th class="num">击杀</th>
             <th class="num">在线时长</th>
-            ${PUBLIC_READONLY ? "" : '<th class="right">操作</th>'}
+            ${HIDE_IDENTITY ? "" : '<th class="right">操作</th>'}
           </tr>
         </thead>
         <tbody>${rows}</tbody>
@@ -5839,8 +5951,8 @@ INDEX_HTML = r"""<!DOCTYPE html>
   }
 
   async function handleRtdClick(sid, playerName) {
-    if (PUBLIC_READONLY) {
-      showToast(RO_TIP);
+    if (PUBLIC_READONLY || PUBLIC_MASKED) {
+      showToast(PUBLIC_MASKED ? "网页投票 RTD 功能仅限内网用户使用" : RO_TIP);
       return;
     }
     if (!sid || inflightPlayers.has(sid)) return;
@@ -6297,8 +6409,9 @@ INDEX_HTML = r"""<!DOCTYPE html>
       const isCur = curMap && m.name.toLowerCase() === curMap;
       const isNom = noms.has(m.name.toLowerCase());
       const cls = isCur ? "current" : (isNom ? "nominated" : "");
-      if (PUBLIC_READONLY) {
-        return `<span class="map-pill ${cls}" style="cursor:default"${isCur ? ' title="当前加载"' : ""}>${isCur ? '<span class="cur-dot"></span>' : ""}${escapeHtml(m.name)}</span>`;
+      if (PUBLIC_READONLY || PUBLIC_MASKED) {
+        const roTip = isCur ? "当前正在游玩" : (PUBLIC_MASKED ? "地图提名仅限内网使用" : "");
+        return `<span class="map-pill ${cls}" style="cursor:default"${roTip ? ` title="${escapeHtml(roTip)}"` : ""}>${isCur ? '<span class="cur-dot"></span>' : ""}${escapeHtml(m.name)}${PUBLIC_MASKED && isNom ? " · 已提名" : ""}</span>`;
       }
       const tip = isCur ? "当前正在游玩" : "点击提名此地图到 RTV 候选";
       return `<button type="button" class="map-pill ${cls}" data-nom-map="${escapeHtml(m.name)}" title="${escapeHtml(tip)}">${isCur ? '<span class="cur-dot"></span>' : ""}${escapeHtml(m.name)}${isNom ? " · 已提名" : ""}</button>`;
@@ -6306,7 +6419,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
   }
 
   $("mapGrid").addEventListener("click", async (e) => {
-    if (PUBLIC_READONLY) return;
+    if (PUBLIC_READONLY || PUBLIC_MASKED) return;
     const btn = e.target.closest("button[data-nom-map]");
     if (!btn) return;
     const mapName = btn.dataset.nomMap;
@@ -6881,6 +6994,12 @@ INDEX_HTML = r"""<!DOCTYPE html>
 
   function applyPublicMaskedUi() {
     if (!PUBLIC_MASKED || PUBLIC_READONLY) return;
+    const overviewTitle = $("overviewTitle");
+    if (overviewTitle) overviewTitle.textContent = "当前在线玩家（隐私打码）";
+    const rtdCdPill = $("rtdCdPill");
+    if (rtdCdPill) rtdCdPill.innerHTML = '网页投票: <strong>仅限内网</strong>';
+    const mapNomHint = $("mapNomHint");
+    if (mapNomHint) mapNomHint.innerHTML = '网页提名 (nom) <strong>仅限内网使用</strong>';
     const topHintPill = $("topHintPill");
     if (topHintPill) topHintPill.textContent = "公网模式 · 玩家昵称与头像已打码保护";
     const actWdCol = $("actWdCol");
@@ -7215,6 +7334,11 @@ def render_index_html(public_readonly=False, public_masked=False):
     html = re.sub(r"/\*ADMIN_JS_START\*/.*?/\*ADMIN_JS_END\*/", "", html, flags=re.S)
     if public_masked and not public_readonly:
         html = re.sub(r"<!--RO_STRIP_ADDR_START-->.*?<!--RO_STRIP_ADDR_END-->", "", html, flags=re.S)
+        html = re.sub(r'<footer class="foot" id="pageFoot">.*?</footer>', "", html, flags=re.S)
+        html = html.replace('<h2 class="section-title" id="overviewTitle">在线玩家 &amp; 投票 RTD</h2>', '<h2 class="section-title" id="overviewTitle">当前在线玩家（隐私打码）</h2>', 1)
+        html = html.replace('<span class="meta-pill" id="rtdCdPill">RTD 冷却: <strong>3 分钟/人</strong></span>', '<span class="meta-pill" id="rtdCdPill">网页投票: <strong>仅限内网</strong></span>', 1)
+        html = html.replace('<h2 class="section-title">地图池检索 &amp; 提名</h2>', '<h2 class="section-title">地图池检索</h2>', 1)
+        html = html.replace('<span class="meta-pill" id="mapNomHint">点击地图即可 <strong>网页提名 (nom)</strong></span>', '<span class="meta-pill" id="mapNomHint">网页提名 (nom) <strong>仅限内网使用</strong></span>', 1)
         html = html.replace("127.0.0.1:27015", "").replace("127.0.0.1", "")
         return html.replace(
             "<script>\n(() => {",
@@ -7755,26 +7879,10 @@ class StatusWebHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/rtd":
-            raw_sid = str(payload.get("steamid", "") or "").strip()
             if self.public_masked:
-                real_sid = resolve_public_rtd_token(raw_sid)
-                if not real_sid:
-                    self.send_json(400, {"ok": False, "status": "invalid_target", "message": "无效的玩家目标，请刷新页面后重试"})
-                    return
-                code, body = trigger_web_rtd(real_sid, voter=payload.get("voter", ""))
-                if isinstance(body, dict):
-                    body = dict(body)
-                    if body.get("player_name"):
-                        body["player_name"] = mask_player_name_short(body["player_name"])
-                    if body.get("detail"):
-                        body["detail"] = re.sub(
-                            r"与\s*(.+?)\s*互换位置",
-                            lambda m: f"与 {mask_player_name_short(m.group(1))} 互换位置",
-                            str(body["detail"]),
-                        )
-                    body["steamid"] = raw_sid
-                self.send_json(code, body)
+                self.send_json(403, {"ok": False, "status": "lan_only", "message": "网页投票 RTD 功能仅限内网用户使用"})
                 return
+            raw_sid = str(payload.get("steamid", "") or "").strip()
             code, body = trigger_web_rtd(raw_sid, voter=payload.get("voter", ""))
             self.send_json(code, body)
             return
@@ -8126,6 +8234,9 @@ class StatusWebHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/nominate":
+            if self.public_masked:
+                self.send_json(403, {"ok": False, "status": "lan_only", "message": "地图提名 (nom) 功能仅限内网用户使用"})
+                return
             client_ip = self._get_client_ip()
             code, body = queue_web_nomination(
                 payload.get("map", ""),

@@ -857,9 +857,14 @@ class StatusWebTest(unittest.TestCase):
 
             with urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=2) as r:
                 html = r.read().decode("utf-8")
+                body_part = html.split("<script>", 1)[0]
                 self.assertIn("window.__SC_PUBLIC_MASKED__=true;", html)
-                self.assertNotIn("copyAddrBtn", html.split("<script>", 1)[0])
-                self.assertNotIn("127.0.0.1", html.split("<script>", 1)[0])
+                self.assertNotIn("copyAddrBtn", body_part)
+                self.assertNotIn("127.0.0.1", body_part)
+                self.assertNotIn('id="pageFoot"', body_part)
+                self.assertNotIn("每名玩家强制 RTD 独立冷却 180 秒", body_part)
+                self.assertIn("safe-area-inset", body_part)
+                self.assertIn("#topWrap .players", body_part)
                 self.assertIn("百科图鉴", html)
                 self.assertIn("chatRoOverlay", html)
 
@@ -885,8 +890,7 @@ class StatusWebTest(unittest.TestCase):
                 self.assertEqual(ov["chat_messages"], [])
                 self.assertEqual(ov["game"]["players"][0]["name"], "In***")
                 self.assertEqual(ov["game"]["players"][1]["name"], "老***")
-                self.assertTrue(ov["game"]["players"][0]["steamid"].startswith("pub_"))
-                pub_tok = ov["game"]["players"][0]["steamid"]
+                self.assertEqual(ov["game"]["players"][0]["steamid"], "")
 
             with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/activity", timeout=2) as r:
                 act = json.loads(r.read().decode("utf-8"))
@@ -900,14 +904,14 @@ class StatusWebTest(unittest.TestCase):
                     self.assertEqual(top["top"][0]["name"], "In***")
                     self.assertEqual(top["top"][0]["steamid"], "")
 
-            # Blocked endpoints on public masked domain
+            # Blocked endpoints on public masked domain (admin, avatar, profile, chat, rtd, nominate)
             for blocked_get in ("/api/admin/logs", "/api/admin/session", "/api/admin/steam/login", "/api/avatar?steamid=STEAM_0:1:12345", "/api/player?q=In4"):
                 with self.assertRaises(urllib.error.HTTPError) as ctx:
                     urllib.request.urlopen(f"http://127.0.0.1:{port}{blocked_get}", timeout=2)
                 self.assertEqual(ctx.exception.code, 403)
                 ctx.exception.close()
 
-            for blocked_post in ("/api/chat", "/api/admin/login", "/api/admin/restart"):
+            for blocked_post in ("/api/chat", "/api/rtd", "/api/nominate", "/api/admin/login", "/api/admin/restart"):
                 req = urllib.request.Request(
                     f"http://127.0.0.1:{port}{blocked_post}",
                     data=b"{}",
@@ -918,30 +922,3 @@ class StatusWebTest(unittest.TestCase):
                     urllib.request.urlopen(req, timeout=2)
                 self.assertEqual(ctx.exception.code, 403)
                 ctx.exception.close()
-
-            # /api/rtd rejects raw SteamID but accepts anonymous pub_ token and masks output
-            req_bad = urllib.request.Request(
-                f"http://127.0.0.1:{port}/api/rtd",
-                data=json.dumps({"steamid": "STEAM_0:1:12345"}).encode("utf-8"),
-                method="POST",
-                headers={"Content-Type": "application/json"},
-            )
-            with self.assertRaises(urllib.error.HTTPError) as ctx:
-                urllib.request.urlopen(req_bad, timeout=2)
-            self.assertEqual(ctx.exception.code, 400)
-            ctx.exception.close()
-
-            with patch.object(web, "trigger_web_rtd", return_value=(200, {"ok": True, "player_name": "In4Th3KiRu", "detail": "与 老王 互换位置", "steamid": "STEAM_0:1:12345"})) as m_rtd:
-                req_ok = urllib.request.Request(
-                    f"http://127.0.0.1:{port}/api/rtd",
-                    data=json.dumps({"steamid": pub_tok, "voter": "路人甲"}).encode("utf-8"),
-                    method="POST",
-                    headers={"Content-Type": "application/json"},
-                )
-                with urllib.request.urlopen(req_ok, timeout=2) as r:
-                    res_rtd = json.loads(r.read().decode("utf-8"))
-                    self.assertTrue(res_rtd["ok"])
-                    self.assertEqual(res_rtd["player_name"], "In***")
-                    self.assertEqual(res_rtd["detail"], "与 老*** 互换位置")
-                    self.assertEqual(res_rtd["steamid"], pub_tok)
-                m_rtd.assert_called_once_with("STEAM_0:1:12345", voter="路人甲")
