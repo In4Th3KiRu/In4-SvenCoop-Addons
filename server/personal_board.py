@@ -257,20 +257,8 @@ def build_board_payload(get_system_snapshot_fn, now_fn=time.time, allow_remote_g
 
 
 BOARD_FAVICON_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#172033"/>
-      <stop offset="100%" stop-color="#0b0f18"/>
-    </linearGradient>
-    <linearGradient id="ac" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#fbbf24"/>
-      <stop offset="100%" stop-color="#f97316"/>
-    </linearGradient>
-  </defs>
-  <rect x="2" y="2" width="60" height="60" rx="14" fill="url(#bg)" stroke="#f59e0b" stroke-opacity="0.55" stroke-width="2.2"/>
-  <rect x="16" y="18" width="12" height="28" rx="3" fill="url(#ac)"/>
-  <rect x="33" y="18" width="15" height="12" rx="3" fill="#38bdf8" fill-opacity="0.9"/>
-  <rect x="33" y="34" width="15" height="12" rx="3" fill="#e2e8f0" fill-opacity="0.88"/>
+  <rect x="2" y="2" width="60" height="60" rx="8" fill="#13161b" stroke="#30363d" stroke-width="2.5"/>
+  <text x="32" y="41" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="26" font-weight="700" fill="#e6edf3">I4</text>
 </svg>
 """
 
@@ -280,26 +268,24 @@ BOARD_HTML = """<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>In4Th3KiRu 个人看板 · 主机状态与开源项目</title>
+<title>In4Th3KiRu</title>
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <style>
   :root {
-    --bg: #0b0e14;
-    --bg-card: rgba(17, 22, 32, 0.84);
-    --bg-card-hover: rgba(22, 29, 43, 0.92);
-    --border: rgba(255, 255, 255, 0.08);
-    --border-accent: rgba(245, 158, 11, 0.34);
-    --text: #f1f5f9;
-    --text-muted: #94a3b8;
-    --text-dim: #64748b;
-    --accent: #f59e0b;
-    --sky: #38bdf8;
-    --ok: #22c55e;
-    --warn: #f59e0b;
-    --danger: #ef4444;
-    --radius: 14px;
-    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    --bg: #0d0f12;
+    --surface: #13161b;
+    --surface-hover: #181c23;
+    --border: #232830;
+    --border-strong: #323946;
+    --text: #e6edf3;
+    --text-secondary: #9aa4b2;
+    --text-muted: #687280;
+    --accent: #4c8bf5;
+    --ok: #2ea043;
+    --warn: #d29922;
+    --danger: #f85149;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
   }
   * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
   html, body {
@@ -308,430 +294,318 @@ BOARD_HTML = """<!DOCTYPE html>
     background: var(--bg);
     color: var(--text);
     font-family: var(--sans);
+    font-size: 14px;
+    line-height: 1.65;
     -webkit-font-smoothing: antialiased;
   }
-  body::before {
-    content: "";
-    position: fixed;
-    inset: 0;
-    z-index: 0;
-    pointer-events: none;
-    background:
-      radial-gradient(760px circle at 12% -10%, rgba(245, 158, 11, 0.12), transparent 60%),
-      radial-gradient(640px circle at 88% 8%, rgba(56, 189, 248, 0.09), transparent 58%),
-      linear-gradient(rgba(255, 255, 255, 0.025) 1px, transparent 1px),
-      linear-gradient(90deg, rgba(255, 255, 255, 0.025) 1px, transparent 1px);
-    background-size: auto, auto, 44px 44px, 44px 44px;
-  }
-  .wrap {
-    position: relative;
-    z-index: 1;
-    max-width: 1120px;
+  a { color: inherit; }
+
+  .container {
+    max-width: 820px;
     margin: 0 auto;
-    padding: calc(24px + env(safe-area-inset-top, 0px)) calc(20px + env(safe-area-inset-right, 0px)) calc(36px + env(safe-area-inset-bottom, 0px)) calc(20px + env(safe-area-inset-left, 0px));
+    padding: calc(36px + env(safe-area-inset-top, 0px)) calc(24px + env(safe-area-inset-right, 0px)) calc(48px + env(safe-area-inset-bottom, 0px)) calc(24px + env(safe-area-inset-left, 0px));
   }
 
-  /* Header */
-  .topbar {
+  /* Minimalist Blog Header */
+  .site-header {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 14px;
+    gap: 16px;
     padding-bottom: 18px;
-    margin-bottom: 24px;
     border-bottom: 1px solid var(--border);
   }
-  .brand {
+  .site-brand {
+    font-family: var(--mono);
+    font-size: 15px;
+    font-weight: 700;
+    letter-spacing: -0.2px;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .site-nav {
     display: flex;
     align-items: center;
-    gap: 13px;
-    min-width: 0;
+    gap: 20px;
+    font-size: 13px;
+    color: var(--text-secondary);
   }
-  .brand-icon {
-    width: 44px;
-    height: 44px;
-    border-radius: 12px;
-    background: linear-gradient(135deg, rgba(245, 158, 11, 0.22), rgba(56, 189, 248, 0.12));
-    border: 1px solid var(--border-accent);
-    display: grid;
-    place-items: center;
-    flex-shrink: 0;
+  .site-nav a, .site-nav button {
+    background: none;
+    border: 0;
+    color: inherit;
+    font: inherit;
+    text-decoration: none;
+    cursor: pointer;
+    padding: 2px 0;
+    transition: color 0.15s ease;
   }
-  .brand-title {
-    font-size: 18px;
+  .site-nav a:hover, .site-nav button:hover { color: var(--text); }
+
+  /* Author Intro (Personal Blog Hero) */
+  .intro {
+    padding: 36px 0 32px;
+    border-bottom: 1px solid var(--border);
+  }
+  .intro h1 {
+    font-size: 24px;
     font-weight: 700;
-    letter-spacing: 0.2px;
-    color: #f8fafc;
+    letter-spacing: -0.3px;
+    color: var(--text);
+    margin-bottom: 10px;
   }
-  .brand-sub {
+  .intro p {
+    color: var(--text-secondary);
+    font-size: 14.5px;
+    max-width: 640px;
+    margin-bottom: 14px;
+  }
+  .intro-meta {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 8px;
-    margin-top: 4px;
-    font-size: 12px;
+    gap: 8px 16px;
+    font-size: 12.5px;
     color: var(--text-muted);
+    font-family: var(--mono);
   }
-  .badge {
+  .status-inline {
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    padding: 2px 9px;
-    border-radius: 999px;
-    font-size: 11.5px;
-    font-weight: 600;
-    border: 1px solid transparent;
+    color: var(--text-secondary);
   }
-  .badge-ok {
-    background: rgba(34, 197, 94, 0.14);
-    border-color: rgba(34, 197, 94, 0.36);
-    color: #86efac;
-  }
-  .badge-ok .dot {
+  .status-dot {
     width: 7px;
     height: 7px;
     border-radius: 50%;
     background: var(--ok);
-    box-shadow: 0 0 8px var(--ok);
-  }
-  .badge-ro {
-    background: rgba(56, 189, 248, 0.12);
-    border-color: rgba(56, 189, 248, 0.32);
-    color: #7dd3fc;
-  }
-  .topbar-actions {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px;
-  }
-  .updated-text {
-    font-size: 12px;
-    color: var(--text-dim);
-    font-variant-numeric: tabular-nums;
-    margin-right: 4px;
-  }
-  .chip-btn {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 7px 12px;
-    min-height: 34px;
-    border-radius: 10px;
-    border: 1px solid var(--border);
-    background: rgba(20, 26, 38, 0.88);
-    color: var(--text);
-    font-size: 12.5px;
-    font-weight: 600;
-    cursor: pointer;
-    text-decoration: none;
-    transition: border-color 0.18s ease, background-color 0.18s ease, transform 0.16s ease;
-  }
-  .chip-btn:hover {
-    border-color: var(--border-accent);
-    background: rgba(28, 36, 52, 0.95);
-    transform: translateY(-1px);
+    flex-shrink: 0;
   }
 
-  /* Section */
-  .section { margin-bottom: 28px; }
+  /* Blog Sections */
+  .section {
+    padding: 32px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .section:last-of-type { border-bottom: 0; }
   .section-head {
     display: flex;
-    flex-wrap: wrap;
-    align-items: center;
+    align-items: baseline;
     justify-content: space-between;
-    gap: 10px;
-    margin-bottom: 14px;
+    gap: 12px;
+    margin-bottom: 16px;
   }
-  .section-title {
-    font-size: 15.5px;
-    font-weight: 700;
-    color: #f8fafc;
-    display: flex;
-    align-items: center;
-    gap: 8px;
+  .section-head h2 {
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 0.4px;
+    color: var(--text-secondary);
+    text-transform: uppercase;
   }
-  .section-title::before {
-    content: "";
-    width: 4px;
-    height: 15px;
-    border-radius: 99px;
-    background: linear-gradient(180deg, #fbbf24, #f97316);
-  }
-  .section-meta {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px;
-  }
-  .meta-pill {
+  .section-note {
     font-size: 12px;
     color: var(--text-muted);
-    background: rgba(17, 22, 32, 0.82);
-    border: 1px solid var(--border);
-    padding: 4px 10px;
-    border-radius: 999px;
+    font-family: var(--mono);
+    font-variant-numeric: tabular-nums;
   }
-  .meta-pill strong { color: var(--text); font-weight: 600; }
 
-  /* 4 KPI Cards */
-  .kpi-grid {
+  /* 4-Cell Hairline Host Metrics Grid */
+  .metrics-grid {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 14px;
-  }
-  @media (max-width: 920px) {
-    .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  }
-  @media (max-width: 359px) {
-    .kpi-grid { grid-template-columns: 1fr; }
-  }
-  .kpi-card {
-    background: var(--bg-card);
+    gap: 1px;
+    background: var(--border);
     border: 1px solid var(--border);
-    border-radius: var(--radius);
-    padding: 16px 16px 14px;
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
-    transition: border-color 0.2s ease, transform 0.2s ease;
+    border-radius: 6px;
+    overflow: hidden;
+  }
+  .metric-cell {
+    background: var(--surface);
+    padding: 16px 15px 14px;
     display: flex;
     flex-direction: column;
     justify-content: space-between;
-    min-height: 154px;
+    min-height: 134px;
   }
-  .kpi-card:hover {
-    border-color: rgba(245, 158, 11, 0.28);
-    transform: translateY(-2px);
+  .metric-label {
+    font-size: 12px;
+    color: var(--text-muted);
+    margin-bottom: 8px;
   }
-  .kpi-top {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    margin-bottom: 10px;
-  }
-  .kpi-label { font-size: 12.5px; color: var(--text-muted); font-weight: 500; }
-  .kpi-ico {
-    width: 30px;
-    height: 30px;
-    border-radius: 9px;
-    display: grid;
-    place-items: center;
-    border: 1px solid var(--border);
-  }
-  .kpi-ico.cpu { background: rgba(245, 158, 11, 0.14); border-color: rgba(245, 158, 11, 0.34); color: #fbbf24; }
-  .kpi-ico.mem { background: rgba(56, 189, 248, 0.14); border-color: rgba(56, 189, 248, 0.34); color: #38bdf8; }
-  .kpi-ico.disk { background: rgba(34, 197, 94, 0.14); border-color: rgba(34, 197, 94, 0.34); color: #4ade80; }
-  .kpi-ico.up { background: rgba(251, 191, 36, 0.12); border-color: rgba(251, 191, 36, 0.32); color: #fde68a; }
-
-  .kpi-val {
-    font-size: 27px;
-    font-weight: 700;
-    letter-spacing: -0.4px;
+  .metric-value {
+    font-family: var(--mono);
+    font-size: 22px;
+    font-weight: 600;
+    color: var(--text);
     font-variant-numeric: tabular-nums;
-    color: #f8fafc;
-    line-height: 1.15;
+    line-height: 1.2;
   }
-  .kpi-val .unit { font-size: 13px; font-weight: 500; color: var(--text-muted); margin-left: 3px; }
-  .kpi-val.uptime-val { font-size: 22px; letter-spacing: 0; }
-
+  .metric-value .unit {
+    font-size: 12px;
+    font-weight: 400;
+    color: var(--text-muted);
+    margin-left: 2px;
+  }
+  .metric-value.uptime-val {
+    font-size: 16px;
+    font-family: var(--sans);
+    font-weight: 600;
+    padding-top: 2px;
+  }
   .bar {
-    height: 6px;
-    border-radius: 999px;
-    background: rgba(255, 255, 255, 0.08);
-    overflow: hidden;
+    height: 3px;
+    background: #21262e;
     margin: 10px 0 8px;
+    overflow: hidden;
   }
   .bar-fill {
     height: 100%;
-    border-radius: 999px;
-    background: linear-gradient(90deg, #22c55e, #4ade80);
-    transition: width 0.35s ease;
+    background: var(--accent);
+    transition: width 0.3s ease;
   }
-  .bar-fill.warn { background: linear-gradient(90deg, #f59e0b, #fbbf24); }
-  .bar-fill.danger { background: linear-gradient(90deg, #ef4444, #f87171); }
-
-  .spark { width: 100%; height: 22px; display: block; margin-bottom: 6px; }
-  .kpi-foot {
+  .bar-fill.warn { background: var(--warn); }
+  .bar-fill.danger { background: var(--danger); }
+  .spark { width: 100%; height: 18px; display: block; margin-bottom: 6px; }
+  .metric-sub {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 6px;
     font-size: 11.5px;
-    color: var(--text-dim);
+    color: var(--text-muted);
+    font-family: var(--mono);
     font-variant-numeric: tabular-nums;
   }
-  .kpi-kv {
+  .metric-kv {
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 4px;
     margin-top: 10px;
-    padding-top: 10px;
-    border-top: 1px solid rgba(255, 255, 255, 0.06);
+    padding-top: 8px;
+    border-top: 1px solid var(--border);
   }
-  .kpi-kv-row {
+  .metric-kv-row {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    font-size: 12px;
-    color: var(--text-dim);
+    font-size: 11.5px;
+    color: var(--text-muted);
   }
-  .kpi-kv-row strong { color: #4ade80; font-weight: 600; }
+  .metric-kv-row strong {
+    font-weight: 500;
+    color: var(--text-secondary);
+    font-family: var(--mono);
+  }
+  .metric-kv-row strong.ok { color: #3fb950; }
 
-  /* 30-day Uptime Strip */
-  .uptime-panel {
-    margin-top: 14px;
-    background: var(--bg-card);
+  /* 30-day Uptime Strip (Minimal Inline Panel) */
+  .uptime-box {
+    margin-top: 12px;
+    background: var(--surface);
     border: 1px solid var(--border);
-    border-radius: var(--radius);
-    padding: 14px 16px;
+    border-radius: 6px;
+    padding: 12px 15px;
   }
-  .uptime-head {
+  .uptime-top {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    margin-bottom: 10px;
-    font-size: 12.5px;
+    font-size: 12px;
+    color: var(--text-muted);
+    margin-bottom: 9px;
   }
-  .uptime-title { color: var(--text-muted); font-weight: 600; }
-  .uptime-pct { color: #86efac; font-weight: 700; font-family: var(--mono); }
+  .uptime-top strong {
+    font-family: var(--mono);
+    font-weight: 600;
+    color: var(--text-secondary);
+  }
   .uptime-bars {
     display: grid;
     grid-template-columns: repeat(30, minmax(0, 1fr));
-    gap: 4px;
-    height: 22px;
+    gap: 3px;
+    height: 16px;
   }
   .up-cell {
-    border-radius: 4px;
-    background: rgba(148, 163, 184, 0.14);
-    transition: transform 0.15s ease, opacity 0.15s ease;
+    border-radius: 2px;
+    background: #1d222a;
   }
-  .up-cell.up { background: linear-gradient(180deg, #4ade80, #16a34a); }
-  .up-cell.miss { background: rgba(245, 158, 11, 0.55); }
-  .up-cell:hover { transform: scaleY(1.18); }
+  .up-cell.up { background: #2ea043; }
+  .up-cell.miss { background: #9e6a03; }
   .uptime-foot {
     display: flex;
     justify-content: space-between;
-    font-size: 11px;
-    color: var(--text-dim);
     margin-top: 7px;
+    font-size: 11px;
+    color: var(--text-muted);
+    font-family: var(--mono);
   }
 
-  /* GitHub Open Source Projects Grid */
-  .proj-grid {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 14px;
+  /* Open Source Repositories (Editorial Blog List) */
+  .repo-list {
+    border-top: 1px solid var(--border);
   }
-  @media (max-width: 760px) {
-    .proj-grid { grid-template-columns: 1fr; }
-  }
-  .proj-card {
-    display: flex;
-    flex-direction: column;
-    justify-content: space-between;
-    gap: 12px;
-    background: var(--bg-card);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    padding: 18px 18px 16px;
-    text-decoration: none;
-    color: inherit;
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
-    transition: transform 0.2s ease, border-color 0.2s ease, background-color 0.2s ease, box-shadow 0.2s ease;
-  }
-  .proj-card:hover {
-    transform: translateY(-2px);
-    background: var(--bg-card-hover);
-    border-color: var(--border-accent);
-    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.35);
-  }
-  .proj-head {
+  .repo-item {
     display: flex;
     align-items: flex-start;
     justify-content: space-between;
-    gap: 10px;
+    gap: 18px;
+    padding: 16px 6px;
+    border-bottom: 1px solid var(--border);
+    text-decoration: none;
+    transition: background-color 0.15s ease;
   }
-  .proj-name-wrap {
-    display: flex;
-    align-items: center;
-    gap: 9px;
-    min-width: 0;
+  .repo-item:hover {
+    background: var(--surface);
   }
-  .proj-ico {
-    width: 32px;
-    height: 32px;
-    border-radius: 9px;
-    display: grid;
-    place-items: center;
-    background: rgba(245, 158, 11, 0.12);
-    border: 1px solid rgba(245, 158, 11, 0.3);
-    color: #fbbf24;
-    flex-shrink: 0;
-  }
-  .proj-name {
-    font-size: 15px;
-    font-weight: 700;
-    color: #f8fafc;
+  .repo-main { min-width: 0; flex: 1; }
+  .repo-name {
     font-family: var(--mono);
-    word-break: break-all;
-  }
-  .proj-ext {
-    color: var(--text-dim);
-    flex-shrink: 0;
-    margin-top: 2px;
-    transition: color 0.18s ease, transform 0.18s ease;
-  }
-  .proj-card:hover .proj-ext { color: #fbbf24; transform: translate(2px, -2px); }
-  .proj-desc {
-    font-size: 13px;
-    line-height: 1.65;
-    color: var(--text-muted);
-  }
-  .proj-foot {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    padding-top: 10px;
-    border-top: 1px solid rgba(255, 255, 255, 0.06);
-    font-size: 12px;
-    color: var(--text-dim);
-  }
-  .proj-tags {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-  }
-  .proj-tag {
-    font-size: 11px;
-    padding: 2px 8px;
-    border-radius: 999px;
-    background: rgba(255, 255, 255, 0.05);
-    border: 1px solid rgba(255, 255, 255, 0.08);
-    color: #cbd5e1;
-  }
-  .proj-stats {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    font-variant-numeric: tabular-nums;
-  }
-  .proj-stat {
+    font-size: 14.5px;
+    font-weight: 600;
+    color: var(--text);
     display: inline-flex;
     align-items: center;
-    gap: 4px;
+    gap: 6px;
+    margin-bottom: 4px;
+    word-break: break-all;
   }
+  .repo-item:hover .repo-name { color: var(--accent); }
+  .repo-desc {
+    font-size: 13.5px;
+    color: var(--text-secondary);
+    line-height: 1.6;
+  }
+  .repo-tags {
+    margin-top: 6px;
+    font-size: 12px;
+    color: var(--text-muted);
+    font-family: var(--mono);
+  }
+  .repo-side {
+    flex-shrink: 0;
+    text-align: right;
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--text-muted);
+    font-variant-numeric: tabular-nums;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 4px;
+    padding-top: 2px;
+  }
+  .repo-arrow {
+    color: var(--text-muted);
+    transition: color 0.15s ease;
+  }
+  .repo-item:hover .repo-arrow { color: var(--accent); }
 
   /* Footer */
-  .foot {
-    margin-top: 30px;
-    padding-top: 16px;
+  .site-footer {
+    margin-top: 24px;
+    padding-top: 18px;
     border-top: 1px solid var(--border);
     display: flex;
     flex-wrap: wrap;
@@ -739,188 +613,168 @@ BOARD_HTML = """<!DOCTYPE html>
     justify-content: space-between;
     gap: 8px 16px;
     font-size: 12px;
-    color: var(--text-dim);
-  }
-  .foot a {
     color: var(--text-muted);
+    font-family: var(--mono);
+  }
+  .site-footer a {
+    color: var(--text-secondary);
     text-decoration: none;
   }
-  .foot a:hover { color: #fbbf24; text-decoration: underline; }
+  .site-footer a:hover {
+    color: var(--text);
+    text-decoration: underline;
+  }
 
-  /* Mobile Polish */
+  /* Responsive Mobile Layout */
   @media (max-width: 720px) {
-    .wrap {
-      padding: calc(14px + env(safe-area-inset-top, 0px)) calc(12px + env(safe-area-inset-right, 0px)) calc(28px + env(safe-area-inset-bottom, 0px)) calc(12px + env(safe-area-inset-left, 0px));
+    .container {
+      padding: calc(20px + env(safe-area-inset-top, 0px)) calc(14px + env(safe-area-inset-right, 0px)) calc(32px + env(safe-area-inset-bottom, 0px)) calc(14px + env(safe-area-inset-left, 0px));
     }
-    .topbar {
-      flex-direction: column;
-      align-items: flex-start;
+    .site-header {
+      flex-wrap: wrap;
       gap: 10px;
-      margin-bottom: 18px;
       padding-bottom: 14px;
     }
-    .brand-icon { width: 40px; height: 40px; }
-    .brand-title { font-size: 16px; }
-    .topbar-actions { width: 100%; justify-content: flex-start; }
-    .topbar-actions .updated-text { width: 100%; margin: 0 0 2px; font-size: 11px; }
-    .kpi-grid { gap: 10px; }
-    .kpi-card { padding: 12px 12px 11px; min-height: 138px; }
-    .kpi-val { font-size: 22px; }
-    .kpi-val.uptime-val { font-size: 17px; }
-    .kpi-foot { font-size: 11px; flex-wrap: wrap; }
-    .uptime-bars { gap: 2px; height: 18px; }
-    .proj-card { padding: 15px 14px 13px; }
-    .proj-name { font-size: 14px; }
-    .foot { flex-direction: column; align-items: flex-start; gap: 6px; }
+    .site-nav { gap: 14px; font-size: 12.5px; }
+    .intro { padding: 24px 0 22px; }
+    .intro h1 { font-size: 20px; }
+    .intro p { font-size: 13.5px; }
+    .section { padding: 24px 0; }
+    .section-head { flex-wrap: wrap; gap: 6px; }
+    .metrics-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .metric-cell { padding: 13px 12px 11px; min-height: 122px; }
+    .metric-value { font-size: 19px; }
+    .metric-value.uptime-val { font-size: 14.5px; }
+    .metric-sub { font-size: 11px; flex-wrap: wrap; }
+    .uptime-bars { gap: 2px; height: 14px; }
+    .repo-item {
+      flex-direction: column;
+      gap: 8px;
+      padding: 14px 2px;
+    }
+    .repo-side {
+      flex-direction: row;
+      align-items: center;
+      gap: 12px;
+      text-align: left;
+    }
+    .site-footer {
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 6px;
+    }
+  }
+  @media (max-width: 359px) {
+    .metrics-grid { grid-template-columns: 1fr; }
   }
 </style>
 </head>
 <body>
-<div class="wrap">
-  <header class="topbar">
-    <div class="brand">
-      <div class="brand-icon" aria-hidden="true">
-        <svg width="24" height="24" viewBox="0 0 64 64" fill="none">
-          <rect x="10" y="12" width="16" height="40" rx="4" fill="#fbbf24"/>
-          <rect x="32" y="12" width="22" height="17" rx="4" fill="#38bdf8"/>
-          <rect x="32" y="35" width="22" height="17" rx="4" fill="#e2e8f0" fill-opacity="0.9"/>
-        </svg>
-      </div>
-      <div style="min-width:0">
-        <h1 class="brand-title">In4Th3KiRu 个人看板</h1>
-        <div class="brand-sub">
-          <span class="badge badge-ok"><span class="dot"></span>运行正常</span>
-          <span class="badge badge-ro">只读状态展示</span>
-          <span>个人主机硬件探针与开源项目归档</span>
-        </div>
-      </div>
-    </div>
-    <div class="topbar-actions">
-      <span class="updated-text" id="updatedText">正在同步...</span>
-      <a class="chip-btn" id="ghProfileBtn" href="https://github.com/In4Th3KiRu" target="_blank" rel="noopener noreferrer">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.57.1.78-.25.78-.55v-2.16c-3.2.69-3.87-1.36-3.87-1.36-.52-1.33-1.28-1.68-1.28-1.68-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.68 0-1.25.45-2.28 1.18-3.08-.12-.29-.51-1.46.11-3.04 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.76 0c2.2-1.49 3.16-1.18 3.16-1.18.63 1.58.24 2.75.12 3.04.74.8 1.18 1.83 1.18 3.08 0 4.41-2.69 5.38-5.26 5.67.41.36.78 1.06.78 2.14v3.17c0 .31.21.66.79.55A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z"/></svg>
-        GitHub 主页
-      </a>
-      <button class="chip-btn" id="refreshBtn" type="button">
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>
-        刷新
-      </button>
-    </div>
+<div class="container">
+  <header class="site-header">
+    <a class="site-brand" href="/">In4Th3KiRu</a>
+    <nav class="site-nav" aria-label="页面导航">
+      <a href="#host">主机状态</a>
+      <a href="#projects">开源项目</a>
+      <a id="ghProfileBtn" href="https://github.com/In4Th3KiRu" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+      <button id="refreshBtn" type="button">刷新</button>
+    </nav>
   </header>
 
-  <!-- 板块 1：个人主机状态探针（4 项核心指标 + 30 天运行率） -->
-  <section class="section" aria-label="个人主机硬件状态">
+  <section class="intro" aria-label="个人简介">
+    <h1>In4Th3KiRu</h1>
+    <p>个人开发者主页。这里用于记录日常维护的 Linux 主机运行状态，并索引名下公开维护的开源代码仓库。</p>
+    <div class="intro-meta">
+      <span class="status-inline"><span class="status-dot" aria-hidden="true"></span>运行正常</span>
+      <span>节点：<span id="hostRegion">北京</span></span>
+      <span id="hostOs">Linux</span>
+      <span id="updatedText">同步中...</span>
+    </div>
+  </section>
+
+  <!-- 板块 1：主机状态（4 项核心指标 + 30 天在线记录） -->
+  <section class="section" id="host" aria-label="主机硬件状态">
     <div class="section-head">
-      <h2 class="section-title">个人主机状态探针</h2>
-      <div class="section-meta">
-        <span class="meta-pill">节点地区: <strong id="hostRegion">北京</strong></span>
-        <span class="meta-pill">运行环境: <strong id="hostOs">Linux</strong></span>
+      <h2>主机状态</h2>
+      <span class="section-note">每 10 秒自动只读同步</span>
+    </div>
+
+    <div class="metrics-grid">
+      <div class="metric-cell">
+        <div>
+          <div class="metric-label">CPU 使用率</div>
+          <div class="metric-value"><span id="cpuVal">--</span><span class="unit">%</span></div>
+          <div class="bar"><div class="bar-fill" id="cpuBar" style="width:0%"></div></div>
+          <svg class="spark" id="cpuSpark" viewBox="0 0 200 18" preserveAspectRatio="none"></svg>
+        </div>
+        <div class="metric-sub">
+          <span id="cpuCores">-- 核</span>
+          <span id="cpuLoad">--</span>
+        </div>
+      </div>
+
+      <div class="metric-cell">
+        <div>
+          <div class="metric-label">内存使用率</div>
+          <div class="metric-value"><span id="memVal">--</span><span class="unit">%</span></div>
+          <div class="bar"><div class="bar-fill" id="memBar" style="width:0%"></div></div>
+          <svg class="spark" id="memSpark" viewBox="0 0 200 18" preserveAspectRatio="none"></svg>
+        </div>
+        <div class="metric-sub">
+          <span id="memUsed">--</span>
+          <span id="memTotal">--</span>
+        </div>
+      </div>
+
+      <div class="metric-cell">
+        <div>
+          <div class="metric-label">硬盘剩余空间</div>
+          <div class="metric-value"><span id="diskFree">--</span><span class="unit">GB</span></div>
+          <div class="bar"><div class="bar-fill" id="diskBar" style="width:0%"></div></div>
+        </div>
+        <div class="metric-kv">
+          <div class="metric-kv-row"><span id="diskUsed">已用 --</span><strong id="diskPct">--</strong></div>
+          <div class="metric-kv-row"><span>总容量</span><strong id="diskTotal">--</strong></div>
+        </div>
+      </div>
+
+      <div class="metric-cell">
+        <div>
+          <div class="metric-label">开机时长</div>
+          <div class="metric-value uptime-val" id="uptimeVal">--</div>
+        </div>
+        <div class="metric-kv">
+          <div class="metric-kv-row"><span>监控服务</span><strong class="ok" id="svcState">正常运行</strong></div>
+          <div class="metric-kv-row"><span>数据状态</span><strong id="syncState">实时同步</strong></div>
+        </div>
       </div>
     </div>
 
-    <div class="kpi-grid">
-      <!-- 1. CPU 使用率 -->
-      <article class="kpi-card">
-        <div>
-          <div class="kpi-top">
-            <span class="kpi-label">CPU 使用率</span>
-            <span class="kpi-ico cpu" aria-hidden="true">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3"/></svg>
-            </span>
-          </div>
-          <div class="kpi-val"><span id="cpuVal">--</span><span class="unit">%</span></div>
-          <div class="bar"><div class="bar-fill" id="cpuBar" style="width:0%"></div></div>
-          <svg class="spark" id="cpuSpark" viewBox="0 0 200 22" preserveAspectRatio="none"></svg>
-        </div>
-        <div class="kpi-foot">
-          <span id="cpuCores">-- 核 CPU</span>
-          <span id="cpuLoad">负载 --</span>
-        </div>
-      </article>
-
-      <!-- 2. 内存使用率 -->
-      <article class="kpi-card">
-        <div>
-          <div class="kpi-top">
-            <span class="kpi-label">内存使用率</span>
-            <span class="kpi-ico mem" aria-hidden="true">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10v4M10 10v4M14 10v4M18 10v4"/></svg>
-            </span>
-          </div>
-          <div class="kpi-val"><span id="memVal">--</span><span class="unit">%</span></div>
-          <div class="bar"><div class="bar-fill" id="memBar" style="width:0%"></div></div>
-          <svg class="spark" id="memSpark" viewBox="0 0 200 22" preserveAspectRatio="none"></svg>
-        </div>
-        <div class="kpi-foot">
-          <span id="memUsed">已用 --</span>
-          <span id="memTotal">总计 --</span>
-        </div>
-      </article>
-
-      <!-- 3. 硬盘剩余空间 -->
-      <article class="kpi-card">
-        <div>
-          <div class="kpi-top">
-            <span class="kpi-label">硬盘剩余空间</span>
-            <span class="kpi-ico disk" aria-hidden="true">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 12H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/><line x1="6" y1="16" x2="6.01" y2="16"/><line x1="10" y1="16" x2="10.01" y2="16"/></svg>
-            </span>
-          </div>
-          <div class="kpi-val"><span id="diskFree">--</span><span class="unit">GB</span></div>
-          <div class="bar"><div class="bar-fill" id="diskBar" style="width:0%"></div></div>
-        </div>
-        <div class="kpi-kv">
-          <div class="kpi-kv-row"><span id="diskUsed">已用 --</span><span id="diskPct">占比 --</span></div>
-          <div class="kpi-kv-row"><span>系统盘总容量</span><span id="diskTotal" style="color:var(--text-muted)">--</span></div>
-        </div>
-      </article>
-
-      <!-- 4. 开机时长 -->
-      <article class="kpi-card">
-        <div>
-          <div class="kpi-top">
-            <span class="kpi-label">开机时长</span>
-            <span class="kpi-ico up" aria-hidden="true">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
-            </span>
-          </div>
-          <div class="kpi-val uptime-val" id="uptimeVal">--</div>
-        </div>
-        <div class="kpi-kv">
-          <div class="kpi-kv-row"><span>监控服务</span><strong id="svcState">正常运行</strong></div>
-          <div class="kpi-kv-row"><span>数据状态</span><strong id="syncState">实时同步</strong></div>
-        </div>
-      </article>
-    </div>
-
-    <div class="uptime-panel" aria-label="近 30 天主机运行状态">
-      <div class="uptime-head">
-        <span class="uptime-title">近 30 天主机在线心跳记录</span>
-        <span class="uptime-pct" id="uptimePct">100.0%</span>
+    <div class="uptime-box" aria-label="近 30 天主机运行记录">
+      <div class="uptime-top">
+        <span>近 30 天在线记录</span>
+        <strong id="uptimePct">100.0%</strong>
       </div>
       <div class="uptime-bars" id="uptimeBars"></div>
       <div class="uptime-foot">
         <span id="uptimeStart">30 天前</span>
-        <span id="uptimeSummary">持续稳定运行</span>
+        <span id="uptimeSummary">持续运行</span>
         <span>今日</span>
       </div>
     </div>
   </section>
 
-  <!-- 板块 2：个人公开开源项目看板（仅保留 GitHub 仓库直链） -->
-  <section class="section" aria-label="个人公开开源项目">
+  <!-- 板块 2：个人公开开源项目（仅保留 GitHub 仓库链接） -->
+  <section class="section" id="projects" aria-label="个人公开开源项目">
     <div class="section-head">
-      <h2 class="section-title">个人公开开源项目</h2>
-      <div class="section-meta">
-        <span class="meta-pill">公开仓库: <strong id="repoCnt">4</strong></span>
-        <span class="meta-pill">累计 Star: <strong id="starCnt">-</strong></span>
-      </div>
+      <h2>个人公开开源项目</h2>
+      <span class="section-note"><span id="repoCnt">4</span> 个仓库 · <span id="starCnt">-</span> Stars</span>
     </div>
-    <div class="proj-grid" id="projGrid"></div>
+    <div class="repo-list" id="projGrid"></div>
   </section>
 
-  <footer class="foot">
-    <span>&copy; 2026 In4Th3KiRu · 个人主页与开源项目展示看板（纯静态只读，不提供互动服务）</span>
+  <footer class="site-footer">
+    <span>&copy; 2026 In4Th3KiRu</span>
     <span id="icpSlot"></span>
   </footer>
 </div>
@@ -957,25 +811,25 @@ BOARD_HTML = """<!DOCTYPE html>
       svgEl.innerHTML = "";
       return;
     }
-    const w = 200, h = 22;
+    const w = 200, h = 18;
     const pts = values.map((v, i) => {
       const x = (i / (values.length - 1)) * w;
       const y = h - 2 - (Math.min(100, Math.max(0, Number(v) || 0)) / 100) * (h - 4);
       return `${x.toFixed(1)},${y.toFixed(1)}`;
     }).join(" ");
-    svgEl.innerHTML = `<polyline fill="none" stroke="${stroke}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" points="${pts}"/>`;
+    svgEl.innerHTML = `<polyline fill="none" stroke="${stroke}" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" points="${pts}"/>`;
   }
 
   function renderUptime(up) {
     const bars = $("uptimeBars");
     if (!bars || !up || !Array.isArray(up.days)) return;
-    $("uptimePct").textContent = `${Number(up.uptime_pct ?? 100).toFixed(1)}% 可用率`;
+    $("uptimePct").textContent = `${Number(up.uptime_pct ?? 100).toFixed(1)}%`;
     bars.innerHTML = up.days.map((d) => {
-      const label = d.status === "up" ? "运行正常" : (d.status === "miss" ? "无采样记录" : "未建站前");
+      const label = d.status === "up" ? "正常" : (d.status === "miss" ? "无记录" : "未启用");
       return `<div class="up-cell ${esc(d.status)}" title="${esc(d.date)} · ${label}"></div>`;
     }).join("");
     if (up.days.length) $("uptimeStart").textContent = up.days[0].date;
-    $("uptimeSummary").textContent = `已记录 ${Number(up.online_days || 0)} 天持续在线`;
+    $("uptimeSummary").textContent = `已记录 ${Number(up.online_days || 0)} 天`;
   }
 
   function renderProjects(proj) {
@@ -987,35 +841,18 @@ BOARD_HTML = """<!DOCTYPE html>
     if (proj.github_profile) $("ghProfileBtn").href = proj.github_profile;
 
     grid.innerHTML = items.map((p) => {
-      const tags = (Array.isArray(p.tags) ? p.tags : []).map((t) => `<span class="proj-tag">${esc(t)}</span>`).join("");
-      const upd = p.updated ? `<span>更新于 ${esc(p.updated)}</span>` : "";
+      const tags = (Array.isArray(p.tags) ? p.tags : []).join(" / ");
+      const upd = p.updated ? `<span>${esc(p.updated)}</span>` : "";
       return `
-        <a class="proj-card" href="${esc(p.url)}" target="_blank" rel="noopener noreferrer">
-          <div>
-            <div class="proj-head">
-              <div class="proj-name-wrap">
-                <span class="proj-ico" aria-hidden="true">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
-                </span>
-                <span class="proj-name">${esc(p.title || p.name)}</span>
-              </div>
-              <svg class="proj-ext" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" aria-hidden="true"><path d="M7 17 17 7"/><path d="M8 7h9v9"/></svg>
-            </div>
-            <p class="proj-desc" style="margin-top:10px">${esc(p.desc)}</p>
+        <a class="repo-item" href="${esc(p.url)}" target="_blank" rel="noopener noreferrer">
+          <div class="repo-main">
+            <div class="repo-name">${esc(p.title || p.name)} <span class="repo-arrow">↗</span></div>
+            <div class="repo-desc">${esc(p.desc)}</div>
+            <div class="repo-tags">${esc(tags)}</div>
           </div>
-          <div class="proj-foot">
-            <div class="proj-tags">${tags}</div>
-            <div class="proj-stats">
-              <span class="proj-stat" title="GitHub Stars">
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#fbbf24" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
-                ${Number(p.stars || 0)}
-              </span>
-              <span class="proj-stat" title="GitHub Forks">
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><circle cx="18" cy="6" r="3"/><path d="M18 9v1a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V9"/><path d="M12 12v3"/></svg>
-                ${Number(p.forks || 0)}
-              </span>
-              ${upd}
-            </div>
+          <div class="repo-side">
+            <span>★ ${Number(p.stars || 0)} · Fork ${Number(p.forks || 0)}</span>
+            ${upd}
           </div>
         </a>`;
     }).join("");
@@ -1030,23 +867,23 @@ BOARD_HTML = """<!DOCTYPE html>
     const cpu = Number(sys.cpu_percent || 0);
     $("cpuVal").textContent = cpu.toFixed(1);
     setBar($("cpuBar"), cpu);
-    $("cpuCores").textContent = `${sys.cpu_cores || 1} 核 CPU`;
-    const la = Array.isArray(sys.load_avg) ? sys.load_avg.map((x) => Number(x).toFixed(2)).join(" / ") : "--";
-    $("cpuLoad").textContent = "负载 " + la;
-    renderSpark($("cpuSpark"), sys.cpu_history || [], "#f59e0b");
+    $("cpuCores").textContent = `${sys.cpu_cores || 1} 核`;
+    const la = Array.isArray(sys.load_avg) ? sys.load_avg.map((x) => Number(x).toFixed(2)).join("/") : "--";
+    $("cpuLoad").textContent = la;
+    renderSpark($("cpuSpark"), sys.cpu_history || [], "#6b9df7");
 
     const mem = Number(sys.mem_percent || 0);
     $("memVal").textContent = mem.toFixed(1);
     setBar($("memBar"), mem);
-    $("memUsed").textContent = "已用 " + fmtBytes(sys.mem_used_bytes || 0);
-    $("memTotal").textContent = "总计 " + fmtBytes(sys.mem_total_bytes || 0);
-    renderSpark($("memSpark"), sys.mem_history || [], "#38bdf8");
+    $("memUsed").textContent = fmtBytes(sys.mem_used_bytes || 0);
+    $("memTotal").textContent = fmtBytes(sys.mem_total_bytes || 0);
+    renderSpark($("memSpark"), sys.mem_history || [], "#6b9df7");
 
     const freeGb = Number(sys.disk_free_bytes || 0) / (1024 ** 3);
     $("diskFree").textContent = freeGb.toFixed(freeGb >= 10 ? 1 : 2);
     setBar($("diskBar"), sys.disk_percent || 0);
     $("diskUsed").textContent = "已用 " + fmtBytes(sys.disk_used_bytes || 0);
-    $("diskPct").textContent = "占比 " + Number(sys.disk_percent || 0).toFixed(1) + "%";
+    $("diskPct").textContent = Number(sys.disk_percent || 0).toFixed(1) + "%";
     $("diskTotal").textContent = fmtBytes(sys.disk_total_bytes || 0);
 
     $("uptimeVal").textContent = sys.uptime_text || "--";
@@ -1059,11 +896,11 @@ BOARD_HTML = """<!DOCTYPE html>
     const icp = String(data.icp_number || "").trim();
     $("icpSlot").innerHTML = icp
       ? `<a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">${esc(icp)}</a>`
-      : "<span>个人学习与开源技术展示</span>";
+      : "<span>Personal Notes &amp; Open Source</span>";
 
     const dt = new Date();
     const pad = (n) => String(n).padStart(2, "0");
-    $("updatedText").textContent = `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())} ${pad(dt.getHours())}:${pad(dt.getMinutes())}:${pad(dt.getSeconds())} 同步`;
+    $("updatedText").textContent = `更新于 ${pad(dt.getHours())}:${pad(dt.getMinutes())}:${pad(dt.getSeconds())}`;
   }
 
   async function refresh() {
