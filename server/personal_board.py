@@ -358,17 +358,17 @@ BOARD_HTML = """<!DOCTYPE html>
   }
   .moon-col {
     position: sticky;
-    top: 84px;
+    top: clamp(110px, calc(50vh - 230px), 240px);
+    margin-top: 175px;
     display: flex;
     align-items: center;
     justify-content: center;
-    padding-top: 24px;
     pointer-events: none;
     user-select: none;
   }
   .moon-backdrop {
     width: 100%;
-    max-width: 460px;
+    max-width: 470px;
     aspect-ratio: 1 / 1;
     display: flex;
     align-items: center;
@@ -692,6 +692,7 @@ BOARD_HTML = """<!DOCTYPE html>
     .moon-col {
       order: -1;
       position: static;
+      margin-top: 0;
       padding: 20px 0 4px;
     }
     .moon-backdrop {
