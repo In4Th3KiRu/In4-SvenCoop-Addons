@@ -280,7 +280,7 @@ BOARD_HTML = """<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>In4 个人看板 · 主机状态与开源项目</title>
+<title>In4Th3KiRu 个人看板 · 主机状态与开源项目</title>
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <style>
   :root {
@@ -787,7 +787,7 @@ BOARD_HTML = """<!DOCTYPE html>
         </svg>
       </div>
       <div style="min-width:0">
-        <h1 class="brand-title">In4 个人看板</h1>
+        <h1 class="brand-title">In4Th3KiRu 个人看板</h1>
         <div class="brand-sub">
           <span class="badge badge-ok"><span class="dot"></span>运行正常</span>
           <span class="badge badge-ro">只读状态展示</span>
@@ -920,7 +920,7 @@ BOARD_HTML = """<!DOCTYPE html>
   </section>
 
   <footer class="foot">
-    <span>&copy; 2026 In4 · 个人主页与开源项目展示看板（纯静态只读，不提供互动服务）</span>
+    <span>&copy; 2026 In4Th3KiRu · 个人主页与开源项目展示看板（纯静态只读，不提供互动服务）</span>
     <span id="icpSlot"></span>
   </footer>
 </div>

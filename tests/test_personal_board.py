@@ -114,7 +114,7 @@ class PersonalBoardTest(unittest.TestCase):
             with urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=2) as r:
                 self.assertEqual(r.status, 200)
                 self.assertEqual(r.headers.get("X-Frame-Options"), "DENY")
-                self.assertIn("In4 个人看板", r.read().decode("utf-8"))
+                self.assertIn("In4Th3KiRu 个人看板", r.read().decode("utf-8"))
 
             with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/board", timeout=2) as r:
                 data = json.loads(r.read().decode("utf-8"))
