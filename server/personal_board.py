@@ -274,17 +274,18 @@ BOARD_HTML = """<!DOCTYPE html>
 <style>
   :root {
     --bg: #000000;
-    --surface: rgba(11, 13, 17, 0.84);
-    --surface-hover: rgba(18, 21, 28, 0.9);
-    --border: #1f242c;
-    --border-strong: #2d3440;
-    --text: #e6edf3;
-    --text-secondary: #9aa4b2;
-    --text-muted: #6e7785;
-    --accent: #4c8bf5;
-    --ok: #2ea043;
+    --surface: #0a0c0f;
+    --surface-hover: #11141a;
+    --border: #1c2026;
+    --border-strong: #2b313c;
+    --text: #ededee;
+    --text-secondary: #9a9fa8;
+    --text-muted: #626873;
+    --silver: #c8cfd8;
+    --silver-dim: #7b8492;
+    --ok: #3fb950;
     --warn: #d29922;
-    --danger: #f85149;
+    --danger: #e5534b;
     --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
     --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
   }
@@ -301,54 +302,13 @@ BOARD_HTML = """<!DOCTYPE html>
   }
   a { color: inherit; }
 
-  /* Fixed Moon Backdrop on Pure #000000 Space (never clips on scroll, iOS-safe) */
-  .moon-backdrop {
-    position: fixed;
-    inset: 0;
-    z-index: 0;
-    pointer-events: none;
-    overflow: hidden;
-    background: #000000;
-  }
-  .moon-backdrop img {
-    position: absolute;
-    right: clamp(16px, 4vw, 88px);
-    top: 50%;
-    transform: translateY(-50%);
-    width: min(40vw, 78vh, 680px);
-    height: auto;
-    display: block;
-    user-select: none;
-    -webkit-user-drag: none;
+  .shell {
+    max-width: 1160px;
+    margin: 0 auto;
+    padding: calc(28px + env(safe-area-inset-top, 0px)) calc(32px + env(safe-area-inset-right, 0px)) calc(56px + env(safe-area-inset-bottom, 0px)) calc(32px + env(safe-area-inset-left, 0px));
   }
 
-  .container {
-    position: relative;
-    z-index: 1;
-    max-width: 700px;
-    margin-left: clamp(28px, 6vw, 124px);
-    margin-right: auto;
-    padding: calc(36px + env(safe-area-inset-top, 0px)) calc(24px + env(safe-area-inset-right, 0px)) calc(56px + env(safe-area-inset-bottom, 0px)) calc(24px + env(safe-area-inset-left, 0px));
-  }
-  @media (min-width: 1120px) and (max-width: 1399px) {
-    .container {
-      max-width: min(680px, 52vw);
-      margin-left: clamp(20px, 3.5vw, 64px);
-    }
-  }
-  @media (max-width: 1119px) and (min-width: 721px) {
-    .container {
-      max-width: 720px;
-      margin: 0 auto;
-    }
-    .moon-backdrop img {
-      right: -6vw;
-      width: min(56vw, 540px);
-      opacity: 0.72;
-    }
-  }
-
-  /* Minimalist Blog Header */
+  /* Full-width Minimalist Blog Header */
   .site-header {
     display: flex;
     align-items: center;
@@ -359,16 +319,18 @@ BOARD_HTML = """<!DOCTYPE html>
   }
   .site-brand {
     font-family: var(--mono);
-    font-size: 15px;
-    font-weight: 700;
-    letter-spacing: -0.2px;
-    color: var(--text);
+    font-size: 13.5px;
+    font-weight: 600;
+    letter-spacing: 0.2px;
+    color: var(--text-secondary);
     text-decoration: none;
+    transition: color 0.15s ease;
   }
+  .site-brand:hover { color: var(--text); }
   .site-nav {
     display: flex;
     align-items: center;
-    gap: 20px;
+    gap: 24px;
     font-size: 13px;
     color: var(--text-secondary);
   }
@@ -384,50 +346,86 @@ BOARD_HTML = """<!DOCTYPE html>
   }
   .site-nav a:hover, .site-nav button:hover { color: var(--text); }
 
-  /* Author Intro (Personal Blog Hero) */
+  /* Balanced Editorial 2-Column Stage: Left Blog Stream + Right Sticky Moon */
+  .stage {
+    display: grid;
+    grid-template-columns: minmax(0, 620px) minmax(280px, 1fr);
+    gap: clamp(36px, 5vw, 84px);
+    align-items: start;
+  }
+  .content-col {
+    min-width: 0;
+  }
+  .moon-col {
+    position: sticky;
+    top: 84px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding-top: 24px;
+    pointer-events: none;
+    user-select: none;
+  }
+  .moon-backdrop {
+    width: 100%;
+    max-width: 460px;
+    aspect-ratio: 1 / 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .moon-backdrop img {
+    width: 100%;
+    height: auto;
+    display: block;
+    -webkit-user-drag: none;
+  }
+
+  /* Author Intro */
   .intro {
-    padding: 36px 0 32px;
+    padding: 44px 0 32px;
     border-bottom: 1px solid var(--border);
   }
   .intro h1 {
-    font-size: 24px;
+    font-size: 30px;
     font-weight: 700;
-    letter-spacing: -0.3px;
+    letter-spacing: -0.6px;
+    line-height: 1.2;
     color: var(--text);
-    margin-bottom: 10px;
+    margin-bottom: 12px;
   }
   .intro p {
     color: var(--text-secondary);
     font-size: 14.5px;
-    max-width: 640px;
-    margin-bottom: 14px;
+    line-height: 1.7;
+    margin-bottom: 18px;
   }
   .intro-meta {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 8px 16px;
-    font-size: 12.5px;
+    gap: 8px 18px;
+    font-size: 12px;
     color: var(--text-muted);
     font-family: var(--mono);
   }
   .status-inline {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: 7px;
     color: var(--text-secondary);
   }
   .status-dot {
-    width: 7px;
-    height: 7px;
+    width: 6px;
+    height: 6px;
     border-radius: 50%;
     background: var(--ok);
     flex-shrink: 0;
   }
 
-  /* Blog Sections */
+  /* Sections */
   .section {
-    padding: 32px 0;
+    padding: 34px 0;
     border-bottom: 1px solid var(--border);
   }
   .section:last-of-type { border-bottom: 0; }
@@ -439,9 +437,9 @@ BOARD_HTML = """<!DOCTYPE html>
     margin-bottom: 16px;
   }
   .section-head h2 {
-    font-size: 13px;
+    font-size: 12.5px;
     font-weight: 600;
-    letter-spacing: 0.4px;
+    letter-spacing: 0.8px;
     color: var(--text-secondary);
     text-transform: uppercase;
   }
@@ -452,10 +450,10 @@ BOARD_HTML = """<!DOCTYPE html>
     font-variant-numeric: tabular-nums;
   }
 
-  /* 4-Cell Hairline Host Metrics Grid */
+  /* Spacious 2x2 Hairline Host Metrics Grid (never cramped!) */
   .metrics-grid {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 1px;
     background: var(--border);
     border: 1px solid var(--border);
@@ -464,56 +462,69 @@ BOARD_HTML = """<!DOCTYPE html>
   }
   .metric-cell {
     background: var(--surface);
-    padding: 16px 15px 14px;
+    padding: 18px 20px 16px;
     display: flex;
     flex-direction: column;
     justify-content: space-between;
-    min-height: 134px;
+    min-height: 136px;
+  }
+  .metric-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 8px;
   }
   .metric-label {
     font-size: 12px;
     color: var(--text-muted);
-    margin-bottom: 8px;
+  }
+  .metric-tag {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--text-muted);
   }
   .metric-value {
     font-family: var(--mono);
-    font-size: 22px;
+    font-size: 26px;
     font-weight: 600;
     color: var(--text);
     font-variant-numeric: tabular-nums;
-    line-height: 1.2;
+    letter-spacing: -0.5px;
+    line-height: 1.15;
   }
   .metric-value .unit {
-    font-size: 12px;
+    font-size: 12.5px;
     font-weight: 400;
     color: var(--text-muted);
-    margin-left: 2px;
+    margin-left: 3px;
   }
   .metric-value.uptime-val {
-    font-size: 16px;
+    font-size: 19px;
     font-family: var(--sans);
     font-weight: 600;
-    padding-top: 2px;
+    letter-spacing: -0.2px;
+    padding-top: 4px;
   }
   .bar {
-    height: 3px;
-    background: #21262e;
-    margin: 10px 0 8px;
+    height: 2px;
+    background: #1d2128;
+    margin: 12px 0 8px;
     overflow: hidden;
   }
   .bar-fill {
     height: 100%;
-    background: var(--accent);
+    background: var(--silver);
     transition: width 0.3s ease;
   }
   .bar-fill.warn { background: var(--warn); }
   .bar-fill.danger { background: var(--danger); }
-  .spark { width: 100%; height: 18px; display: block; margin-bottom: 6px; }
+  .spark { width: 100%; height: 20px; display: block; margin-bottom: 6px; }
   .metric-sub {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 6px;
+    gap: 8px;
     font-size: 11.5px;
     color: var(--text-muted);
     font-family: var(--mono);
@@ -522,16 +533,16 @@ BOARD_HTML = """<!DOCTYPE html>
   .metric-kv {
     display: flex;
     flex-direction: column;
-    gap: 4px;
-    margin-top: 10px;
-    padding-top: 8px;
+    gap: 5px;
+    margin-top: 12px;
+    padding-top: 10px;
     border-top: 1px solid var(--border);
   }
   .metric-kv-row {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    font-size: 11.5px;
+    font-size: 12px;
     color: var(--text-muted);
   }
   .metric-kv-row strong {
@@ -539,15 +550,15 @@ BOARD_HTML = """<!DOCTYPE html>
     color: var(--text-secondary);
     font-family: var(--mono);
   }
-  .metric-kv-row strong.ok { color: #3fb950; }
+  .metric-kv-row strong.ok { color: var(--ok); }
 
-  /* 30-day Uptime Strip (Minimal Inline Panel) */
+  /* 30-day Uptime Strip */
   .uptime-box {
     margin-top: 12px;
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: 6px;
-    padding: 12px 15px;
+    padding: 14px 18px;
   }
   .uptime-top {
     display: flex;
@@ -556,7 +567,7 @@ BOARD_HTML = """<!DOCTYPE html>
     gap: 8px;
     font-size: 12px;
     color: var(--text-muted);
-    margin-bottom: 9px;
+    margin-bottom: 10px;
   }
   .uptime-top strong {
     font-family: var(--mono);
@@ -566,42 +577,40 @@ BOARD_HTML = """<!DOCTYPE html>
   .uptime-bars {
     display: grid;
     grid-template-columns: repeat(30, minmax(0, 1fr));
-    gap: 3px;
+    gap: 4px;
     height: 16px;
   }
   .up-cell {
     border-radius: 2px;
-    background: #1d222a;
+    background: #171a20;
   }
   .up-cell.up { background: #2ea043; }
   .up-cell.miss { background: #9e6a03; }
   .uptime-foot {
     display: flex;
     justify-content: space-between;
-    margin-top: 7px;
+    margin-top: 8px;
     font-size: 11px;
     color: var(--text-muted);
     font-family: var(--mono);
   }
 
-  /* Open Source Repositories (Editorial Blog List) */
+  /* Open Source Repositories (Editorial Blog Index) */
   .repo-list {
     border-top: 1px solid var(--border);
-    background: rgba(5, 6, 8, 0.72);
-    border-radius: 6px;
   }
   .repo-item {
     display: flex;
     align-items: flex-start;
     justify-content: space-between;
-    gap: 18px;
-    padding: 16px 10px;
+    gap: 20px;
+    padding: 18px 8px;
     border-bottom: 1px solid var(--border);
     text-decoration: none;
     transition: background-color 0.15s ease;
   }
   .repo-item:hover {
-    background: var(--surface-hover);
+    background: var(--surface);
   }
   .repo-main { min-width: 0; flex: 1; }
   .repo-name {
@@ -612,18 +621,17 @@ BOARD_HTML = """<!DOCTYPE html>
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    margin-bottom: 4px;
+    margin-bottom: 5px;
     word-break: break-all;
   }
-  .repo-item:hover .repo-name { color: var(--accent); }
   .repo-desc {
     font-size: 13.5px;
     color: var(--text-secondary);
-    line-height: 1.6;
+    line-height: 1.65;
   }
   .repo-tags {
-    margin-top: 6px;
-    font-size: 12px;
+    margin-top: 7px;
+    font-size: 11.5px;
     color: var(--text-muted);
     font-family: var(--mono);
   }
@@ -642,13 +650,16 @@ BOARD_HTML = """<!DOCTYPE html>
   }
   .repo-arrow {
     color: var(--text-muted);
-    transition: color 0.15s ease;
+    transition: color 0.15s ease, transform 0.15s ease;
   }
-  .repo-item:hover .repo-arrow { color: var(--accent); }
+  .repo-item:hover .repo-arrow {
+    color: var(--text);
+    transform: translate(2px, -2px);
+  }
 
-  /* Footer */
+  /* Full-width Minimal Footer */
   .site-footer {
-    margin-top: 24px;
+    margin-top: 32px;
     padding-top: 18px;
     border-top: 1px solid var(--border);
     display: flex;
@@ -669,49 +680,47 @@ BOARD_HTML = """<!DOCTYPE html>
     text-decoration: underline;
   }
 
-  /* Responsive Mobile Layout */
-  @media (max-width: 720px) {
-    .moon-backdrop img {
-      left: 50%;
-      right: auto;
-      top: calc(58px + env(safe-area-inset-top, 0px));
-      transform: translateX(-50%);
-      width: min(74vw, 300px);
-      opacity: 0.96;
+  /* Tablet & Mobile Responsive Layout */
+  @media (max-width: 960px) {
+    .shell {
+      padding: calc(18px + env(safe-area-inset-top, 0px)) calc(16px + env(safe-area-inset-right, 0px)) calc(40px + env(safe-area-inset-bottom, 0px)) calc(16px + env(safe-area-inset-left, 0px));
     }
-    .container {
-      max-width: 100%;
-      margin: 0 auto;
-      padding: calc(16px + env(safe-area-inset-top, 0px)) calc(14px + env(safe-area-inset-right, 0px)) calc(36px + env(safe-area-inset-bottom, 0px)) calc(14px + env(safe-area-inset-left, 0px));
+    .stage {
+      grid-template-columns: 1fr;
+      gap: 8px;
     }
+    .moon-col {
+      order: -1;
+      position: static;
+      padding: 20px 0 4px;
+    }
+    .moon-backdrop {
+      max-width: min(68vw, 270px);
+    }
+    .intro {
+      padding: 16px 0 24px;
+      text-align: left;
+    }
+    .intro h1 { font-size: 24px; }
+    .intro p { font-size: 14px; }
+    .section { padding: 26px 0; }
+  }
+  @media (max-width: 600px) {
     .site-header {
       flex-wrap: wrap;
       gap: 10px;
-      padding-bottom: 12px;
-      background: rgba(0, 0, 0, 0.72);
+      padding-bottom: 14px;
     }
-    .site-nav { gap: 14px; font-size: 12.5px; }
-    .intro {
-      padding: min(76vw, 310px) 0 22px;
-    }
-    .intro h1 { font-size: 20px; }
-    .intro p { font-size: 13.5px; }
-    .section {
-      padding: 24px 0;
-      background: linear-gradient(180deg, rgba(0, 0, 0, 0.78), rgba(0, 0, 0, 0.92));
-    }
-    .section-head { flex-wrap: wrap; gap: 6px; }
-    .metrics-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .metric-cell { padding: 13px 12px 11px; min-height: 122px; background: rgba(11, 13, 17, 0.9); }
-    .metric-value { font-size: 19px; }
-    .metric-value.uptime-val { font-size: 14.5px; }
+    .site-nav { gap: 16px; font-size: 12.5px; }
+    .metric-cell { padding: 14px 13px 12px; min-height: 124px; }
+    .metric-value { font-size: 21px; }
+    .metric-value.uptime-val { font-size: 15.5px; }
     .metric-sub { font-size: 11px; flex-wrap: wrap; }
-    .uptime-box { background: rgba(11, 13, 17, 0.9); }
     .uptime-bars { gap: 2px; height: 14px; }
     .repo-item {
       flex-direction: column;
       gap: 8px;
-      padding: 14px 8px;
+      padding: 16px 2px;
     }
     .repo-side {
       flex-direction: row;
@@ -723,7 +732,6 @@ BOARD_HTML = """<!DOCTYPE html>
       flex-direction: column;
       align-items: flex-start;
       gap: 6px;
-      background: rgba(0, 0, 0, 0.9);
     }
   }
   @media (max-width: 359px) {
@@ -732,12 +740,9 @@ BOARD_HTML = """<!DOCTYPE html>
 </style>
 </head>
 <body>
-<div class="moon-backdrop" aria-hidden="true">
-  <img src="/bg-moon.jpg" alt="" decoding="async" onerror="this.style.display='none'">
-</div>
-<div class="container">
+<div class="shell">
   <header class="site-header">
-    <a class="site-brand" href="/">In4Th3KiRu</a>
+    <a class="site-brand" href="/">in4th3kiru / notes</a>
     <nav class="site-nav" aria-label="页面导航">
       <a href="#host">主机状态</a>
       <a href="#projects">开源项目</a>
@@ -746,97 +751,119 @@ BOARD_HTML = """<!DOCTYPE html>
     </nav>
   </header>
 
-  <section class="intro" aria-label="个人简介">
-    <h1>In4Th3KiRu</h1>
-    <p>个人开发者主页。这里用于记录日常维护的 Linux 主机运行状态，并索引名下公开维护的开源代码仓库。</p>
-    <div class="intro-meta">
-      <span class="status-inline"><span class="status-dot" aria-hidden="true"></span>运行正常</span>
-      <span>节点：<span id="hostRegion">北京</span></span>
-      <span id="hostOs">Linux</span>
-      <span id="updatedText">同步中...</span>
-    </div>
-  </section>
-
-  <!-- 板块 1：主机状态（4 项核心指标 + 30 天在线记录） -->
-  <section class="section" id="host" aria-label="主机硬件状态">
-    <div class="section-head">
-      <h2>主机状态</h2>
-      <span class="section-note">每 10 秒自动只读同步</span>
-    </div>
-
-    <div class="metrics-grid">
-      <div class="metric-cell">
-        <div>
-          <div class="metric-label">CPU 使用率</div>
-          <div class="metric-value"><span id="cpuVal">--</span><span class="unit">%</span></div>
-          <div class="bar"><div class="bar-fill" id="cpuBar" style="width:0%"></div></div>
-          <svg class="spark" id="cpuSpark" viewBox="0 0 200 18" preserveAspectRatio="none"></svg>
+  <div class="stage">
+    <main class="content-col">
+      <section class="intro" aria-label="个人简介">
+        <h1>In4Th3KiRu</h1>
+        <p>记录个人 Linux 主机日常运行状态，以及公开维护的开源项目仓库。</p>
+        <div class="intro-meta">
+          <span class="status-inline"><span class="status-dot" aria-hidden="true"></span>运行正常</span>
+          <span>节点：<span id="hostRegion">北京</span></span>
+          <span id="hostOs">Linux</span>
+          <span id="updatedText">同步中...</span>
         </div>
-        <div class="metric-sub">
-          <span id="cpuCores">-- 核</span>
-          <span id="cpuLoad">--</span>
+      </section>
+
+      <!-- 板块 1：主机状态（2x2 舒展数据格 + 30 天在线记录） -->
+      <section class="section" id="host" aria-label="主机硬件状态">
+        <div class="section-head">
+          <h2>主机状态</h2>
+          <span class="section-note">每 10 秒自动只读同步</span>
         </div>
+
+        <div class="metrics-grid">
+          <div class="metric-cell">
+            <div>
+              <div class="metric-head">
+                <span class="metric-label">CPU 使用率</span>
+                <span class="metric-tag" id="cpuCores">-- 核</span>
+              </div>
+              <div class="metric-value"><span id="cpuVal">--</span><span class="unit">%</span></div>
+              <div class="bar"><div class="bar-fill" id="cpuBar" style="width:0%"></div></div>
+              <svg class="spark" id="cpuSpark" viewBox="0 0 200 20" preserveAspectRatio="none"></svg>
+            </div>
+            <div class="metric-sub">
+              <span>系统负载</span>
+              <span id="cpuLoad">--</span>
+            </div>
+          </div>
+
+          <div class="metric-cell">
+            <div>
+              <div class="metric-head">
+                <span class="metric-label">内存使用率</span>
+                <span class="metric-tag" id="memTotal">--</span>
+              </div>
+              <div class="metric-value"><span id="memVal">--</span><span class="unit">%</span></div>
+              <div class="bar"><div class="bar-fill" id="memBar" style="width:0%"></div></div>
+              <svg class="spark" id="memSpark" viewBox="0 0 200 20" preserveAspectRatio="none"></svg>
+            </div>
+            <div class="metric-sub">
+              <span>当前已用</span>
+              <span id="memUsed">--</span>
+            </div>
+          </div>
+
+          <div class="metric-cell">
+            <div>
+              <div class="metric-head">
+                <span class="metric-label">硬盘剩余空间</span>
+                <span class="metric-tag" id="diskPct">--</span>
+              </div>
+              <div class="metric-value"><span id="diskFree">--</span><span class="unit">GB</span></div>
+              <div class="bar"><div class="bar-fill" id="diskBar" style="width:0%"></div></div>
+            </div>
+            <div class="metric-kv">
+              <div class="metric-kv-row"><span>已用空间</span><strong id="diskUsed">--</strong></div>
+              <div class="metric-kv-row"><span>系统盘总容量</span><strong id="diskTotal">--</strong></div>
+            </div>
+          </div>
+
+          <div class="metric-cell">
+            <div>
+              <div class="metric-head">
+                <span class="metric-label">开机时长</span>
+                <span class="metric-tag">UPTIME</span>
+              </div>
+              <div class="metric-value uptime-val" id="uptimeVal">--</div>
+            </div>
+            <div class="metric-kv">
+              <div class="metric-kv-row"><span>监控服务</span><strong class="ok" id="svcState">正常运行</strong></div>
+              <div class="metric-kv-row"><span>数据状态</span><strong id="syncState">实时同步</strong></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="uptime-box" aria-label="近 30 天主机运行记录">
+          <div class="uptime-top">
+            <span>近 30 天在线记录</span>
+            <strong id="uptimePct">100.0%</strong>
+          </div>
+          <div class="uptime-bars" id="uptimeBars"></div>
+          <div class="uptime-foot">
+            <span id="uptimeStart">30 天前</span>
+            <span id="uptimeSummary">持续运行</span>
+            <span>今日</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- 板块 2：个人公开开源项目（仅保留 GitHub 仓库链接） -->
+      <section class="section" id="projects" aria-label="个人公开开源项目">
+        <div class="section-head">
+          <h2>个人公开开源项目</h2>
+          <span class="section-note"><span id="repoCnt">4</span> 个仓库 · <span id="starCnt">-</span> Stars</span>
+        </div>
+        <div class="repo-list" id="projGrid"></div>
+      </section>
+    </main>
+
+    <aside class="moon-col" aria-hidden="true">
+      <div class="moon-backdrop">
+        <img src="/bg-moon.jpg" alt="" decoding="async" onerror="this.style.display='none'">
       </div>
-
-      <div class="metric-cell">
-        <div>
-          <div class="metric-label">内存使用率</div>
-          <div class="metric-value"><span id="memVal">--</span><span class="unit">%</span></div>
-          <div class="bar"><div class="bar-fill" id="memBar" style="width:0%"></div></div>
-          <svg class="spark" id="memSpark" viewBox="0 0 200 18" preserveAspectRatio="none"></svg>
-        </div>
-        <div class="metric-sub">
-          <span id="memUsed">--</span>
-          <span id="memTotal">--</span>
-        </div>
-      </div>
-
-      <div class="metric-cell">
-        <div>
-          <div class="metric-label">硬盘剩余空间</div>
-          <div class="metric-value"><span id="diskFree">--</span><span class="unit">GB</span></div>
-          <div class="bar"><div class="bar-fill" id="diskBar" style="width:0%"></div></div>
-        </div>
-        <div class="metric-kv">
-          <div class="metric-kv-row"><span id="diskUsed">已用 --</span><strong id="diskPct">--</strong></div>
-          <div class="metric-kv-row"><span>总容量</span><strong id="diskTotal">--</strong></div>
-        </div>
-      </div>
-
-      <div class="metric-cell">
-        <div>
-          <div class="metric-label">开机时长</div>
-          <div class="metric-value uptime-val" id="uptimeVal">--</div>
-        </div>
-        <div class="metric-kv">
-          <div class="metric-kv-row"><span>监控服务</span><strong class="ok" id="svcState">正常运行</strong></div>
-          <div class="metric-kv-row"><span>数据状态</span><strong id="syncState">实时同步</strong></div>
-        </div>
-      </div>
-    </div>
-
-    <div class="uptime-box" aria-label="近 30 天主机运行记录">
-      <div class="uptime-top">
-        <span>近 30 天在线记录</span>
-        <strong id="uptimePct">100.0%</strong>
-      </div>
-      <div class="uptime-bars" id="uptimeBars"></div>
-      <div class="uptime-foot">
-        <span id="uptimeStart">30 天前</span>
-        <span id="uptimeSummary">持续运行</span>
-        <span>今日</span>
-      </div>
-    </div>
-  </section>
-
-  <!-- 板块 2：个人公开开源项目（仅保留 GitHub 仓库链接） -->
-  <section class="section" id="projects" aria-label="个人公开开源项目">
-    <div class="section-head">
-      <h2>个人公开开源项目</h2>
-      <span class="section-note"><span id="repoCnt">4</span> 个仓库 · <span id="starCnt">-</span> Stars</span>
-    </div>
-    <div class="repo-list" id="projGrid"></div>
-  </section>
+    </aside>
+  </div>
 
   <footer class="site-footer">
     <span>&copy; 2026 In4Th3KiRu</span>
@@ -867,7 +894,7 @@ BOARD_HTML = """<!DOCTYPE html>
   function setBar(el, pct) {
     const v = Math.min(100, Math.max(0, Number(pct) || 0));
     el.style.width = v.toFixed(1) + "%";
-    el.className = "bar-fill" + (v >= 85 ? " danger" : v >= 65 ? " warn" : "");
+    el.className = "bar-fill" + (v >= 90 ? " danger" : v >= 75 ? " warn" : "");
   }
 
   function renderSpark(svgEl, values, stroke) {
@@ -876,13 +903,13 @@ BOARD_HTML = """<!DOCTYPE html>
       svgEl.innerHTML = "";
       return;
     }
-    const w = 200, h = 18;
+    const w = 200, h = 20;
     const pts = values.map((v, i) => {
       const x = (i / (values.length - 1)) * w;
       const y = h - 2 - (Math.min(100, Math.max(0, Number(v) || 0)) / 100) * (h - 4);
       return `${x.toFixed(1)},${y.toFixed(1)}`;
     }).join(" ");
-    svgEl.innerHTML = `<polyline fill="none" stroke="${stroke}" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" points="${pts}"/>`;
+    svgEl.innerHTML = `<polyline fill="none" stroke="${stroke}" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" points="${pts}"/>`;
   }
 
   function renderUptime(up) {
@@ -932,23 +959,23 @@ BOARD_HTML = """<!DOCTYPE html>
     const cpu = Number(sys.cpu_percent || 0);
     $("cpuVal").textContent = cpu.toFixed(1);
     setBar($("cpuBar"), cpu);
-    $("cpuCores").textContent = `${sys.cpu_cores || 1} 核`;
-    const la = Array.isArray(sys.load_avg) ? sys.load_avg.map((x) => Number(x).toFixed(2)).join("/") : "--";
+    $("cpuCores").textContent = `${sys.cpu_cores || 1} 核 CPU`;
+    const la = Array.isArray(sys.load_avg) ? sys.load_avg.map((x) => Number(x).toFixed(2)).join(" / ") : "--";
     $("cpuLoad").textContent = la;
-    renderSpark($("cpuSpark"), sys.cpu_history || [], "#6b9df7");
+    renderSpark($("cpuSpark"), sys.cpu_history || [], "#8b949e");
 
     const mem = Number(sys.mem_percent || 0);
     $("memVal").textContent = mem.toFixed(1);
     setBar($("memBar"), mem);
     $("memUsed").textContent = fmtBytes(sys.mem_used_bytes || 0);
-    $("memTotal").textContent = fmtBytes(sys.mem_total_bytes || 0);
-    renderSpark($("memSpark"), sys.mem_history || [], "#6b9df7");
+    $("memTotal").textContent = "总计 " + fmtBytes(sys.mem_total_bytes || 0);
+    renderSpark($("memSpark"), sys.mem_history || [], "#8b949e");
 
     const freeGb = Number(sys.disk_free_bytes || 0) / (1024 ** 3);
     $("diskFree").textContent = freeGb.toFixed(freeGb >= 10 ? 1 : 2);
     setBar($("diskBar"), sys.disk_percent || 0);
-    $("diskUsed").textContent = "已用 " + fmtBytes(sys.disk_used_bytes || 0);
-    $("diskPct").textContent = Number(sys.disk_percent || 0).toFixed(1) + "%";
+    $("diskUsed").textContent = fmtBytes(sys.disk_used_bytes || 0);
+    $("diskPct").textContent = "已用 " + Number(sys.disk_percent || 0).toFixed(1) + "%";
     $("diskTotal").textContent = fmtBytes(sys.disk_total_bytes || 0);
 
     $("uptimeVal").textContent = sys.uptime_text || "--";
