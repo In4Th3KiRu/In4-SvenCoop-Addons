@@ -654,7 +654,7 @@ class StatusWebTest(unittest.TestCase):
                 self.assertEqual(a["changelog"][0]["date"], "2026-12-28")
                 self.assertTrue(len(a["changelog"]) >= 5)
 
-        self.assertEqual(web.DEFAULT_ANNOUNCEMENTS["changelog"][0]["date"], "2026-12-29")
+        self.assertEqual(web.DEFAULT_ANNOUNCEMENTS["changelog"][0]["date"], "2026-12-31")
         self.assertEqual(web.PUBLIC_MASKED_HOST, "127.0.0.1")
         self.assertEqual(web.PUBLIC_MASKED_PORT, 8082)
         self.assertNotIn("0.0.0.0", web.BIND_HOSTS)

@@ -132,6 +132,9 @@ void MapInit()
     g_SoundSystem.PrecacheSound("buttons/blip1.wav");
     g_SoundSystem.PrecacheSound("weapons/electro4.wav");
 
+    // 预缓存 12 号「猎头蟹大礼包」实体，防止第三方战役图触发 PF_precache_model 崩服
+    g_Game.PrecacheOther("monster_headcrab");
+
     for (uint i = 0; i < ALL_SOUNDS.length(); ++i)
     {
         string rel = SFX_DIR + ALL_SOUNDS[i];

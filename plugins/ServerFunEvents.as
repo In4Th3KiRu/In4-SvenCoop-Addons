@@ -133,6 +133,13 @@ void MapInit()
     g_SoundSystem.PrecacheSound("buttons/blip2.wav");
     g_SoundSystem.PrecacheSound("items/suitchargeok1.wav");
 
+    // 预缓存动态生成实体，防止 AoMDC 等不含原版实体的第三方战役图触发 PF_precache_model 崩服
+    g_Game.PrecacheOther("monster_headcrab");
+    g_Game.PrecacheOther("item_healthkit");
+    g_Game.PrecacheOther("item_battery");
+    g_Game.PrecacheOther("ammo_buckshot");
+    g_Game.PrecacheOther("ammo_556");
+
     SetWorldFloat("$f_sfe_gold_mult", 1.0f);
     SetWorldFloat("$f_sfe_xp_mult",   1.0f);
 
