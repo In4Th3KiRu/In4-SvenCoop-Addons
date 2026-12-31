@@ -192,9 +192,34 @@ CScheduledFunction@ g_saveTimer = null;
 CScheduledFunction@ g_webAdminTimer = null;
 const string WEB_PXP_ADMIN_FILE = "scripts/plugins/store/web_pxp_admin.txt";
 const string WEB_EVENT_RATES_FILE = "scripts/plugins/store/web_event_rates.cfg";
+const string NO_XP_FUNNEL_FILE = "scripts/plugins/store/pxp_no_funnel.txt";
+CCVar@ g_cvarXpFunnel = null;
+bool g_noXpFunnelFile = false;
 bool g_eventXpEnabled = false;
 int g_eventXpMult = 2;
 int g_eventRatesTick = 0;
+
+void LoadXpFunnelFlag()
+{
+    File@ f = g_FileSystem.OpenFile(NO_XP_FUNNEL_FILE, OpenFile::READ);
+    if (f is null || !f.IsOpen())
+    {
+        g_noXpFunnelFile = false;
+        return;
+    }
+    string line;
+    f.ReadLine(line);
+    f.Close();
+    line.Trim();
+    g_noXpFunnelFile = (line != "0");
+}
+
+bool IsXpFunnelEnabled()
+{
+    if (g_noXpFunnelFile) return false;
+    if (g_cvarXpFunnel !is null && g_cvarXpFunnel.GetInt() == 0) return false;
+    return true;
+}
 
 void LoadEventXpRates()
 {
@@ -237,6 +262,9 @@ void PluginInit()
 {
     g_Module.ScriptInfo.SetAuthor("In4_Server");
     g_Module.ScriptInfo.SetContactInfo("PlayerXP 4.2 - Prestige Stats (300 HP/AP) + 11 Skills + Titles/Auras");
+
+    @g_cvarXpFunnel = CCVar("xp_funnel", 1, "Enable XP funnel pool (1=on, 0=instant XP)", ConCommandFlag::AdminOnly);
+    LoadXpFunnelFlag();
 
     g_Hooks.RegisterHook(Hooks::Player::ClientPutInServer,     @OnJoin);
     g_Hooks.RegisterHook(Hooks::Player::ClientDisconnect,      @OnLeave);
@@ -313,6 +341,7 @@ void MapInit()
     @g_saveTimer = g_Scheduler.SetInterval("SaveAll",  SAVE_TICK, g_Scheduler.REPEAT_INFINITE_TIMES);
     @g_webAdminTimer = g_Scheduler.SetInterval("PollWebPxpAdmin", 0.5f, g_Scheduler.REPEAT_INFINITE_TIMES);
     LoadEventXpRates();
+    LoadXpFunnelFlag();
 }
 
 void PollWebPxpAdmin()
@@ -1927,6 +1956,17 @@ void AddXPWithFunnel(CBasePlayer@ p, XPProfile@ d, int totalGained)
 {
     if (p is null || d is null || totalGained <= 0) return;
 
+    if (!IsXpFunnelEnabled())
+    {
+        GrantXP(p, d, totalGained, false);
+        if (totalGained >= 5000 && g_Engine.time >= d.nextBurstSave)
+        {
+            d.nextBurstSave = g_Engine.time + 3.0f;
+            SaveProfile(d);
+        }
+        return;
+    }
+
     int directCap = NeedXP(d.level) / 2;
     if (directCap < 200) directCap = 200;
 
@@ -1984,16 +2024,26 @@ void DrainPool(CBasePlayer@ p, XPProfile@ d)
 
     if (d.pool > 0)
     {
-        const int need = NeedXP(d.level);
-        int pour = int(float(need) * 0.12f);
-        if (d.pool > need * 100) pour = int(float(need) * 0.50f);
-        else if (d.pool > need * 20) pour = int(float(need) * 0.25f);
-        if (pour < 50) pour = 50;
-        if (pour > d.pool) pour = d.pool;
+        if (!IsXpFunnelEnabled())
+        {
+            int flush = d.pool;
+            d.pool = 0;
+            GrantXP(p, d, flush, false);
+            d.dirty = true;
+        }
+        else
+        {
+            const int need = NeedXP(d.level);
+            int pour = int(float(need) * 0.12f);
+            if (d.pool > need * 100) pour = int(float(need) * 0.50f);
+            else if (d.pool > need * 20) pour = int(float(need) * 0.25f);
+            if (pour < 50) pour = 50;
+            if (pour > d.pool) pour = d.pool;
 
-        d.pool -= pour;
-        GrantXP(p, d, pour, false);
-        d.dirty = true;
+            d.pool -= pour;
+            GrantXP(p, d, pour, false);
+            d.dirty = true;
+        }
     }
 
     if (d.scorePool > 0.0f)
@@ -2696,9 +2746,10 @@ void ShowMyStats(CBasePlayer@ p, XPProfile@ d)
 {
     const int need = NeedXP(d.level);
     const int chain = LiveChain(d);
+    string poolInfo = IsXpFunnelEnabled() ? (" | 漏斗池: +" + d.pool + " XP") : "";
     Tell(p, "当前等级: " + FormatLevelTag(d.prestige, d.level)
         + " | 经验: " + d.xp + "/" + need
-        + " | 漏斗池: +" + d.pool + " XP"
+        + poolInfo
         + " | 可用转生币: " + d.coins + " 枚");
     Tell(p, "血甲上限: " + int(GetMaxHP(d)) + " HP (" + d.hpTier + "/" + MAX_STAT_TIER + "档) / "
         + int(GetMaxAP(d)) + " AP (" + d.apTier + "/" + MAX_STAT_TIER + "档)"

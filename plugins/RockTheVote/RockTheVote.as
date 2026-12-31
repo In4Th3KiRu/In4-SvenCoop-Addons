@@ -181,24 +181,44 @@ void reset() {
 
 void loadCrossPluginAfkState() {
 	CBaseEntity@ afkEnt = g_EntityFuncs.FindEntityByTargetname(null, "PlayerStatusPlugin");
-	
-	if (afkEnt is null) {
-		return;
-	}
-	
-	CustomKeyvalues@ customKeys = afkEnt.GetCustomKeyvalues();
+	CustomKeyvalues@ legacyKeys = (afkEnt !is null) ? afkEnt.GetCustomKeyvalues() : null;
 	
 	for ( int i = 1; i <= g_Engine.maxClients; i++ )
 	{
-		CustomKeyvalue key = customKeys.GetKeyvalue("$i_afk" + i);
-		if (key.Exists()) {
-			g_playerStates[i].afkTime = key.GetInteger();
+		CBasePlayer@ p = g_PlayerFuncs.FindPlayerByIndex(i);
+		if (p is null or !p.IsConnected()) {
+			g_playerStates[i].afkTime = 0;
+			continue;
 		}
 		
-		// don't count loading/disconnected players either
-		CustomKeyvalue key2 = customKeys.GetKeyvalue("$i_state" + i);
-		if (key2.Exists() && key2.GetInteger() > 0 && g_playerStates[i].afkTime == 0) {
-			g_playerStates[i].afkTime = 999;
+		bool hasAfkDetector = false;
+		CustomKeyvalues@ pkv = p.GetCustomKeyvalues();
+		if (pkv !is null && pkv.HasKeyvalue("$i_afk_status")) {
+			hasAfkDetector = true;
+			int st = pkv.GetKeyvalue("$i_afk_status").GetInteger();
+			if (st > 0) {
+				int sec = 120;
+				if (pkv.HasKeyvalue("$i_afk_sec")) {
+					sec = pkv.GetKeyvalue("$i_afk_sec").GetInteger();
+				}
+				g_playerStates[i].afkTime = (sec >= 60) ? sec : 120;
+			} else {
+				g_playerStates[i].afkTime = 0;
+			}
+		}
+		
+		if (!hasAfkDetector && legacyKeys !is null) {
+			string k1 = "$i_afk" + i;
+			if (legacyKeys.HasKeyvalue(k1)) {
+				g_playerStates[i].afkTime = legacyKeys.GetKeyvalue(k1).GetInteger();
+			}
+			// don't count loading/disconnected players either
+			string k2 = "$i_state" + i;
+			if (legacyKeys.HasKeyvalue(k2) && legacyKeys.GetKeyvalue(k2).GetInteger() > 0 && g_playerStates[i].afkTime == 0) {
+				g_playerStates[i].afkTime = 999;
+			}
+		} else if (!hasAfkDetector) {
+			g_playerStates[i].afkTime = 0;
 		}
 	}
 }
@@ -264,7 +284,7 @@ void autoStartRtvCheck() {
 	loadCrossPluginAfkState();
 
 	if (canAutoStartRtv()) {
-		startVote("(vote requirement lowered due to leaving/AFK players)");
+		startVote("(因玩家离线/挂机，所需投票人数已降低)");
 	}
 }
 
@@ -311,11 +331,29 @@ void game_end(string nextMap) {
 
 
 
+int getAfkPlayerCount() {
+	int count = 0;
+	for (int i = 1; i <= g_Engine.maxClients; i++) {
+		CBasePlayer@ p = g_PlayerFuncs.FindPlayerByIndex(i);
+		if (p is null or !p.IsConnected()) {
+			continue;
+		}
+		if (g_playerStates[i].afkTime >= 60) {
+			count++;
+		}
+	}
+	return count;
+}
+
 int getCurrentRtvCount(bool excludeAfks=true) {
 	int count = 0;
 
-	for (uint i = 0; i < g_playerStates.size(); i++) {
-		count += g_playerStates[i].didRtv and (g_playerStates[i].afkTime == 0 || !excludeAfks) ? 1 : 0;
+	for (int i = 1; i <= g_Engine.maxClients; i++) {
+		CBasePlayer@ p = g_PlayerFuncs.FindPlayerByIndex(i);
+		if (p is null or !p.IsConnected()) {
+			continue;
+		}
+		count += g_playerStates[i].didRtv and (g_playerStates[i].afkTime < 60 || !excludeAfks) ? 1 : 0;
 	}
 	
 	return count;
@@ -666,6 +704,14 @@ int tryRtv(CBasePlayer@ plr) {
 		return 2;
 	}
 	
+	loadCrossPluginAfkState();
+	g_playerStates[eidx].afkTime = 0;
+	CustomKeyvalues@ pkv = plr.GetCustomKeyvalues();
+	if (pkv !is null) {
+		pkv.SetKeyvalue("$i_afk_status", 0);
+		pkv.SetKeyvalue("$i_afk_sec", 0);
+	}
+	
 	if (g_playerStates[eidx].didRtv) {
 		g_PlayerFuncs.SayText(plr, "[RTV] " + getCurrentRtvCount() + " of " + getRequiredRtvCount() + " players until vote starts! You already rtv'd.\n");
 		return 2;
@@ -705,6 +751,8 @@ int unRtv(CBasePlayer@ plr) {
 		return 2;
 	}
 	
+	loadCrossPluginAfkState();
+	
 	if (!g_playerStates[eidx].didRtv) {
 		g_PlayerFuncs.SayText(plr, "[RTV] " + getCurrentRtvCount() + " of " + getRequiredRtvCount() + " players until vote starts! You haven't rtv'd yet.\n");
 		return 2;
@@ -722,9 +770,14 @@ void sayRtvCount(CBasePlayer@ plr=null) {
 	
 	if (plr !is null) {
 		msg += "  -" + plr.pev.netname;
-		if (g_playerStates[plr.entindex()].afkTime > 0) {
+		if (g_playerStates[plr.entindex()].afkTime >= 60) {
 			msg += " (AFK)";
 		}
+	}
+	
+	int afkCnt = getAfkPlayerCount();
+	if (afkCnt > 0) {
+		msg += " (已排除 " + afkCnt + " 名挂机玩家)";
 	}
 		
 	g_PlayerFuncs.ClientPrintAll(HUD_PRINTTALK, msg + "\n");
