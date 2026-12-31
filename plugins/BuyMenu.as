@@ -53,6 +53,7 @@ class Wallet
     int    in4AckSeq = 0;
     int    in4OpenSeq = 0;
     float  nextIn4Sync = 0.0f;
+    int    menuLang = 0; // 0=自动(无MetaHook弹英文), 1=中文, 2=英文
 }
 
 array<ShopItem@> g_items;
@@ -64,6 +65,10 @@ CTextMenu@ g_menuRoot   = null;
 CTextMenu@ g_menuGuns   = null;
 CTextMenu@ g_menuHeavy  = null;
 CTextMenu@ g_menuGear   = null;
+CTextMenu@ g_menuRootEn  = null;
+CTextMenu@ g_menuGunsEn  = null;
+CTextMenu@ g_menuHeavyEn = null;
+CTextMenu@ g_menuGearEn  = null;
 CScheduledFunction@ g_saveTimer  = null;
 CScheduledFunction@ g_bonusTimer = null;
 CScheduledFunction@ g_in4Timer   = null;
@@ -149,6 +154,10 @@ void Cleanup()
     UnregisterMenu(g_menuGuns);  @g_menuGuns  = null;
     UnregisterMenu(g_menuHeavy); @g_menuHeavy = null;
     UnregisterMenu(g_menuGear);  @g_menuGear  = null;
+    UnregisterMenu(g_menuRootEn);  @g_menuRootEn  = null;
+    UnregisterMenu(g_menuGunsEn);  @g_menuGunsEn  = null;
+    UnregisterMenu(g_menuHeavyEn); @g_menuHeavyEn = null;
+    UnregisterMenu(g_menuGearEn);  @g_menuGearEn  = null;
 }
 
 void UnregisterMenu(CTextMenu@ m)
@@ -291,6 +300,39 @@ void InitShopItems()
     g_items.insertLast(ShopItem("crowbar",  "撬棍 + 管钳近战套装",    "__MELEE__",           250, 2));
 }
 
+string ItemNameEn(const string& in id)
+{
+    if (id == "glock")     return "Glock 9mm";
+    if (id == "357")       return ".357 Revolver";
+    if (id == "eagle")     return "Desert Eagle";
+    if (id == "mp5")       return "MP5 SMG";
+    if (id == "uzi")       return "Dual UZI";
+    if (id == "shotgun")   return "SPAS-12 Shotgun";
+    if (id == "m16")       return "M16 + Grenade";
+    if (id == "sniper")    return "M40A1 Sniper";
+    if (id == "crossbow")  return "Explosive Crossbow";
+    if (id == "m249")      return "M249 SAW";
+    if (id == "minigun")   return "Minigun";
+    if (id == "rpg")       return "RPG Launcher";
+    if (id == "gauss")     return "Gauss Cannon";
+    if (id == "egon")      return "Egon Gluon Gun";
+    if (id == "hornet")    return "Hornet Gun";
+    if (id == "shock")     return "Shock Rifle";
+    if (id == "spore")     return "Spore Launcher";
+    if (id == "displacer") return "Displacer Cannon";
+    if (id == "snark")     return "Snarks";
+    if (id == "all")       return "[Core Pack] Top Guns";
+    if (id == "full")      return "[Full Pack] All Weapons";
+    if (id == "ammo")      return "Refill All Ammo";
+    if (id == "medkit")    return "Medkit + Full HP";
+    if (id == "armor")     return "Refill Full Armor";
+    if (id == "longjump")  return "LongJump Module";
+    if (id == "grapple")   return "Barnacle Grapple";
+    if (id == "grenade")   return "Grenades & Satchels";
+    if (id == "crowbar")   return "Crowbar + Wrench";
+    return id;
+}
+
 void BuildMenus()
 {
     // 彩色可读性优化: \y亮黄标题/价格  \w纯白物品名  \r亮红高光套餐  \d暗灰提示
@@ -335,6 +377,46 @@ void BuildMenus()
         }
     }
     g_menuGear.Register();
+
+    // Pure ASCII English menus for vanilla clients without MetaHook UTF-8 fonts
+    @g_menuRootEn = CTextMenu(@RootMenuCallback);
+    g_menuRootEn.SetTitle("=== Black Mesa Shop (!buy) ===\nQuick: !buy full / all | !buy cn\n");
+    g_menuRootEn.AddItem("Primary Guns", null);
+    g_menuRootEn.AddItem("Heavy & Special Weapons", null);
+    g_menuRootEn.AddItem("Gear, Ammo & Packs", null);
+    g_menuRootEn.AddItem("[Core Pack] Top Guns ($3000)", null);
+    g_menuRootEn.AddItem("[Full Pack] All Weapons ($10000)", null);
+    g_menuRootEn.AddItem("Rebuy Last Item (!rebuy)", null);
+    g_menuRootEn.AddItem("Check Balance (!money)", null);
+    g_menuRootEn.AddItem("[Free] Roll The Dice (!rtd)", null);
+    g_menuRootEn.Register();
+
+    @g_menuGunsEn = CTextMenu(@SubMenuCallback);
+    g_menuGunsEn.SetTitle("=== Primary Guns ===\n");
+    for (uint i = 0; i < g_items.length(); ++i)
+    {
+        if (g_items[i].category == 0)
+            g_menuGunsEn.AddItem(ItemNameEn(g_items[i].id) + "  $" + g_items[i].price, null);
+    }
+    g_menuGunsEn.Register();
+
+    @g_menuHeavyEn = CTextMenu(@SubMenuCallback);
+    g_menuHeavyEn.SetTitle("=== Heavy & Special ===\n");
+    for (uint i = 0; i < g_items.length(); ++i)
+    {
+        if (g_items[i].category == 1)
+            g_menuHeavyEn.AddItem(ItemNameEn(g_items[i].id) + "  $" + g_items[i].price, null);
+    }
+    g_menuHeavyEn.Register();
+
+    @g_menuGearEn = CTextMenu(@SubMenuCallback);
+    g_menuGearEn.SetTitle("=== Gear, Ammo & Packs ===\n");
+    for (uint i = 0; i < g_items.length(); ++i)
+    {
+        if (g_items[i].category == 2)
+            g_menuGearEn.AddItem(ItemNameEn(g_items[i].id) + "  $" + g_items[i].price, null);
+    }
+    g_menuGearEn.Register();
 }
 
 // ==================== 工具与双槽持久化存档 ====================
@@ -600,6 +682,30 @@ bool IsIn4Active(CBasePlayer@ p)
     return kv.GetKeyvalue("$i_in4_active").GetInteger() != 0;
 }
 
+bool HasMetaHookClient(CBasePlayer@ p)
+{
+    if (p is null || !p.IsConnected()) return false;
+    CustomKeyvalues@ kv = p.GetCustomKeyvalues();
+    if (kv is null) return false;
+    if (kv.HasKeyvalue("$i_in4_active") && kv.GetKeyvalue("$i_in4_active").GetInteger() != 0)
+        return true;
+    if (kv.HasKeyvalue("$i_sdiv_active") && kv.GetKeyvalue("$i_sdiv_active").GetInteger() != 0)
+        return true;
+    return false;
+}
+
+bool UseEnglishMenu(CBasePlayer@ p)
+{
+    if (p is null) return false;
+    Wallet@ w = GetWallet(p);
+    if (w !is null)
+    {
+        if (w.menuLang == 1) return false;
+        if (w.menuLang == 2) return true;
+    }
+    return !HasMetaHookClient(p);
+}
+
 int ItemIndexById(const string& in id)
 {
     if (id.IsEmpty()) return 0;
@@ -808,7 +914,9 @@ ShopItem@ FindItem(const string& in key)
     {
         string lowName = g_items[i].name;
         lowName.ToLowercase();
-        if (g_items[i].id.Find(q) != String::INVALID_INDEX || lowName.Find(q) != String::INVALID_INDEX)
+        string lowEn = ItemNameEn(g_items[i].id);
+        lowEn.ToLowercase();
+        if (g_items[i].id.Find(q) != String::INVALID_INDEX || lowName.Find(q) != String::INVALID_INDEX || lowEn.Find(q) != String::INVALID_INDEX)
             return g_items[i];
     }
     return null;
@@ -961,7 +1069,10 @@ void ExecuteBuyInternal(CBasePlayer@ p, const string& in itemId, int reqIdx, boo
     if (w.money < finalPrice)
     {
         g_SoundSystem.EmitSoundDyn(p.edict(), CHAN_ITEM, "buttons/button10.wav", 0.75f, ATTN_NORM, 0, PITCH_NORM);
-        Tell(p, "金币不足！购买 " + it.name + " 需要 $" + finalPrice + "，你当前仅有 $" + w.money + "。");
+        if (UseEnglishMenu(p))
+            g_PlayerFuncs.ClientPrint(p, HUD_PRINTTALK, "[Shop] Not enough gold for " + ItemNameEn(it.id) + " (need $" + finalPrice + ", have $" + w.money + ").\n");
+        else
+            Tell(p, "金币不足！购买 " + it.name + " 需要 $" + finalPrice + "，你当前仅有 $" + w.money + "。");
         SyncIn4BuySnapshot(p, w);
         if (fromIn4) PushIn4BuyAck(p, w, 1, ackIdx);
         return;
@@ -976,8 +1087,16 @@ void ExecuteBuyInternal(CBasePlayer@ p, const string& in itemId, int reqIdx, boo
     ShowMoneyHUD(p, w, false);
     if (fromIn4) PushIn4BuyAck(p, w, 0, ackIdx);
     g_SoundSystem.EmitSoundDyn(p.edict(), CHAN_ITEM, "items/gunpickup2.wav", 0.80f, ATTN_NORM, 0, PITCH_NORM);
-    string disc = w.hasBounty ? " [赏金8折]" : "";
-    Tell(p, "已购买 " + it.name + disc + " (-$" + finalPrice + ")，剩余金币: $" + w.money);
+    if (UseEnglishMenu(p))
+    {
+        string discEn = w.hasBounty ? " [20% off]" : "";
+        g_PlayerFuncs.ClientPrint(p, HUD_PRINTTALK, "[Shop] Bought " + ItemNameEn(it.id) + discEn + " (-$" + finalPrice + ") | Balance: $" + w.money + "\n");
+    }
+    else
+    {
+        string disc = w.hasBounty ? " [赏金8折]" : "";
+        Tell(p, "已购买 " + it.name + disc + " (-$" + finalPrice + ")，剩余金币: $" + w.money);
+    }
 }
 
 // ==================== 静态菜单回调（延迟调度防崩服） ====================
@@ -988,10 +1107,14 @@ void OpenMenuDelayed(EHandle hPlr, int menuId)
     CBasePlayer@ p = cast<CBasePlayer@>(hPlr.GetEntity());
     if (p is null || !p.IsConnected()) return;
 
-    if (menuId == 0 && g_menuRoot !is null)       g_menuRoot.Open(25, 0, p);
-    else if (menuId == 1 && g_menuGuns !is null)  g_menuGuns.Open(25, 0, p);
-    else if (menuId == 2 && g_menuHeavy !is null) g_menuHeavy.Open(25, 0, p);
-    else if (menuId == 3 && g_menuGear !is null)  g_menuGear.Open(25, 0, p);
+    if (menuId == 0 && g_menuRoot !is null)         g_menuRoot.Open(25, 0, p);
+    else if (menuId == 1 && g_menuGuns !is null)    g_menuGuns.Open(25, 0, p);
+    else if (menuId == 2 && g_menuHeavy !is null)   g_menuHeavy.Open(25, 0, p);
+    else if (menuId == 3 && g_menuGear !is null)    g_menuGear.Open(25, 0, p);
+    else if (menuId == 10 && g_menuRootEn !is null) g_menuRootEn.Open(25, 0, p);
+    else if (menuId == 11 && g_menuGunsEn !is null) g_menuGunsEn.Open(25, 0, p);
+    else if (menuId == 12 && g_menuHeavyEn !is null) g_menuHeavyEn.Open(25, 0, p);
+    else if (menuId == 13 && g_menuGearEn !is null) g_menuGearEn.Open(25, 0, p);
 }
 
 void DelayedBuy(EHandle hPlr, string itemId)
@@ -1014,9 +1137,11 @@ void RootMenuCallback(CTextMenu@ pMenu, CBasePlayer@ pPlayer, int iSlot, const C
 {
     if (pPlayer is null || pItem is null) return;
     EHandle hp(pPlayer);
-    if (iSlot == 1)      g_Scheduler.SetTimeout("OpenMenuDelayed", 0.05f, hp, 1);
-    else if (iSlot == 2) g_Scheduler.SetTimeout("OpenMenuDelayed", 0.05f, hp, 2);
-    else if (iSlot == 3) g_Scheduler.SetTimeout("OpenMenuDelayed", 0.05f, hp, 3);
+    bool isEn = (pMenu is g_menuRootEn);
+    int baseId = isEn ? 10 : 0;
+    if (iSlot == 1)      g_Scheduler.SetTimeout("OpenMenuDelayed", 0.05f, hp, baseId + 1);
+    else if (iSlot == 2) g_Scheduler.SetTimeout("OpenMenuDelayed", 0.05f, hp, baseId + 2);
+    else if (iSlot == 3) g_Scheduler.SetTimeout("OpenMenuDelayed", 0.05f, hp, baseId + 3);
     else if (iSlot == 4) g_Scheduler.SetTimeout("DelayedBuy",      0.05f, hp, "all");
     else if (iSlot == 5) g_Scheduler.SetTimeout("DelayedBuy",      0.05f, hp, "full");
     else if (iSlot == 6)
@@ -1024,6 +1149,8 @@ void RootMenuCallback(CTextMenu@ pMenu, CBasePlayer@ pPlayer, int iSlot, const C
         Wallet@ w = GetWallet(pPlayer);
         if (w !is null && !w.lastBuyId.IsEmpty())
             g_Scheduler.SetTimeout("DelayedBuy", 0.05f, hp, w.lastBuyId);
+        else if (isEn)
+            g_PlayerFuncs.ClientPrint(pPlayer, HUD_PRINTTALK, "[Shop] No previous purchase yet. Try !buy full or !buy all.\n");
         else
             Tell(pPlayer, "你还没有购买记录，请先购买任意物品。");
     }
@@ -1033,8 +1160,16 @@ void RootMenuCallback(CTextMenu@ pMenu, CBasePlayer@ pPlayer, int iSlot, const C
         if (w !is null)
         {
             SyncBounty(w, true);
-            string bTag = w.hasBounty ? " | 赏金猎人已启用(3倍杀怪金+商店8折)" : "";
-            Tell(pPlayer, "当前账户余额: $" + w.money + "（基础杀怪 +$" + KILL_REWARD + "，永久存档" + bTag + "）");
+            if (isEn)
+            {
+                string bTagEn = w.hasBounty ? " | Bounty Hunter ON (3x gold + 20% off)" : "";
+                g_PlayerFuncs.ClientPrint(pPlayer, HUD_PRINTTALK, "[Shop] Balance: $" + w.money + bTagEn + "\n");
+            }
+            else
+            {
+                string bTag = w.hasBounty ? " | 赏金猎人已启用(3倍杀怪金+商店8折)" : "";
+                Tell(pPlayer, "当前账户余额: $" + w.money + "（基础杀怪 +$" + KILL_REWARD + "，永久存档" + bTag + "）");
+            }
         }
     }
     else if (iSlot == 8)
@@ -1049,7 +1184,7 @@ void SubMenuCallback(CTextMenu@ pMenu, CBasePlayer@ pPlayer, int iSlot, const CT
     string label = pItem.m_szName;
     for (uint i = 0; i < g_items.length(); ++i)
     {
-        if (label.Find(g_items[i].name) != String::INVALID_INDEX)
+        if (label.Find(g_items[i].name) != String::INVALID_INDEX || label.Find(ItemNameEn(g_items[i].id)) != String::INVALID_INDEX)
         {
             g_Scheduler.SetTimeout("DelayedBuy", 0.05f, EHandle(pPlayer), g_items[i].id);
             return;
@@ -1095,14 +1230,26 @@ HookReturnCode OnChat(SayParameters@ args)
                     return HOOK_HANDLED;
                 }
             }
-            g_Scheduler.SetTimeout("OpenMenuDelayed", 0.05f, EHandle(p), 0);
+            g_Scheduler.SetTimeout("OpenMenuDelayed", 0.05f, EHandle(p), UseEnglishMenu(p) ? 10 : 0);
         }
         else
         {
             string arg1 = cmd[1];
             arg1.ToLowercase();
-            if (arg1 == "fallback" || arg1 == "menu" || arg1 == "classic")
+            if (arg1 == "cn" || arg1 == "zh")
+            {
+                Wallet@ w = GetWallet(p);
+                if (w !is null) w.menuLang = 1;
                 g_Scheduler.SetTimeout("OpenMenuDelayed", 0.05f, EHandle(p), 0);
+            }
+            else if (arg1 == "en")
+            {
+                Wallet@ w = GetWallet(p);
+                if (w !is null) w.menuLang = 2;
+                g_Scheduler.SetTimeout("OpenMenuDelayed", 0.05f, EHandle(p), 10);
+            }
+            else if (arg1 == "fallback" || arg1 == "menu" || arg1 == "classic")
+                g_Scheduler.SetTimeout("OpenMenuDelayed", 0.05f, EHandle(p), UseEnglishMenu(p) ? 10 : 0);
             else
                 g_Scheduler.SetTimeout("DelayedBuy", 0.05f, EHandle(p), cmd[1]);
         }

@@ -40,6 +40,7 @@ DEFAULT_AUTO_ANN_TIPS = (
     "[提示] !rtd 免费幸运骰子  !sfx 击杀音效  !nv 或双击F 夜视仪  !hpbar 血条开关  !event 当前事件",
     "[提示] !s 存点  !p 传送  !goto 传队友  !bhop 连跳开关  rtv 投票换图  !sdiv 全境2桥接开关",
     "[提示] 【可选】安装MetaHook与SvenDivision以获得最佳游戏体验",
+    "[Quick Cmd] !buy full (All Weapons) | !buy all | !buy ammo | !rtd | !xp | !ult | !s / !p | rtv",
 )
 CHAT_LOG_MAP_RE = re.compile(r'^L\s+\d{2}/\d{2}/\d{4}\s*-\s*\d{2}:\d{2}:\d{2}:\s*Started map "([^"]+)"')
 CHAT_LOG_SAY_RE = re.compile(
