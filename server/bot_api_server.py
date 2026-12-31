@@ -458,7 +458,7 @@ def build_status():
     hostname, has_pw = read_server_cfg()
     alive = is_svends_alive()
     live_path = os.path.join(STORE_DIR, "bot_live.txt")
-    cur_map = "osprey"
+    cur_map = "deltareturn"
     max_pl = 8
     players = []
     updated_at = int(time.time())

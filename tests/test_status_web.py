@@ -195,6 +195,7 @@ class StatusWebTest(unittest.TestCase):
         watchdog_src = Path("server/server_watchdog.py").read_text(encoding="utf-8")
         self.assertIn("status_web_server.py", watchdog_src)
         self.assertIn("statusweb", watchdog_src)
+        self.assertIn("+map deltareturn", watchdog_src)
 
     def test_steam_avatar_conversion_and_cache(self):
         self.assertEqual(web.steamid_to_steam64("STEAM_0:1:12345"), 76561197960290419)

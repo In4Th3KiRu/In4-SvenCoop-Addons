@@ -66,7 +66,7 @@ def start_sven(reason):
     cmd = (
         "cd /path/to/svends && "
         "screen -dmS sven ./svends_run -norestart -console -nomaster "
-        "-port 27015 +maxplayers 8 +map osprey"
+        "-port 27015 +maxplayers 8 +map deltareturn"
     )
     res = run_sh(cmd)
     if res.returncode != 0:

@@ -98,5 +98,6 @@ class SaveBridge(unittest.TestCase):
             os.utime(live, (old, old))
             stale = api.build_status()
             self.assertTrue(stale["snapshot_stale"])
+            self.assertEqual(stale["map"], "deltareturn")
             self.assertEqual(stale["player_count"], 0)
             self.assertEqual(stale["players"], [])
