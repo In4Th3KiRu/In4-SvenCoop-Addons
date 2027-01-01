@@ -230,6 +230,23 @@ class In4BridgeContracts(unittest.TestCase):
         self.assertIn("kWirePrefix", state_h)
         self.assertIn(r"\x01IN4|", state_h)
 
+    def test_padm_inspect_and_live_edit_contracts(self):
+        # Verify $i_in4_inspect wiring across all 4 server plugins
+        for name in ("In4Bridge.as", "PlayerXP.as", "BuyMenu.as", "WeaponMastery.as"):
+            src = read_lf(ROOT / "plugins" / name)
+            self.assertIn('"$i_in4_inspect"', src, f"Missing $i_in4_inspect in {name}")
+            self.assertIsNone(re.search(r'"\$s_', src), f"$s_* forbidden in {name}")
+
+        # Verify padm ops and admin gate in In4Bridge.as
+        self.assertIn('if (scope == "padm")', self.bridge)
+        for op in ("inspect", "xp_set", "xp_add", "coin_set", "coin_add", "xp_reset",
+                   "money_set", "money_add", "wm_set", "aw_set", "ult_op", "heal"):
+            self.assertIn(f'"{op}"', self.bridge)
+        self.assertIn("PushAdminTargetSnapshot(", self.bridge)
+        self.assertIn("RefreshInspectFlags(", self.bridge)
+        padm_block = self.bridge[self.bridge.index('if (scope == "padm")'):]
+        self.assertIn("g_PlayerFuncs.AdminLevel(p) < ADMIN_YES", padm_block)
+
 
 if __name__ == "__main__":
     unittest.main()

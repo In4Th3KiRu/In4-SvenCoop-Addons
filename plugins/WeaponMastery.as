@@ -635,6 +635,8 @@ void PollWebWmAdmin()
                 if (data !is null)
                 {
                     SetAw(q, data, which, level);
+                    SyncIn4WmSnapshot(q, data);
+                    SyncIn4AwSnapshot(q, data);
                     Tell(q, "管理员已将你的" + (which < 0 ? "全部武器" : tags[which]) + "觉醒设为 " + level + " 觉。");
                 }
                 if (targetSid != "ALL") break;
@@ -662,6 +664,8 @@ void PollWebWmAdmin()
             Publish(q, data);
             RecheckAmmo(q, data);
             Save(data);
+            SyncIn4WmSnapshot(q, data);
+            SyncIn4AwSnapshot(q, data);
             Tell(q, "管理员已将你的" + label + "设为 Lv." + lv + (lv == 0 ? "（对应觉醒已清零）" : "") + "。");
             if (targetSid != "ALL") break;
         }
@@ -5719,12 +5723,24 @@ void PushIn4WmAck(CBasePlayer@ p, Profile@ d, int code, int val)
     kv.SetKeyvalue("$i_wm_ack", (d.in4WmAckSeq & 0xFF) | (c << 8) | (v << 16));
 }
 
+bool IsIn4Inspect(CBasePlayer@ p)
+{
+    if (p is null || !p.IsConnected() || (p.pev.flags & FL_FAKECLIENT) != 0)
+        return false;
+    CustomKeyvalues@ kv = p.GetCustomKeyvalues();
+    if (kv is null || !kv.HasKeyvalue("$i_in4_inspect"))
+        return false;
+    return kv.GetKeyvalue("$i_in4_inspect").GetInteger() > 0;
+}
+
 void In4UltPollAll()
 {
     for (int i = 1; i <= g_Engine.maxClients; ++i)
     {
         CBasePlayer@ p = g_PlayerFuncs.FindPlayerByIndex(i);
-        if (!IsIn4UltActive(p)) continue;
+        bool active = IsIn4UltActive(p);
+        bool inspect = IsIn4Inspect(p);
+        if (!active && !inspect) continue;
         Profile@ d = PlayerData(p);
         if (d is null) continue;
 
@@ -5732,10 +5748,12 @@ void In4UltPollAll()
         if (g_Engine.time >= d.in4UltNextSync)
         {
             d.in4UltNextSync = g_Engine.time + 0.35f;
-            SyncIn4UltSnapshot(p, d);
+            if (active) SyncIn4UltSnapshot(p, d);
             SyncIn4AwSnapshot(p, d);
             SyncIn4WmSnapshot(p, d);
         }
+
+        if (!active) continue;
 
         CustomKeyvalues@ kv = p.GetCustomKeyvalues();
         if (kv is null) continue;

@@ -32,8 +32,28 @@ const float  IN4_AW_COOLDOWN     = 0.15f;
 const float  IN4_WM_COOLDOWN     = 0.15f;
 const float  IN4_XP_COOLDOWN     = 0.15f;
 const float  IN4_FARM_COOLDOWN   = 0.15f;
+const float  IN4_PADM_COOLDOWN   = 0.15f;
 const float  IN4_SYNC_COOLDOWN   = 0.50f;
 const float  IN4_RL_ACK_COOLDOWN = 0.50f;
+
+const string IN4_WEB_PXP_FILE    = "scripts/plugins/store/web_pxp_admin.txt";
+const string IN4_WEB_BUY_FILE    = "scripts/plugins/store/web_buy_admin.txt";
+const string IN4_WEB_WM_FILE     = "scripts/plugins/store/web_wm_admin.txt";
+
+// PADM (Admin Player/Mastery Edit) ACK codes
+const int IN4_PADM_ACK_XP_SET    = 1;
+const int IN4_PADM_ACK_XP_ADD    = 2;
+const int IN4_PADM_ACK_COIN      = 3;
+const int IN4_PADM_ACK_XP_RESET  = 4;
+const int IN4_PADM_ACK_MONEY     = 5;
+const int IN4_PADM_ACK_WM        = 6;
+const int IN4_PADM_ACK_AW        = 7;
+const int IN4_PADM_ACK_ULT       = 8;
+const int IN4_PADM_ACK_BAD       = 9;
+const int IN4_PADM_ACK_RL        = 10;
+const int IN4_PADM_ACK_HEAL      = 11;
+
+int g_admQueueSeq = 0;
 
 // Buy ACK codes
 const int IN4_ACK_OK          = 0;
@@ -86,6 +106,7 @@ class In4State
     float nextWmAt    = 0.0f;
     float nextXpAt    = 0.0f;
     float nextFarmAt  = 0.0f;
+    float nextPadmAt  = 0.0f;
     float nextSyncAt  = 0.0f;
     float nextRlAckAt = 0.0f;
 
@@ -147,6 +168,12 @@ class In4State
     array<int> lastFm2(4, -1);
     int    playersSeq     = 0;
     string lastPlayersSig = "";
+    int    inspectSlot    = 0;
+    int    admSeq         = 0;
+    int    padmReqSeq     = 0;
+    string lastAdm1Sig    = "";
+    string lastAdmWSig    = "";
+    string lastAdmASig    = "";
 
     void ResetSnapshot()
     {
@@ -173,12 +200,13 @@ class In4State
         for (uint i = 0; i < lastFm1.length(); ++i) lastFm1[i] = -1;
         for (uint i = 0; i < lastFm2.length(); ++i) lastFm2[i] = -1;
         lastPlayersSig = "";
+        lastAdm1Sig = ""; lastAdmWSig = ""; lastAdmASig = "";
     }
 
     void ResetCooldowns()
     {
         nextBuyAt = 0.0f; nextUltAt = 0.0f; nextAwAt = 0.0f; nextWmAt = 0.0f;
-        nextXpAt = 0.0f; nextFarmAt = 0.0f; nextSyncAt = 0.0f; nextRlAckAt = 0.0f;
+        nextXpAt = 0.0f; nextFarmAt = 0.0f; nextPadmAt = 0.0f; nextSyncAt = 0.0f; nextRlAckAt = 0.0f;
     }
 }
 
@@ -190,7 +218,7 @@ CScheduledFunction@ g_diffTimer   = null;
 void PluginInit()
 {
     g_Module.ScriptInfo.SetAuthor("In4_Server");
-    g_Module.ScriptInfo.SetContactInfo("In4Bridge v6 - Isolated \\x01IN4| UI Bridge (!buy+!ult+!aw+!wm+!xp+!farm)");
+    g_Module.ScriptInfo.SetContactInfo("In4Bridge v6.2 - Isolated \\x01IN4| UI Bridge (!buy+!ult+!aw+!wm+!xp+!farm+padm)");
 
     for (uint i = 1; i < g_in4.length(); ++i)
         @g_in4[i] = In4State();
@@ -218,8 +246,11 @@ void MapInit()
             g_in4[i].wmReqSeq  = 0;
             g_in4[i].xpReqSeq  = 0;
             g_in4[i].farmReqSeq = 0;
+            g_in4[i].padmReqSeq = 0;
+            g_in4[i].inspectSlot = 0;
         }
     }
+    RefreshInspectFlags();
     @g_diffTimer = g_Scheduler.SetInterval("TickDiff", IN4_DIFF_INTERVAL, g_Scheduler.REPEAT_INFINITE_TIMES);
 }
 
@@ -291,6 +322,69 @@ int ParseStrictInt(const string& in s, int maxVal)
     return n;
 }
 
+int ParseSignedInt(const string& in s, int minVal, int maxVal, bool& out ok)
+{
+    ok = false;
+    if (s.IsEmpty() || s.Length() > 10) return 0;
+    int n = atoi(s);
+    if (n < minVal || n > maxVal) return 0;
+    if (s != "" + n) return 0;
+    ok = true;
+    return n;
+}
+
+string NextAdmRid()
+{
+    if (++g_admQueueSeq > 999999999) g_admQueueSeq = 1;
+    return "in4_" + g_admQueueSeq + "_" + int(g_Engine.time * 100.0f);
+}
+
+bool AppendAdminQueueLine(const string& in path, const string& in line)
+{
+    if (path.IsEmpty() || line.IsEmpty()) return false;
+    array<string> existing;
+    File@ rf = g_FileSystem.OpenFile(path, OpenFile::READ);
+    if (rf !is null && rf.IsOpen())
+    {
+        while (!rf.EOFReached())
+        {
+            string ln;
+            rf.ReadLine(ln);
+            ln.Trim();
+            if (!ln.IsEmpty()) existing.insertLast(ln);
+        }
+        rf.Close();
+    }
+    existing.insertLast(line);
+
+    File@ wf = g_FileSystem.OpenFile(path, OpenFile::WRITE);
+    if (wf is null || !wf.IsOpen()) return false;
+    for (uint i = 0; i < existing.length(); ++i)
+        wf.Write(existing[i] + "\n");
+    wf.Close();
+    return true;
+}
+
+void RefreshInspectFlags()
+{
+    array<bool> watched(33, false);
+    for (int i = 1; i <= g_Engine.maxClients; ++i)
+    {
+        CBasePlayer@ adm = g_PlayerFuncs.FindPlayerByIndex(i);
+        if (!IsActivePlayer(adm, i)) continue;
+        if (g_PlayerFuncs.AdminLevel(adm) < ADMIN_YES) continue;
+        int sl = g_in4[i].inspectSlot;
+        if (sl >= 1 && sl <= 32) watched[sl] = true;
+    }
+    for (int i = 1; i <= g_Engine.maxClients; ++i)
+    {
+        CBasePlayer@ q = g_PlayerFuncs.FindPlayerByIndex(i);
+        if (q is null || !q.IsConnected() || (q.pev.flags & FL_FAKECLIENT) != 0) continue;
+        CustomKeyvalues@ kv = q.GetCustomKeyvalues();
+        if (kv !is null) kv.SetKeyvalue("$i_in4_inspect", watched[i] ? 1 : 0);
+    }
+}
+
 string SteamKey(CBasePlayer@ p)
 {
     if (p is null) return "";
@@ -352,6 +446,7 @@ void ClearPlayerBridge(CBasePlayer@ p, int id)
         g_in4[id].active = false;
         g_in4[id].buyReqSeq = 0; g_in4[id].ultReqSeq = 0; g_in4[id].awReqSeq = 0;
         g_in4[id].wmReqSeq = 0; g_in4[id].xpReqSeq = 0; g_in4[id].farmReqSeq = 0;
+        g_in4[id].padmReqSeq = 0; g_in4[id].inspectSlot = 0;
         g_in4[id].ResetCooldowns();
         g_in4[id].ResetSnapshot();
     }
@@ -361,6 +456,7 @@ void ClearPlayerBridge(CBasePlayer@ p, int id)
         if (kv !is null)
         {
             kv.SetKeyvalue("$i_in4_active",  0);
+            kv.SetKeyvalue("$i_in4_inspect", 0);
             kv.SetKeyvalue("$i_in4_buy_req", 0); kv.SetKeyvalue("$i_in4_buy_seq", 0);
             kv.SetKeyvalue("$i_in4_ult_req", 0); kv.SetKeyvalue("$i_in4_ult_seq", 0);
             kv.SetKeyvalue("$i_in4_aw_req",  0); kv.SetKeyvalue("$i_in4_aw_seq",  0);
@@ -369,6 +465,7 @@ void ClearPlayerBridge(CBasePlayer@ p, int id)
             kv.SetKeyvalue("$i_in4_farm_req", 0); kv.SetKeyvalue("$i_in4_farm_seq", 0);
         }
     }
+    RefreshInspectFlags();
 }
 
 bool IsActivePlayer(CBasePlayer@ p, int id)
@@ -787,10 +884,103 @@ void PushOnlinePlayers(CBasePlayer@ p, In4State@ st, bool force)
     }
 }
 
+void PushAdminTargetSnapshot(CBasePlayer@ p, In4State@ st, bool force)
+{
+    if (p is null || st is null || g_PlayerFuncs.AdminLevel(p) < ADMIN_YES) return;
+    int sl = st.inspectSlot;
+    if (sl < 1 || sl > g_Engine.maxClients) return;
+
+    CBasePlayer@ q = g_PlayerFuncs.FindPlayerByIndex(sl);
+    if (q is null || !q.IsConnected() || (q.pev.flags & FL_FAKECLIENT) != 0)
+    {
+        if (force || st.lastAdm1Sig != "EMPTY")
+        {
+            st.lastAdm1Sig = "EMPTY";
+            st.lastAdmWSig = "";
+            st.lastAdmASig = "";
+            SendWire(p, "ADM1|0|0|0|0|0|0|0|0", true);
+        }
+        return;
+    }
+
+    CustomKeyvalues@ qkv = q.GetCustomKeyvalues();
+    if (qkv is null) return;
+
+    int pres  = GetKvInt(qkv, "$i_pxp_pres", 0);
+    int lv    = GetKvInt(qkv, "$i_pxp_lv", 1);
+    int coins = GetKvInt(qkv, "$i_pxp_coins", 0);
+    int hpT   = GetKvInt(qkv, "$i_pxp_hp", 0);
+    int apT   = GetKvInt(qkv, "$i_pxp_ap", 0);
+    int money = GetKvInt(qkv, "$i_buy_money", 0);
+    if (pres < 0) pres = 0;
+    if (lv < 1) lv = 1;
+    if (coins < 0) coins = 0;
+    if (hpT < 0) hpT = 0; if (hpT > 8) hpT = 8;
+    if (apT < 0) apT = 0; if (apT > 8) apT = 8;
+    if (money < 0) money = 0;
+
+    string sig1 = "" + sl + "|" + pres + "|" + lv + "|" + coins + "|" + money + "|" + hpT + "|" + apT;
+
+    bool hasWm = qkv.HasKeyvalue("$i_wm_sk_0");
+    string wPayload = "";
+    if (hasWm)
+    {
+        for (int k = 0; k < IN4_WM_SKILL_COUNT; ++k)
+        {
+            int skLv = GetKvInt(qkv, "$i_wm_sk_" + k, 0) & 0xFF;
+            if (skLv < 0) skLv = 0;
+            if (skLv > 100) skLv = 100;
+            if (k > 0) wPayload += ",";
+            wPayload += "" + skLv;
+        }
+    }
+
+    bool hasAw = qkv.HasKeyvalue("$i_wm_aw_rk_lo");
+    string aPayload = "";
+    if (hasAw)
+    {
+        int rkLo  = GetKvInt(qkv, "$i_wm_aw_rk_lo", 0);
+        int rkMid = GetKvInt(qkv, "$i_wm_aw_rk_mid", 0);
+        int rkHi  = GetKvInt(qkv, "$i_wm_aw_rk_hi", 0);
+        for (int j = 0; j < IN4_AW_GUN_COUNT; ++j)
+        {
+            int r = 0;
+            if (j < 10) r = (rkLo >> (j * 3)) & 7;
+            else if (j < 20) r = (rkMid >> ((j - 10) * 3)) & 7;
+            else r = (rkHi >> ((j - 20) * 3)) & 7;
+            if (r > 5) r = 5;
+            aPayload += "" + r;
+        }
+    }
+
+    bool c1 = force || sig1 != st.lastAdm1Sig;
+    bool cW = hasWm && (force || ("" + sl + "|" + wPayload) != st.lastAdmWSig);
+    bool cA = hasAw && (force || ("" + sl + "|" + aPayload) != st.lastAdmASig);
+    if (!c1 && !cW && !cA) return;
+
+    if (++st.admSeq > 999999999) st.admSeq = 1;
+    if (c1)
+    {
+        st.lastAdm1Sig = sig1;
+        SendWire(p, "ADM1|" + st.admSeq + "|" + sig1, true);
+    }
+    if (cW)
+    {
+        st.lastAdmWSig = "" + sl + "|" + wPayload;
+        SendWire(p, "ADMW|" + st.admSeq + "|" + sl + "|" + wPayload, true);
+    }
+    if (cA)
+    {
+        st.lastAdmASig = "" + sl + "|" + aPayload;
+        SendWire(p, "ADMA|" + st.admSeq + "|" + sl + "|" + aPayload, true);
+    }
+}
+
 void PushFarmSnapshot(CBasePlayer@ p, In4State@ st, bool force)
 {
     if (p is null || st is null || g_PlayerFuncs.AdminLevel(p) < ADMIN_YES) return;
     PushOnlinePlayers(p, st, force);
+    PushAdminTargetSnapshot(p, st, force);
     CustomKeyvalues@ kv = p.GetCustomKeyvalues();
     if (kv is null || !kv.HasKeyvalue("$i_lf_meta")) return;
 
@@ -953,6 +1143,7 @@ void OnCmdAction(const CCommand@ args)
     if (st.nextWmAt    > g_Engine.time + IN4_WM_COOLDOWN + 2.0f)     st.nextWmAt    = 0.0f;
     if (st.nextXpAt    > g_Engine.time + IN4_XP_COOLDOWN + 2.0f)     st.nextXpAt    = 0.0f;
     if (st.nextFarmAt  > g_Engine.time + IN4_FARM_COOLDOWN + 2.0f)   st.nextFarmAt  = 0.0f;
+    if (st.nextPadmAt  > g_Engine.time + IN4_PADM_COOLDOWN + 2.0f)   st.nextPadmAt  = 0.0f;
     if (st.nextRlAckAt > g_Engine.time + IN4_RL_ACK_COOLDOWN + 2.0f) st.nextRlAckAt = 0.0f;
 
     if (scope == "sync")
@@ -1068,6 +1259,191 @@ void OnCmdAction(const CCommand@ args)
         st.nextFarmAt = g_Engine.time + IN4_FARM_COOLDOWN;
         if (++st.farmReqSeq > 999999999) st.farmReqSeq = 1;
         kv.SetKeyvalue("$i_in4_farm_req", action | (argVal << 8)); kv.SetKeyvalue("$i_in4_farm_seq", st.farmReqSeq);
+        return;
+    }
+
+    if (scope == "padm")
+    {
+        if (g_PlayerFuncs.AdminLevel(p) < ADMIN_YES)
+        {
+            SendWire(p, "ACK|padm|0|" + IN4_PADM_ACK_BAD + "|0", true);
+            return;
+        }
+        string op = args.Arg(2); op.ToLowercase();
+
+        if (op == "inspect")
+        {
+            int sl = (args.ArgC() >= 4) ? ParseStrictInt(args.Arg(3), 32) : 0;
+            if (sl < 0) { SendWire(p, "ACK|padm|0|" + IN4_PADM_ACK_BAD + "|0", true); return; }
+            st.inspectSlot = sl;
+            st.lastAdm1Sig = ""; st.lastAdmWSig = ""; st.lastAdmASig = "";
+            RefreshInspectFlags();
+            if (sl > 0) PushAdminTargetSnapshot(p, st, true);
+            return;
+        }
+
+        if (g_Engine.time < st.nextPadmAt)
+        {
+            if (g_Engine.time >= st.nextRlAckAt)
+            {
+                st.nextRlAckAt = g_Engine.time + IN4_RL_ACK_COOLDOWN;
+                SendWire(p, "ACK|padm|0|" + IN4_PADM_ACK_RL + "|0", true);
+            }
+            return;
+        }
+        st.nextPadmAt = g_Engine.time + IN4_PADM_COOLDOWN;
+        if (++st.padmReqSeq > 255) st.padmReqSeq = 1;
+        int pseq = st.padmReqSeq;
+
+        if (args.ArgC() < 4) { SendWire(p, "ACK|padm|" + pseq + "|" + IN4_PADM_ACK_BAD + "|0", true); return; }
+        int sl = ParseStrictInt(args.Arg(3), 32);
+        if (sl < 0) { SendWire(p, "ACK|padm|" + pseq + "|" + IN4_PADM_ACK_BAD + "|0", true); return; }
+
+        string sid = "";
+        if (sl == 0)
+        {
+            sid = "ALL";
+        }
+        else
+        {
+            CBasePlayer@ q = g_PlayerFuncs.FindPlayerByIndex(sl);
+            if (q is null || !q.IsConnected() || (q.pev.flags & FL_FAKECLIENT) != 0)
+            {
+                SendWire(p, "ACK|padm|" + pseq + "|" + IN4_PADM_ACK_BAD + "|0", true);
+                return;
+            }
+            sid = g_EngineFuncs.GetPlayerAuthId(q.edict());
+            if (sid.IsEmpty() || sid == "STEAM_ID_PENDING" || sid == "UNKNOWN")
+            {
+                SendWire(p, "ACK|padm|" + pseq + "|" + IN4_PADM_ACK_BAD + "|0", true);
+                return;
+            }
+        }
+
+        string rid = NextAdmRid();
+
+        if (op == "xp_set" && sl > 0 && args.ArgC() >= 6)
+        {
+            int lv = ParseStrictInt(args.Arg(4), 99999999);
+            int pr = ParseStrictInt(args.Arg(5), 999999);
+            if (lv < 1 || pr < 0 || !AppendAdminQueueLine(IN4_WEB_PXP_FILE, "SET|" + rid + "|" + sid + "|" + lv + "|" + pr))
+            { SendWire(p, "ACK|padm|" + pseq + "|" + IN4_PADM_ACK_BAD + "|0", true); return; }
+            SendWire(p, "ACK|padm|" + pseq + "|" + IN4_PADM_ACK_XP_SET + "|" + sl, true);
+            return;
+        }
+        if (op == "xp_add" && sl > 0 && args.ArgC() >= 5)
+        {
+            int amt = ParseStrictInt(args.Arg(4), 99999999);
+            if (amt < 1 || !AppendAdminQueueLine(IN4_WEB_PXP_FILE, "ADDXP|" + rid + "|" + sid + "|" + amt))
+            { SendWire(p, "ACK|padm|" + pseq + "|" + IN4_PADM_ACK_BAD + "|0", true); return; }
+            SendWire(p, "ACK|padm|" + pseq + "|" + IN4_PADM_ACK_XP_ADD + "|" + sl, true);
+            return;
+        }
+        if (op == "coin_set" && sl > 0 && args.ArgC() >= 5)
+        {
+            int coins = ParseStrictInt(args.Arg(4), 999999);
+            if (coins < 0 || !AppendAdminQueueLine(IN4_WEB_PXP_FILE, "COIN_SET|" + rid + "|" + sid + "|" + coins))
+            { SendWire(p, "ACK|padm|" + pseq + "|" + IN4_PADM_ACK_BAD + "|0", true); return; }
+            SendWire(p, "ACK|padm|" + pseq + "|" + IN4_PADM_ACK_COIN + "|" + sl, true);
+            return;
+        }
+        if (op == "coin_add" && sl > 0 && args.ArgC() >= 5)
+        {
+            bool ok = false;
+            int delta = ParseSignedInt(args.Arg(4), -999999, 999999, ok);
+            if (!ok || delta == 0 || !AppendAdminQueueLine(IN4_WEB_PXP_FILE, "COIN|" + rid + "|" + sid + "|" + delta))
+            { SendWire(p, "ACK|padm|" + pseq + "|" + IN4_PADM_ACK_BAD + "|0", true); return; }
+            SendWire(p, "ACK|padm|" + pseq + "|" + IN4_PADM_ACK_COIN + "|" + sl, true);
+            return;
+        }
+        if (op == "xp_reset" && sl > 0)
+        {
+            if (!AppendAdminQueueLine(IN4_WEB_PXP_FILE, "RESET|" + rid + "|" + sid))
+            { SendWire(p, "ACK|padm|" + pseq + "|" + IN4_PADM_ACK_BAD + "|0", true); return; }
+            SendWire(p, "ACK|padm|" + pseq + "|" + IN4_PADM_ACK_XP_RESET + "|" + sl, true);
+            return;
+        }
+        if (op == "money_set" && sl > 0 && args.ArgC() >= 5)
+        {
+            int amt = ParseStrictInt(args.Arg(4), 999999999);
+            if (amt < 0 || !AppendAdminQueueLine(IN4_WEB_BUY_FILE, "SET|" + rid + "|" + sid + "|" + amt))
+            { SendWire(p, "ACK|padm|" + pseq + "|" + IN4_PADM_ACK_BAD + "|0", true); return; }
+            SendWire(p, "ACK|padm|" + pseq + "|" + IN4_PADM_ACK_MONEY + "|" + sl, true);
+            return;
+        }
+        if (op == "money_add" && args.ArgC() >= 5)
+        {
+            int amt = ParseStrictInt(args.Arg(4), 999999999);
+            string line = (sl == 0) ? ("ALL_ADD|" + rid + "|" + amt) : ("ADD|" + rid + "|" + sid + "|" + amt);
+            if (amt < 1 || !AppendAdminQueueLine(IN4_WEB_BUY_FILE, line))
+            { SendWire(p, "ACK|padm|" + pseq + "|" + IN4_PADM_ACK_BAD + "|0", true); return; }
+            SendWire(p, "ACK|padm|" + pseq + "|" + IN4_PADM_ACK_MONEY + "|" + sl, true);
+            return;
+        }
+        if (op == "wm_set" && args.ArgC() >= 6)
+        {
+            int grp = ParseStrictInt(args.Arg(4), IN4_WM_SKILL_COUNT);
+            int lv  = ParseStrictInt(args.Arg(5), 100);
+            if (grp < 0 || lv < 0 || !AppendAdminQueueLine(IN4_WEB_WM_FILE, "SET|" + rid + "|" + sid + "|" + grp + "|" + lv))
+            { SendWire(p, "ACK|padm|" + pseq + "|" + IN4_PADM_ACK_BAD + "|0", true); return; }
+            SendWire(p, "ACK|padm|" + pseq + "|" + IN4_PADM_ACK_WM + "|" + grp, true);
+            return;
+        }
+        if (op == "aw_set" && args.ArgC() >= 6)
+        {
+            bool gunOk = false;
+            int gun = ParseSignedInt(args.Arg(4), -1, IN4_AW_GUN_COUNT - 1, gunOk);
+            int rnk = ParseStrictInt(args.Arg(5), 5);
+            if (!gunOk || rnk < 0 || !AppendAdminQueueLine(IN4_WEB_WM_FILE, "AW_SET|" + rid + "|" + sid + "|" + gun + "|" + rnk))
+            { SendWire(p, "ACK|padm|" + pseq + "|" + IN4_PADM_ACK_BAD + "|0", true); return; }
+            SendWire(p, "ACK|padm|" + pseq + "|" + IN4_PADM_ACK_AW + "|" + rnk, true);
+            return;
+        }
+        if (op == "ult_op" && args.ArgC() >= 5)
+        {
+            int subOp = ParseStrictInt(args.Arg(4), 8);
+            string line = "";
+            if (subOp == 1) line = "ULT_RESETCD|" + rid + "|" + sid;
+            else if (subOp == 2) line = "ULT_UNLOCK|" + rid + "|" + sid + "|1";
+            else if (subOp == 3) line = "ULT_UNLOCK|" + rid + "|" + sid + "|0";
+            else if (subOp == 4) line = "ULT_TEST|" + rid + "|" + sid + "|1";
+            else if (subOp == 5) line = "ULT_TEST|" + rid + "|" + sid + "|0";
+            else if (subOp == 6) line = "ULT_STOP|" + rid;
+            else if (subOp == 7) line = "FX_QUIET|" + rid + "|1";
+            else if (subOp == 8) line = "FX_QUIET|" + rid + "|0";
+            if (line.IsEmpty() || !AppendAdminQueueLine(IN4_WEB_WM_FILE, line))
+            { SendWire(p, "ACK|padm|" + pseq + "|" + IN4_PADM_ACK_BAD + "|0", true); return; }
+            SendWire(p, "ACK|padm|" + pseq + "|" + IN4_PADM_ACK_ULT + "|" + subOp, true);
+            return;
+        }
+        if (op == "heal")
+        {
+            int healed = 0;
+            for (int hi = 1; hi <= g_Engine.maxClients; ++hi)
+            {
+                if (sl > 0 && hi != sl) continue;
+                CBasePlayer@ q = g_PlayerFuncs.FindPlayerByIndex(hi);
+                if (q is null || !q.IsConnected() || !q.IsAlive()) continue;
+                float maxHp = q.pev.max_health > 100.0f ? q.pev.max_health : 100.0f;
+                float maxAp = 100.0f;
+                CustomKeyvalues@ qkv = q.GetCustomKeyvalues();
+                if (qkv !is null && qkv.HasKeyvalue("$f_pxp_max_ap"))
+                {
+                    float liveAp = qkv.GetKeyvalue("$f_pxp_max_ap").GetFloat();
+                    if (liveAp > maxAp) maxAp = liveAp;
+                }
+                q.pev.health = maxHp;
+                q.pev.armorvalue = maxAp;
+                g_PlayerFuncs.ClientPrint(q, HUD_PRINTTALK, "[管理台] 管理员已为你恢复满血满甲！\n");
+                ++healed;
+            }
+            if (sl > 0 && healed == 0)
+            { SendWire(p, "ACK|padm|" + pseq + "|" + IN4_PADM_ACK_BAD + "|0", true); return; }
+            SendWire(p, "ACK|padm|" + pseq + "|" + IN4_PADM_ACK_HEAL + "|" + sl, true);
+            return;
+        }
+
+        SendWire(p, "ACK|padm|" + pseq + "|" + IN4_PADM_ACK_BAD + "|0", true);
     }
 }
 

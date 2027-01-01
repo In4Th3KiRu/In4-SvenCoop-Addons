@@ -233,6 +233,7 @@ void PollWebBuyAdmin()
                 w.money = (w.money <= MAX_MONEY - amt) ? (w.money + amt) : MAX_MONEY;
                 w.dirty = true;
                 SaveWallet(w);
+                SyncIn4BuySnapshot(q, w);
                 ShowMoneyHUD(q, w, true);
                 ++cnt;
             }
@@ -255,6 +256,7 @@ void PollWebBuyAdmin()
             else break;
             w.dirty = true;
             SaveWallet(w);
+            SyncIn4BuySnapshot(q, w);
             ShowMoneyHUD(q, w, true);
             Tell(q, "管理员已将你的金币余额调整为: $" + w.money);
             break;
@@ -757,21 +759,36 @@ void PushIn4BuyAck(CBasePlayer@ p, Wallet@ w, int code, int itemIdx)
     kv.SetKeyvalue("$i_buy_ack", packed);
 }
 
+bool IsIn4Inspect(CBasePlayer@ p)
+{
+    if (p is null || !p.IsConnected() || (p.pev.flags & FL_FAKECLIENT) != 0)
+        return false;
+    CustomKeyvalues@ kv = p.GetCustomKeyvalues();
+    if (kv is null || !kv.HasKeyvalue("$i_in4_inspect"))
+        return false;
+    return kv.GetKeyvalue("$i_in4_inspect").GetInteger() > 0;
+}
+
 void PollIn4BuyRequests()
 {
     for (int i = 1; i <= g_Engine.maxClients; ++i)
     {
         CBasePlayer@ p = g_PlayerFuncs.FindPlayerByIndex(i);
-        if (!IsIn4Active(p)) continue;
+        bool active = IsIn4Active(p);
+        bool inspect = IsIn4Inspect(p);
+        if (!active && !inspect) continue;
         Wallet@ w = GetWallet(p);
         if (w is null) continue;
 
+        if (w.nextIn4Sync > g_Engine.time + 2.0f) w.nextIn4Sync = 0.0f;
         if (g_Engine.time >= w.nextIn4Sync)
         {
-            w.nextIn4Sync = g_Engine.time + 0.5f;
+            w.nextIn4Sync = g_Engine.time + 0.35f;
             SyncBounty(w, false);
             SyncIn4BuySnapshot(p, w);
         }
+
+        if (!active) continue;
 
         CustomKeyvalues@ kv = p.GetCustomKeyvalues();
         if (kv is null || !kv.HasKeyvalue("$i_in4_buy_seq") || !kv.HasKeyvalue("$i_in4_buy_req"))

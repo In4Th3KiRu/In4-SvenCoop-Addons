@@ -396,6 +396,7 @@ void PollWebPxpAdmin()
                 d.apTier = 0;
                 d.dirty = true;
                 SaveProfile(d);
+                SyncIn4XpSnapshot(q, d);
                 DrawPlayerHUD(q, d);
                 Tell(q, "管理员已重置你的等级、转生、技能与转生币数据。");
             }
@@ -410,6 +411,7 @@ void PollWebPxpAdmin()
                 d.xp = 0;
                 d.dirty = true;
                 SaveProfile(d);
+                SyncIn4XpSnapshot(q, d);
                 DrawPlayerHUD(q, d);
                 Tell(q, "管理员已将你的等级调整为 " + FormatLevelTag(d.prestige, d.level) + "。");
             }
@@ -420,6 +422,7 @@ void PollWebPxpAdmin()
                 {
                     GrantXP(q, d, amt, false);
                     SaveProfile(d);
+                    SyncIn4XpSnapshot(q, d);
                     DrawPlayerHUD(q, d);
                     Tell(q, "管理员已向你发放 " + amt + " XP。");
                 }
@@ -433,6 +436,7 @@ void PollWebPxpAdmin()
                 d.coins = nextCoins;
                 d.dirty = true;
                 SaveProfile(d);
+                SyncIn4XpSnapshot(q, d);
                 DrawPlayerHUD(q, d);
                 Tell(q, "管理员已调整你的转生币，当前可用: " + d.coins + " 枚。");
             }
@@ -444,6 +448,7 @@ void PollWebPxpAdmin()
                 d.coins = nextCoins;
                 d.dirty = true;
                 SaveProfile(d);
+                SyncIn4XpSnapshot(q, d);
                 DrawPlayerHUD(q, d);
                 Tell(q, "管理员已将你的转生币设为: " + d.coins + " 枚。");
             }
@@ -2455,14 +2460,17 @@ void PushIn4XpAck(CBasePlayer@ p, XPProfile@ d, int code, int val)
 void In4XpPollPlayer(CBasePlayer@ p, XPProfile@ d, float now)
 {
     CustomKeyvalues@ kv = p.GetCustomKeyvalues();
-    if (kv is null || !kv.HasKeyvalue("$i_in4_active") || kv.GetKeyvalue("$i_in4_active").GetInteger() == 0)
-        return;
+    if (kv is null) return;
+    bool in4On = (kv.HasKeyvalue("$i_in4_active") && kv.GetKeyvalue("$i_in4_active").GetInteger() != 0);
+    bool inspectOn = (kv.HasKeyvalue("$i_in4_inspect") && kv.GetKeyvalue("$i_in4_inspect").GetInteger() > 0);
+    if (!in4On && !inspectOn) return;
     if (d.in4XpNextSync > now + 2.0f) d.in4XpNextSync = 0.0f;
     if (now >= d.in4XpNextSync)
     {
         d.in4XpNextSync = now + 0.35f;
         SyncIn4XpSnapshot(p, d);
     }
+    if (!in4On) return;
     if (!kv.HasKeyvalue("$i_in4_xp_seq") || !kv.HasKeyvalue("$i_in4_xp_req")) return;
     int seq = kv.GetKeyvalue("$i_in4_xp_seq").GetInteger();
     if (seq <= 0 || seq == d.in4XpReqSeq) return;
