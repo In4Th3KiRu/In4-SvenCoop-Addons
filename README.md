@@ -68,7 +68,8 @@
 | `AutoAnnounce.as` | 定时聊天框提示常用指令。 |
 | `GeoIP.as` | 配合 `server/geoip_watcher.py` 进服播报归属地。 |
 | `FixMyChat.as` | 基于 FoxPlays 适配 Sven Co-op 5.26 的纯中文/CJK 聊天补发修复（须注册在 `PlayerXP` 之后，避免有称号发言重复）。 |
-| `AfkDetector.as` | `!afk`：默认 2 分钟无主动操作/移动判定为挂机（写入 `$i_afk_status` / `$i_afk_sec`，须注册在 `RockTheVote` 之前）。 |
+| `AfkDetector.as` | `!afk`：默认 2 分钟无主动操作/移动判定为挂机（写入 `$i_afk_status` / `$i_afk_sec`，须注册在 `RockTheVote` 与 `ChangelevelDelay` 之前）。 |
+| `ChangelevelDelay.as` | 多人换图延迟保护（默认 50 秒缓冲倒计时、单人零延迟、覆盖 `trigger_changelevel` 与原生 `game_end`、到点播报、联动 `AfkDetector` 排除挂机并在活跃全员到齐时提前至 3 秒切换；管理员 `!cd`）。 |
 | `RockTheVote/RockTheVote.as` | 基于 wootguy/RockTheVote 修改，在 `rtv` 投票末尾新增 **`RockTheRoulette`** 选项，并联动 `AfkDetector` 自动排除挂机玩家。 |
 
 > **注**：`KillSoundFX.as`、`RollTheDice.as`、`MonsterHealthBar.as`、`BuyMenu.as` 所用到的自定义音频（`sound/`）和精灵（`sprites/`）因版权与体积原因未打包进 Git 仓库，请自行准备对应资源或按需修改路径。
