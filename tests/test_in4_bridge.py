@@ -222,7 +222,7 @@ class In4BridgeContracts(unittest.TestCase):
 
         self.assertIn("kDefaultHotkey  = 'O'", state_h)
         self.assertIn("vk == VK_HOME", input_cpp)
-        self.assertIn("if (!g_panelOpen)", input_cpp)
+        self.assertIn("if (!g_panelOpen && !g_overlayMouse)", input_cpp)
         self.assertIn("CallWindowProcW(g_origWndProc", input_cpp)
         self.assertIn("IniFilename = nullptr", main_cpp)
         self.assertIn("ScopedImGuiContext", main_cpp)

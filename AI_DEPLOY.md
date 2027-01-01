@@ -70,7 +70,7 @@
 | 插件脚本名 | 必须包含 / 依赖 | 备注 |
 |---|---|---|
 | `SdivBridge` | `SdivEmit.as` | 适配 `ProjectSvenDivision v0.9.21+`；无客户端插件的玩家零额外包 |
-| `In4Bridge` | 无 | 独立图形 UI 桥接 `v6`（搭配客户端 `in4-menu-ui v2.6.0+`，与 `SdivBridge` 完全隔离，纯 `$i_*` IPC；**仅玩家本地装 `in4-menu-ui` 无法使用，服主必须在服务端同步部署本桥接与配套插件**） |
+| `In4Bridge` | 无 | 独立深度 UI 桥接 **`v6.2`**（搭配客户端 **`in4-menu-ui v3.0.0`**，与 `SdivBridge` 完全隔离，纯 `$i_*` IPC，含 `padm` 实时玩家/专精/觉醒管理；任意其他服务器亦可免改插件改用 `in4-menu-ui` 仓内 `In4UniversalMenu.as` 零编译接入） |
 | `RollTheDice` | `FarmRecovery.as` | 需自备 `svencoop_addon/sound/rtdfx1/*.wav`（21 个 `22050Hz 16-bit Mono PCM`）；支持 `store/bot_rtd_req.txt` 队列触发 |
 | `KillSoundFX` | 无 | 需自备 `svencoop_addon/sound/killsfx3/*.wav`（实际常量路径是 **`killsfx3/`**：`hitmarker.wav`、`head.wav`、`finisher1.wav`、`finisher2.wav`、`streak1.wav`、`streak2.wav`、`streak3.wav`） |
 | `MonsterHealthBar` | 无 | 需自备 `svencoop_addon/sprites/div_hpbar2.spr`（精灵头朝向须为 `0` / `VP_PARALLEL_UPRIGHT`） |
@@ -80,6 +80,8 @@
 
 ### D. 可直接单独拆用的小工具（零 `#include`、零外部资源）
 
+- `AfkDetector.as` — `!afk` 挂机检测（**必须注册在 `RockTheVote` 与 `ChangelevelDelay` 之前**；默认 120s 无操作判挂机）
+- `ChangelevelDelay.as` — 50s 多人换图延迟保护（**必须注册在 `AfkDetector` 之后**；自动排除挂机玩家，单人零延迟）
 - `FixMyChat.as` — 纯中文/CJK 聊天补发修复（**必须注册在 `PlayerXP` 之后**；默认 `FMC_DEBUG = false`）
 - `HeadshotBoost.as` — 爆头倍率强化（`!hs`；若搭配核心组，**必须在 `WeaponMastery` 之前**）
 - `FastMove.as` — 长跳 + 移速 `324` + 自动连跳（`!bhop`）
@@ -96,7 +98,7 @@
 
 ### 必须遵守的顺序
 ```text
-SdivBridge (可选) -> ... -> HeadshotBoost -> WeaponMastery -> LightFarm -> PlayerXP -> FixMyChat
+AfkDetector -> RockTheVote / ChangelevelDelay -> ... -> SdivBridge / In4Bridge (可选) -> HeadshotBoost -> WeaponMastery -> LightFarm -> PlayerXP -> FixMyChat
 ```
 
 - **原因 1**：基础爆头增伤（`HeadshotBoost`）先于武器专精（`WeaponMastery`）和精英减伤（`LightFarm`）结算。
@@ -215,8 +217,29 @@ SdivBridge (可选) -> ... -> HeadshotBoost -> WeaponMastery -> LightFarm -> Pla
 
 	"plugin"
 	{
+		"name" "AfkDetector"
+		"script" "AfkDetector"
+		"adminlevel" "ADMIN_NO"
+	}
+
+	"plugin"
+	{
+		"name" "ChangelevelDelay"
+		"script" "ChangelevelDelay"
+		"adminlevel" "ADMIN_NO"
+	}
+
+	"plugin"
+	{
 		"name" "SdivBridge"
 		"script" "SdivBridge"
+		"adminlevel" "ADMIN_NO"
+	}
+
+	"plugin"
+	{
+		"name" "In4Bridge"
+		"script" "In4Bridge"
 		"adminlevel" "ADMIN_NO"
 	}
 
