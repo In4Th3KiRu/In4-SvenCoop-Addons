@@ -68,10 +68,10 @@
 | `SwapPlayer.as` | 对准近处卡路队友按 `E` 互换位置。 |
 | `NoAutoSurvival.as` | 禁止地图自动开启生存模式，仅玩家主动 `.vote` 开启。 |
 | `AutoAnnounce.as` | 定时聊天框提示常用指令。 |
-| `GeoIP.as` | 配合 `server/geoip_watcher.py` 进服播报归属地。 |
+| `GeoIP.as` | 配合 `server/geoip_watcher.py`（本地离线 `ip2region_v4.xdb` + 运营商，默认隐藏玩家 IP）进服秒报归属地。 |
 | `FixMyChat.as` | 基于 FoxPlays 适配 Sven Co-op 5.26 的纯中文/CJK 聊天补发修复（须注册在 `PlayerXP` 之后，避免有称号发言重复）。 |
 | `AfkDetector.as` | `!afk`：默认 2 分钟无主动操作/移动判定为挂机（写入 `$i_afk_status` / `$i_afk_sec`，须注册在 `RockTheVote` 与 `ChangelevelDelay` 之前）。 |
-| `ChangelevelDelay.as` | 多人换图延迟保护（默认 50 秒缓冲倒计时、单人零延迟、覆盖 `trigger_changelevel` 与原生 `game_end`、到点播报、联动 `AfkDetector` 排除挂机并在活跃全员到齐时提前至 3 秒切换；管理员 `!cd`）。 |
+| `ChangelevelDelay.as` | 多人换图延迟保护 v1.1（默认 50 秒缓冲倒计时、单人零延迟、默认仅拦截 `trigger_changelevel` 并直通原生 `game_end` 通关结算、倒计时期间支持 `!go` / `!skip` 主动确认就绪、联动 `AfkDetector` 排除挂机并在活跃全员到点或就绪后提前至 3 秒切换；管理员 `!cd` 含 `gameend on/off`）。 |
 | `RockTheVote/RockTheVote.as` | 基于 wootguy/RockTheVote 修改，在 `rtv` 投票末尾新增 **`RockTheRoulette`** 选项，并联动 `AfkDetector` 自动排除挂机玩家。 |
 
 > **注**：`KillSoundFX.as`、`RollTheDice.as`、`MonsterHealthBar.as`、`BuyMenu.as` 所用到的自定义音频（`sound/`）和精灵（`sprites/`）因版权与体积原因未打包进 Git 仓库，请自行准备对应资源或按需修改路径。可选第三方武器包联动适配了 [Neyami/CSO-Weapons](https://github.com/Neyami/CSO-Weapons) 与 [KernCore91/-SC-Insurgency-Weapons-Project](https://github.com/KernCore91/-SC-Insurgency-Weapons-Project)（本仓库仅包含适配契约代码，不包含第三方武器脚本与模型/音效资源包）。
@@ -84,7 +84,7 @@
 |---|---|
 | `server/fastdl_server.py` | 内网 HTTP FastDL 资源服（白名单仅放行资源目录，禁止绑定 `0.0.0.0`） |
 | `server/bot_api_server.py` | 查询与联动 API（支持 `Bearer Token` 鉴权、存档双槽回退、`bot_live.txt` 60s 过期检测及 `POST /api/rtd/trigger` 远程触发 `!rtd`） |
-| `server/geoip_watcher.py` | 日志监听与进服归属地播报 |
+| `server/geoip_watcher.py` | 离线 `ip2region_v4.xdb` 归属地与运营商秒查播报（默认 `SHOW_IP = False` 隐藏 IP；运行 `python3 geoip_watcher.py --download-db` 下载离线库） |
 | `server/server_watchdog.py` | `systemd` 看门狗（进程崩溃自动拉起、支持 `.watchdog_pause` 维护暂停标记、默认保留 `-nomaster`） |
 
 使用前请将脚本顶部的 `BIND_HOST`（默认已改为 `127.0.0.1`）、`SVEN_DIR`（`/path/to/svends`）以及启动参数（如 `+map`）修改为你自己的服务器配置。

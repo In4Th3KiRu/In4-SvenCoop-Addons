@@ -1,21 +1,26 @@
-// ChangelevelDelay 1.0 | Sven Co-op 5.26 | 多人换图延迟保护与到点播报插件
+// ChangelevelDelay 1.1 | Sven Co-op 5.26 | 多人换图延迟保护与到点播报插件
 // 规则：
 //   1. 单人在线时零延迟直接换图。
 //   2. 多人在线时（即使只有 1 人到达）立即开启默认 50 秒缓冲倒计时，防止先跑者直接拉图。
-//   3. 每名玩家到达换图点均在聊天框播报；活跃（非挂机）玩家全部到达后自动缩至 3 秒切图。
+//   3. 每名玩家到达换图点均在聊天框播报；倒计时期间普通玩家可输入 !go / !skip 主动确认就绪，
+//      活跃（非挂机）玩家全部到达或确认就绪后自动缩至 3 秒切图（单人无法强行跳过）。
 //   4. 联动 AfkDetector ($i_afk_status) 自动排除挂机玩家，不占用 HUD 1~4 通道。
-//   5. 同时接管 trigger_changelevel（触碰型/机关触发型）与地图原生 game_end 实体。
-//   6. 仅保留管理员指令 !cd（无普通玩家投票/跳过指令），控制台命名空间: cld。
+//   5. 默认仅接管 trigger_changelevel（触碰型/机关触发型）；地图原生 game_end（直接通关无下一张图）
+//      默认直接放行原生通关结算，如需拦截可由管理员开启 !cd gameend on。
+//   6. 控制台命名空间: cld。
 //
 // 建议加载顺序（default_plugins.txt）：注册在 AfkDetector 之后。
+// 玩家指令:
+//   !go / !skip（亦支持 /go .go /skip .skip） 倒计时期间确认就绪
 // 管理员指令:
 //   !cd / !cd status / !cd help  查看状态与帮助
 //   !cd now                      立即执行当前倒计时换图
 //   !cd cancel                   取消本次换图倒计时（5 秒保护期防立刻重触发）
 //   !cd add [秒]                 延长倒计时（默认 +30 秒）
 //   !cd delay <秒>               修改默认延迟秒数（5~300）
+//   !cd gameend <on/off>         开启 / 关闭通关结局(game_end)延迟拦截（默认关闭直通）
 //   !cd on / !cd off             开启 / 本图关闭延迟换图
-// 管理员控制台参数: as_command cld.delay <秒> | as_command cld.enabled <1/0>
+// 管理员控制台参数: as_command cld.delay <秒> | as_command cld.enabled <1/0> | as_command cld.delay_game_end <1/0>
 
 const int   CLD_DEFAULT_DELAY   = 50;
 const int   CLD_MIN_DELAY       = 5;
@@ -55,6 +60,7 @@ array<CldTarget@>   g_targets;
 array<bool>         g_arrived(33, false);
 CCVar@              g_cvarDelay       = null;
 CCVar@              g_cvarEnabled     = null;
+CCVar@              g_cvarDelayGameEnd = null;
 CScheduledFunction@ g_pollTimer       = null;
 CScheduledFunction@ g_countdownTimer  = null;
 CScheduledFunction@ g_scanTimerFast   = null;
@@ -65,6 +71,7 @@ int     g_activeTargetId   = -1;
 bool    g_countdownActive  = false;
 bool    g_executing        = false;
 bool    g_accelerated      = false;
+bool    g_gameEndScanned   = false;
 int     g_remainingSec     = 0;
 float   g_cancelGraceUntil = 0.0f;
 bool    g_hasTriggerSpot   = false;
@@ -106,6 +113,12 @@ bool IsEnabled()
 {
     if (g_cvarEnabled is null) return true;
     return g_cvarEnabled.GetInt() != 0;
+}
+
+bool IsGameEndDelayed()
+{
+    if (g_cvarDelayGameEnd is null) return false;
+    return g_cvarDelayGameEnd.GetInt() != 0;
 }
 
 bool IsPlayerAfk(CBasePlayer@ p)
@@ -262,6 +275,7 @@ void ResetAll()
     g_targets.resize(0);
     g_nextTargetId     = 0;
     g_executing        = false;
+    g_gameEndScanned   = false;
     g_cancelGraceUntil = 0.0f;
 }
 
@@ -331,30 +345,34 @@ void ScanLevelEntities()
             g_targets.insertLast(t);
     }
 
-    // 2. 接管地图原生 game_end（仅限带 targetname 的静态实体，不影响 RockTheVote 动态创建的 game_end）
-    @ent = null;
-    while ((@ent = g_EntityFuncs.FindEntityByClassname(ent, "game_end")) !is null)
+    // 2. 接管地图原生 game_end（默认关闭，直通原生通关结算；仅在管理员开启 cld.delay_game_end 时接管静态实体，不影响 RockTheVote 动态创建的 game_end）
+    if (IsGameEndDelayed())
     {
-        string tname = string(ent.pev.targetname);
-        if (tname.IsEmpty()) continue;
-        if (tname.Find(CLD_ORIG_GE_PREFIX) == 0 || tname.Find(CLD_ORIG_PREFIX) == 0) continue;
-        if (IsEntityWrapped(ent)) continue;
+        @ent = null;
+        while ((@ent = g_EntityFuncs.FindEntityByClassname(ent, "game_end")) !is null)
+        {
+            string tname = string(ent.pev.targetname);
+            if (tname.IsEmpty()) continue;
+            if (tname.Find(CLD_ORIG_GE_PREFIX) == 0 || tname.Find(CLD_ORIG_PREFIX) == 0) continue;
+            if (IsEntityWrapped(ent)) continue;
 
-        CldTarget@ t = CldTarget();
-        t.id             = ++g_nextTargetId;
-        t.isGameEnd      = true;
-        t.isTouch        = false;
-        t.origEnt        = ent;
-        t.origTargetName = tname;
-        t.origSpawnflags = ent.pev.spawnflags;
-        t.origSolid      = ent.pev.solid;
-        t.absmin         = ent.pev.origin;
-        t.absmax         = ent.pev.origin;
-        t.center         = ent.pev.origin;
+            CldTarget@ t = CldTarget();
+            t.id             = ++g_nextTargetId;
+            t.isGameEnd      = true;
+            t.isTouch        = false;
+            t.origEnt        = ent;
+            t.origTargetName = tname;
+            t.origSpawnflags = ent.pev.spawnflags;
+            t.origSolid      = ent.pev.solid;
+            t.absmin         = ent.pev.origin;
+            t.absmax         = ent.pev.origin;
+            t.center         = ent.pev.origin;
 
-        CreateProxyForTarget(t, ent, CLD_ORIG_GE_PREFIX, t.center);
-        if (t.proxyEnt.IsValid())
-            g_targets.insertLast(t);
+            CreateProxyForTarget(t, ent, CLD_ORIG_GE_PREFIX, t.center);
+            if (t.proxyEnt.IsValid())
+                g_targets.insertLast(t);
+        }
+        g_gameEndScanned = true;
     }
 }
 
@@ -362,7 +380,7 @@ void PrintCenterStatus(int rem, int arrivedActive, int activeCount)
 {
     g_PlayerFuncs.ClientPrintAll(
         HUD_PRINTCENTER,
-        "[Changelevel] Next map in " + rem + "s (" + arrivedActive + "/" + activeCount + " arrived)\n"
+        "[Changelevel] Next map in " + rem + "s (" + arrivedActive + "/" + activeCount + " ready, !go to skip)\n"
     );
 }
 
@@ -372,7 +390,7 @@ void BroadcastCountdownMilestone(int rem, int arrivedActive, int activeCount)
     {
         g_PlayerFuncs.ClientPrintAll(
             HUD_PRINTTALK,
-            "[换图] 距离切换地图还有 " + rem + " 秒（已到达 " + arrivedActive + "/" + activeCount + "）。\n"
+            "[换图] 距离切换地图还有 " + rem + " 秒（已就绪 " + arrivedActive + "/" + activeCount + "，可输入 !go 确认就绪）。\n"
         );
     }
 }
@@ -386,7 +404,7 @@ void AccelerateIfAllArrived(int activeCount, int arrivedActive)
         g_accelerated  = true;
         g_PlayerFuncs.ClientPrintAll(
             HUD_PRINTTALK,
-            "[换图] 全员已到达换图点（" + arrivedActive + "/" + activeCount + "），将在 " + CLD_ALL_READY_DELAY + " 秒后切换地图！\n"
+            "[换图] 活跃玩家已全员就绪（" + arrivedActive + "/" + activeCount + "），将在 " + CLD_ALL_READY_DELAY + " 秒后切换地图！\n"
         );
         PrintCenterStatus(g_remainingSec, arrivedActive, activeCount);
         PlayAlertSound();
@@ -406,10 +424,59 @@ void RecordPlayerArrival(CBasePlayer@ p)
 
     g_PlayerFuncs.ClientPrintAll(
         HUD_PRINTTALK,
-        "[换图] " + p.pev.netname + " 已到达换图点！（已到达 " + arrivedActive + "/" + activeCount + "，剩余 " + g_remainingSec + " 秒）\n"
+        "[换图] " + p.pev.netname + " 已到达换图点！（已就绪 " + arrivedActive + "/" + activeCount + "，剩余 " + g_remainingSec + " 秒）\n"
     );
 
     AccelerateIfAllArrived(activeCount, arrivedActive);
+    if (!g_accelerated)
+        PrintCenterStatus(g_remainingSec, arrivedActive, activeCount);
+}
+
+void RecordPlayerReady(CBasePlayer@ p)
+{
+    if (p is null || !p.IsConnected()) return;
+    if (!g_countdownActive || g_executing)
+    {
+        g_PlayerFuncs.ClientPrint(p, HUD_PRINTTALK, "[换图] 当前没有进行中的换图倒计时。\n");
+        return;
+    }
+
+    int idx = p.entindex();
+    if (idx < 1 || idx >= int(g_arrived.length())) return;
+
+    int connectedCount = 0, activeCount = 0, arrivedActive = 0;
+    if (g_arrived[idx])
+    {
+        CountPlayers(connectedCount, activeCount, arrivedActive);
+        g_PlayerFuncs.ClientPrint(
+            p,
+            HUD_PRINTTALK,
+            "[换图] 你已确认就绪，正在等待其余活跃玩家（已就绪 " + arrivedActive + "/" + activeCount + "，剩余 " + g_remainingSec + " 秒）。\n"
+        );
+        return;
+    }
+
+    g_arrived[idx] = true;
+    CountPlayers(connectedCount, activeCount, arrivedActive);
+
+    if (IsPlayerAfk(p))
+    {
+        g_PlayerFuncs.ClientPrint(
+            p,
+            HUD_PRINTTALK,
+            "[换图] 已记录就绪（你当前处于挂机状态，不计入等待人数；活跃就绪 " + arrivedActive + "/" + activeCount + "，剩余 " + g_remainingSec + " 秒）。\n"
+        );
+        return;
+    }
+
+    g_PlayerFuncs.ClientPrintAll(
+        HUD_PRINTTALK,
+        "[换图] " + p.pev.netname + " 已确认就绪！（已就绪 " + arrivedActive + "/" + activeCount + "，剩余 " + g_remainingSec + " 秒）\n"
+    );
+
+    AccelerateIfAllArrived(activeCount, arrivedActive);
+    if (!g_accelerated)
+        PrintCenterStatus(g_remainingSec, arrivedActive, activeCount);
 }
 
 void ExecuteChangelevel(int targetId, CBaseEntity@ pActivator, CBaseEntity@ pCaller)
@@ -480,7 +547,7 @@ void TriggerTarget(int targetId, CBaseEntity@ pActivator, CBaseEntity@ pCaller)
     int connectedCount = 0, activeCount = 0, arrivedActive = 0;
     CountPlayers(connectedCount, activeCount, arrivedActive);
 
-    if (!IsEnabled() || connectedCount <= 1)
+    if (!IsEnabled() || connectedCount <= 1 || (t.isGameEnd && !IsGameEndDelayed()))
     {
         ExecuteChangelevel(targetId, pActivator, pCaller);
         return;
@@ -528,10 +595,20 @@ void TriggerTarget(int targetId, CBaseEntity@ pActivator, CBaseEntity@ pCaller)
     {
         g_remainingSec = GetDelaySeconds();
         g_accelerated  = false;
-        g_PlayerFuncs.ClientPrintAll(
-            HUD_PRINTTALK,
-            "[换图] " + actorLabel + " " + actionText + "！将在 " + g_remainingSec + " 秒后切换地图（当前 " + arrivedActive + "/" + activeCount + " 名活跃玩家已到达，跑得慢可输入 !goto 跟进）。\n"
-        );
+        if (g_hasTriggerSpot)
+        {
+            g_PlayerFuncs.ClientPrintAll(
+                HUD_PRINTTALK,
+                "[换图] " + actorLabel + " " + actionText + "！将在 " + g_remainingSec + " 秒后切换地图（当前 " + arrivedActive + "/" + activeCount + " 名活跃玩家已就绪；可输入 !goto 跟进，或输入 !go / !skip 确认就绪）。\n"
+            );
+        }
+        else
+        {
+            g_PlayerFuncs.ClientPrintAll(
+                HUD_PRINTTALK,
+                "[换图] " + actorLabel + " " + actionText + "！将在 " + g_remainingSec + " 秒后切换地图（当前 " + arrivedActive + "/" + activeCount + " 名活跃玩家已就绪；输入 !go 或 !skip 确认就绪，全员确认后自动缩至 " + CLD_ALL_READY_DELAY + " 秒）。\n"
+            );
+        }
     }
 
     PrintCenterStatus(g_remainingSec, arrivedActive, activeCount);
@@ -590,6 +667,9 @@ void PollTick()
         if ((orig.pev.spawnflags & SF_CLD_USEONLY) == 0)
             orig.pev.spawnflags |= SF_CLD_USEONLY;
     }
+
+    if (!g_countdownActive && IsGameEndDelayed() && !g_gameEndScanned)
+        ScanLevelEntities();
 
     if (!g_countdownActive)
     {
@@ -668,10 +748,11 @@ void ShowAdminStatus(CBasePlayer@ p)
     }
 
     string stateText = IsEnabled() ? "开启" : "关闭";
+    string geStateText = IsGameEndDelayed() ? "开启" : "关闭(直通)";
     g_PlayerFuncs.ClientPrint(
         p,
         HUD_PRINTTALK,
-        "[换图] 状态: " + stateText + " | 默认延迟: " + GetDelaySeconds() + " 秒 | 已接管: 触碰 " + touchCount + " / 机关 " + useCount + " / 结局 " + geCount + "\n"
+        "[换图] 状态: " + stateText + " | 结局拦截: " + geStateText + " | 默认延迟: " + GetDelaySeconds() + " 秒 | 已接管: 触碰 " + touchCount + " / 机关 " + useCount + " / 结局 " + geCount + "\n"
     );
 
     if (g_countdownActive)
@@ -681,7 +762,7 @@ void ShowAdminStatus(CBasePlayer@ p)
         g_PlayerFuncs.ClientPrint(
             p,
             HUD_PRINTTALK,
-            "[换图] 当前倒计时: 剩余 " + g_remainingSec + " 秒（活跃到达 " + arrivedActive + "/" + activeCount + "）。\n"
+            "[换图] 当前倒计时: 剩余 " + g_remainingSec + " 秒（活跃就绪 " + arrivedActive + "/" + activeCount + "）。\n"
         );
     }
     else
@@ -692,7 +773,7 @@ void ShowAdminStatus(CBasePlayer@ p)
     g_PlayerFuncs.ClientPrint(
         p,
         HUD_PRINTTALK,
-        "[换图] 管理指令: !cd now | !cd cancel | !cd add [秒] | !cd delay <秒> | !cd on/off\n"
+        "[换图] 管理指令: !cd now | !cd cancel | !cd add [秒] | !cd delay <秒> | !cd gameend <on/off> | !cd on/off\n"
     );
 }
 
@@ -777,6 +858,60 @@ void HandleAdminCommand(CBasePlayer@ p, const CCommand@ args)
         return;
     }
 
+    if (sub == "gameend")
+    {
+        if (args.ArgC() < 3)
+        {
+            string curGe = IsGameEndDelayed() ? "开启" : "关闭(默认直通)";
+            g_PlayerFuncs.ClientPrint(
+                p,
+                HUD_PRINTTALK,
+                "[换图] 当前通关结局(game_end)延迟: " + curGe + "。用法: !cd gameend on|off\n"
+            );
+            return;
+        }
+        string mode = args.Arg(2).ToLowercase();
+        if (mode == "on" || mode == "1")
+        {
+            if (g_cvarDelayGameEnd !is null)
+                g_cvarDelayGameEnd.SetInt(1);
+            ScanLevelEntities();
+            g_PlayerFuncs.ClientPrintAll(
+                HUD_PRINTTALK,
+                "[换图] 管理员 " + p.pev.netname + " 已开启通关结局(game_end)延迟保护。\n"
+            );
+            return;
+        }
+        if (mode == "off" || mode == "0")
+        {
+            if (g_cvarDelayGameEnd !is null)
+                g_cvarDelayGameEnd.SetInt(0);
+            if (g_countdownActive)
+            {
+                CldTarget@ activeTarget = FindTargetById(g_activeTargetId);
+                if (activeTarget !is null && activeTarget.isGameEnd)
+                {
+                    g_PlayerFuncs.ClientPrintAll(
+                        HUD_PRINTTALK,
+                        "[换图] 管理员 " + p.pev.netname + " 已关闭通关结局(game_end)延迟保护，立即放行原生通关结算！\n"
+                    );
+                    int tid = g_activeTargetId;
+                    CBaseEntity@ act = g_activatorEnt.GetEntity();
+                    CBaseEntity@ cal = g_callerEnt.GetEntity();
+                    ExecuteChangelevel(tid, act, cal);
+                    return;
+                }
+            }
+            g_PlayerFuncs.ClientPrintAll(
+                HUD_PRINTTALK,
+                "[换图] 管理员 " + p.pev.netname + " 已关闭通关结局(game_end)延迟保护（直接放行原生通关结算）。\n"
+            );
+            return;
+        }
+        g_PlayerFuncs.ClientPrint(p, HUD_PRINTTALK, "[换图] 用法: !cd gameend on|off\n");
+        return;
+    }
+
     if (sub == "on")
     {
         if (g_cvarEnabled !is null)
@@ -817,6 +952,13 @@ HookReturnCode OnClientSay(SayParameters@ pParams)
     if (args.ArgC() < 1) return HOOK_CONTINUE;
 
     string cmd = args.Arg(0).ToLowercase();
+    if (cmd == "!go" || cmd == "/go" || cmd == ".go" || cmd == "!skip" || cmd == "/skip" || cmd == ".skip")
+    {
+        pParams.ShouldHide = true;
+        RecordPlayerReady(p);
+        return HOOK_CONTINUE;
+    }
+
     if (cmd != "!cd" && cmd != "/cd" && cmd != ".cd")
         return HOOK_CONTINUE;
 
@@ -852,10 +994,11 @@ HookReturnCode OnMapChange(const string& in nextMap)
 void PluginInit()
 {
     g_Module.ScriptInfo.SetAuthor("In4_Server");
-    g_Module.ScriptInfo.SetContactInfo("ChangelevelDelay 1.0 - Delayed changelevel with AFK exclusion");
+    g_Module.ScriptInfo.SetContactInfo("ChangelevelDelay 1.1 - Delayed changelevel with AFK exclusion and player ready skip");
 
-    @g_cvarDelay   = CCVar("delay", CLD_DEFAULT_DELAY, "Changelevel delay in seconds", ConCommandFlag::AdminOnly);
-    @g_cvarEnabled = CCVar("enabled", 1, "Enable changelevel delay (1/0)", ConCommandFlag::AdminOnly);
+    @g_cvarDelay        = CCVar("delay", CLD_DEFAULT_DELAY, "Changelevel delay in seconds", ConCommandFlag::AdminOnly);
+    @g_cvarEnabled      = CCVar("enabled", 1, "Enable changelevel delay (1/0)", ConCommandFlag::AdminOnly);
+    @g_cvarDelayGameEnd = CCVar("delay_game_end", 0, "Also delay map-native game_end entities (1/0)", ConCommandFlag::AdminOnly);
 
     g_Hooks.RegisterHook(Hooks::Player::ClientSay,        @OnClientSay);
     g_Hooks.RegisterHook(Hooks::Player::ClientDisconnect, @OnLeave);

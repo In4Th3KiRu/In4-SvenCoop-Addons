@@ -1559,7 +1559,7 @@ sdiv_wpn_selector 0 # 解决武器轮盘抢走 !buy / !ult 数字键的问题（
               <tr><td><code>Y</code> 聊天栏</td><td><code>!wm hud</code> / <code>feed</code> · <code>!aw hud</code> / <code>fx</code></td><td>单独开关专精面板、击杀反馈、觉醒提示与特效</td></tr>
               <tr><td><code>Y</code> 聊天栏</td><td><code>nom</code> / <code>nom 关键词</code> / <code>rtv</code></td><td>提名地图（如 <code>nom hl_c</code>、<code>nom of</code>、<code>nom ba_</code>）并发起投票换图（挂机玩家不计入 <code>rtv</code> 人数）</td></tr>
               <tr><td><code>Y</code> 聊天栏</td><td><code>!afk</code> / <code>maplist</code> / <code>.vote</code></td><td>查看当前挂机玩家状态 / 查看全部可投地图 / 发起生存模式等游戏投票</td></tr>
-              <tr><td>换图保护</td><td>多人自动触发（无需输入指令）</td><td>多人游玩时率先到达换图点会全服播报并开启缓冲倒计时（跑得慢可输入 <code>!goto</code> 跟进）；活跃（非挂机）全员到齐后自动提前切换，单人游玩零延迟</td></tr>
+              <tr><td>换图保护</td><td><code>!go</code> / <code>!skip</code></td><td>多人游玩时率先到达换图点会全服播报并开启缓冲倒计时（跑得慢可输入 <code>!goto</code> 跟进）；倒计时期间可输入 <code>!go</code> 或 <code>!skip</code> 主动确认就绪，活跃（非挂机）全员到点或就绪后自动缩至 3 秒切换。直接通关且无下一张图的地图默认直接放行，单人游玩零延迟</td></tr>
             </tbody>
           </table>
         </div>

@@ -12,3 +12,4 @@ admins.txt
 *.zip
 *.7z
 *.tar.gz
+*.xdb

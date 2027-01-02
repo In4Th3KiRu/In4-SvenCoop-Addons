@@ -38,8 +38,8 @@ void CheckGeoQueue()
 void PluginInit()
 {
     g_Module.ScriptInfo.SetAuthor("Custom");
-    g_Module.ScriptInfo.SetContactInfo("Sven Co-op GeoIP Join Broadcast");
-    @g_GeoTimer = g_Scheduler.SetInterval("CheckGeoQueue", 1.0f, g_Scheduler.REPEAT_INFINITE_TIMES);
+    g_Module.ScriptInfo.SetContactInfo("Sven Co-op GeoIP Join Broadcast v2.0");
+    @g_GeoTimer = g_Scheduler.SetInterval("CheckGeoQueue", 0.2f, g_Scheduler.REPEAT_INFINITE_TIMES);
 }
 
 void PluginExit()

@@ -81,7 +81,7 @@
 ### D. 可直接单独拆用的小工具（零 `#include`、零外部资源）
 
 - `AfkDetector.as` — `!afk` 挂机检测（**必须注册在 `RockTheVote` 与 `ChangelevelDelay` 之前**；默认 120s 无操作判挂机）
-- `ChangelevelDelay.as` — 50s 多人换图延迟保护（**必须注册在 `AfkDetector` 之后**；自动排除挂机玩家，单人零延迟）
+- `ChangelevelDelay.as` — 50s 多人换图延迟保护 v1.1（**必须注册在 `AfkDetector` 之后**；自动排除挂机玩家、单人零延迟、默认直通原生 `game_end`、支持 `!go` / `!skip` 确认就绪）
 - `FixMyChat.as` — 纯中文/CJK 聊天补发修复（**必须注册在 `PlayerXP` 之后**；默认 `FMC_DEBUG = false`）
 - `HeadshotBoost.as` — 爆头倍率强化（`!hs`；若搭配核心组，**必须在 `WeaponMastery` 之前**）
 - `FastMove.as` — 长跳 + 移速 `324` + 自动连跳（`!bhop`）
@@ -345,7 +345,7 @@ PY
   openssl rand -hex 32 > "$SVEN_DIR/bot_api_token.txt"
   chmod 600 "$SVEN_DIR/bot_api_token.txt"
   ```
-- `geoip_watcher.py`：修改对应目录路径（配合 `GeoIP.as`）。
+- `geoip_watcher.py`：修改对应目录路径（配合 `GeoIP.as`，默认 `SHOW_IP = False` 隐藏玩家 IP）；首次部署请执行 `python3 geoip_watcher.py --download-db` 下载离线 `ip2region_v4.xdb` 以启用亚毫秒级归属地与运营商查询。
 - `server_watchdog.py`：修改 `SVEN_DIR` 与启动参数（`+map`、`+maxplayers`；若做私密服请保留 `-nomaster`）。**不要**给看门狗加 UDP `A2S_INFO` 自动强杀，`-nomaster` 下极易误杀重启。
 
 ### 第 5 步：生效方式
