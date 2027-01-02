@@ -36,6 +36,34 @@ class CosFastDLGuardTest(unittest.TestCase):
             )
             loaded = cos_fastdl_guard.load_guard_config(str(cfg_path))
             self.assertEqual(loaded["reserve_mb"], 300.0)
+            self.assertEqual(loaded["fallback_url"], "")
+
+            cfg_path.write_text(
+                json.dumps({
+                    "bucket": "demo-fastdl-1250000000",
+                    "region": "ap-beijing",
+                    "secret_id": "AKID_DEMO",
+                    "secret_key": "SECRET_DEMO",
+                    "guard": {"fallback_url": ""},
+                }),
+                encoding="utf-8",
+            )
+            self.assertEqual(cos_fastdl_guard.load_guard_config(str(cfg_path))["fallback_url"], "")
+
+            cfg_path.write_text(
+                json.dumps({
+                    "bucket": "demo-fastdl-1250000000",
+                    "region": "ap-beijing",
+                    "secret_id": "AKID_DEMO",
+                    "secret_key": "SECRET_DEMO",
+                    "guard": {"fallback_url": "http://127.0.0.1:8080/"},
+                }),
+                encoding="utf-8",
+            )
+            self.assertEqual(
+                cos_fastdl_guard.load_guard_config(str(cfg_path))["fallback_url"],
+                "http://127.0.0.1:8080/",
+            )
 
         hdrs = cos_fastdl_guard.build_tc3_headers(
             secret_id="AKID_DEMO_ID",
@@ -203,6 +231,100 @@ class CosFastDLGuardTest(unittest.TestCase):
                 )
                 self.assertTrue(st2["tripped"])
                 self.assertEqual(seen_acls, ["private"])
+            finally:
+                mon_srv.shutdown()
+                mon_srv.server_close()
+                cos_srv.shutdown()
+                cos_srv.server_close()
+
+    def test_end_to_end_auto_trip_empty_fallback_clears_downloadurl(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            server_cfg = Path(tmp) / "server.cfg"
+            server_cfg.write_text(
+                'hostname "demo"\nsv_allowdownload 1\nsv_downloadurl "http://demo-1250000000.cos.ap-beijing.myqcloud.com/"\n',
+                encoding="utf-8",
+            )
+            state_path = str(Path(tmp) / "state.json")
+            log_path = str(Path(tmp) / "guard.log")
+
+            now_dt = datetime(2026, 12, 30, 15, 0, 0, tzinfo=CST)
+            ts_past = int(datetime(2026, 12, 29, 0, 0, 0, tzinfo=CST).timestamp())
+            ts_today = int(datetime(2026, 12, 30, 14, 0, 0, tzinfo=CST).timestamp())
+
+            class MockMonitorHandler(BaseHTTPRequestHandler):
+                def do_POST(self):
+                    length = int(self.headers.get("Content-Length", "0"))
+                    req = json.loads(self.rfile.read(length).decode("utf-8"))
+                    if req["Period"] == 86400:
+                        dp = [{"Timestamps": [ts_past], "Values": [9_000_000_000]}]
+                    else:
+                        dp = [{"Timestamps": [ts_today], "Values": [850_000_000]}]
+                    body = json.dumps({"Response": {"DataPoints": dp}}).encode("utf-8")
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+
+                def log_message(self, fmt, *args):
+                    pass
+
+            seen_acls: list[str] = []
+
+            class MockCosAclHandler(BaseHTTPRequestHandler):
+                def do_PUT(self):
+                    seen_acls.append(self.headers.get("x-cos-acl", ""))
+                    self.send_response(200)
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+
+                def log_message(self, fmt, *args):
+                    pass
+
+            mon_srv = ThreadingHTTPServer(("127.0.0.1", 0), MockMonitorHandler)
+            cos_srv = ThreadingHTTPServer(("127.0.0.1", 0), MockCosAclHandler)
+            t1 = threading.Thread(target=mon_srv.serve_forever, daemon=True)
+            t2 = threading.Thread(target=cos_srv.serve_forever, daemon=True)
+            t1.start()
+            t2.start()
+            try:
+                cfg = {
+                    "bucket": "demo-1250000000",
+                    "region": "ap-beijing",
+                    "appid": "1250000000",
+                    "secret_id": "AKID_DEMO",
+                    "secret_key": "SECRET_DEMO",
+                    "pack_start": "2026-12-28T00:00:00+08:00",
+                    "pack_end": "2027-03-28T23:59:59+08:00",
+                    "quota_gb": 10.0,
+                    "reserve_mb": 300.0,
+                    "expire_lead_sec": 1800,
+                    "server_cfg": str(server_cfg),
+                    "fallback_url": "",
+                    "cos_url": "http://demo-1250000000.cos.ap-beijing.myqcloud.com/",
+                }
+                mon = cos_fastdl_guard.MonitorClient(
+                    "AKID_DEMO",
+                    "SECRET_DEMO",
+                    endpoint=f"127.0.0.1:{mon_srv.server_address[1]}",
+                    scheme="http",
+                )
+                st = cos_fastdl_guard.run_check(
+                    cfg=cfg,
+                    state_path=state_path,
+                    log_path=log_path,
+                    monitor=mon,
+                    cos_scheme="http",
+                    cos_endpoint=f"127.0.0.1:{cos_srv.server_address[1]}",
+                    hot_apply_screen=False,
+                    now_dt=now_dt,
+                )
+                self.assertTrue(st["tripped"])
+                self.assertEqual(seen_acls, ["private"])
+                updated_cfg = server_cfg.read_text(encoding="utf-8")
+                self.assertIn('sv_downloadurl ""', updated_cfg)
+                guard_log = Path(log_path).read_text(encoding="utf-8")
+                self.assertIn("游戏原生 UDP 下载", guard_log)
             finally:
                 mon_srv.shutdown()
                 mon_srv.server_close()

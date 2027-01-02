@@ -7,8 +7,10 @@ When remaining quota drops below `reserve_mb` (default 300 MB) OR the traffic pa
 is within `expire_lead_sec` (default 30 min) of expiring:
   1. Immediately sets the COS bucket ACL to `private` (PUT /?acl, x-cos-acl: private)
      so public downloads return HTTP 403 and stop accruing outbound charges.
-  2. Automatically falls back `sv_downloadurl` in server.cfg and the live `sven`
-     screen console to the local fallback URL (e.g. Tailscale FastDL).
+  2. Automatically switches `sv_downloadurl` in server.cfg and the live `sven`
+     screen console to the configured fallback URL. By default this is `""`
+     (empty string, with `sv_allowdownload 1`) so both public and Tailscale
+     players fall back seamlessly to the game server's built-in UDP download.
 
 Never auto-restores after tripping; operator restores explicitly via `--restore`
 after verifying/renewing traffic quota.
@@ -42,7 +44,12 @@ DEFAULT_CONFIG_PATH = os.path.expanduser("~/svends/cos_fastdl_config.json")
 DEFAULT_STATE_PATH = os.path.expanduser("~/svends/cos_fastdl_guard_state.json")
 DEFAULT_LOG_PATH = os.path.expanduser("~/svends/cos_fastdl_guard.log")
 DEFAULT_SERVER_CFG = "/path/to/svends/svencoop/server.cfg"
-DEFAULT_FALLBACK_URL = "http://127.0.0.1:8080/"
+DEFAULT_FALLBACK_URL = ""
+
+
+def format_download_target(url: str) -> str:
+    """Format sv_downloadurl target for human-readable logs."""
+    return url if url else '""（游戏原生 UDP 下载）'
 
 # Decimal GB/MB (1000^3 / 1000^2) is strictly stricter than GiB/MiB (1024^3 / 1024^2),
 # leaving an extra safety buffer regardless of binary vs decimal billing.
@@ -274,8 +281,11 @@ def switch_server_download_url(
         try:
             ls = subprocess.run(["screen", "-ls"], capture_output=True, text=True, timeout=5)
             if ".sven" in (ls.stdout or ""):
+                cmd_payload = f'sv_downloadurl "{new_url}"\n'
+                if not new_url:
+                    cmd_payload += "sv_allowdownload 1\n"
                 subprocess.run(
-                    ["screen", "-S", "sven", "-p", "0", "-X", "stuff", f'sv_downloadurl "{new_url}"\n'],
+                    ["screen", "-S", "sven", "-p", "0", "-X", "stuff", cmd_payload],
                     capture_output=True,
                     text=True,
                     timeout=5,
@@ -416,6 +426,9 @@ def load_guard_config(config_path: str) -> dict:
         raise SystemExit("COS 配置不完整，缺少 bucket/region/secret_id/secret_key")
 
     g = raw.get("guard") or {}
+    raw_fallback = g.get("fallback_url")
+    fallback_url = DEFAULT_FALLBACK_URL if raw_fallback is None else str(raw_fallback).strip()
+
     return {
         "bucket": bucket,
         "region": region,
@@ -428,7 +441,7 @@ def load_guard_config(config_path: str) -> dict:
         "reserve_mb": float(g.get("reserve_mb", 300.0)),
         "expire_lead_sec": int(g.get("expire_lead_sec", 1800)),
         "server_cfg": str(g.get("server_cfg") or DEFAULT_SERVER_CFG),
-        "fallback_url": str(g.get("fallback_url") or DEFAULT_FALLBACK_URL),
+        "fallback_url": fallback_url,
         "cos_url": str(g.get("cos_url") or f"http://{bucket}.cos.{region}.myqcloud.com/"),
     }
 
@@ -537,10 +550,11 @@ def run_check(
         state["trip_reason"] = reason
         state["tripped_at"] = now_dt.isoformat(timespec="seconds")
         save_state(state_path, state)
+        target_desc = format_download_target(cfg["fallback_url"])
         append_log(
             log_path,
             f"[TRIPPED] 已将 {cfg['bucket']} 切换为私有读写 (private)，"
-            f"并将 sv_downloadurl 回退至 {cfg['fallback_url']}",
+            f"并将 sv_downloadurl 回退至 {target_desc}",
         )
         return state
 
@@ -561,7 +575,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--state", default=DEFAULT_STATE_PATH, help="熔断状态文件路径")
     parser.add_argument("--log", default=DEFAULT_LOG_PATH, help="日志文件路径")
     parser.add_argument("--dry-run", action="store_true", help="仅查询流量并打印结果，不执行熔断")
-    parser.add_argument("--trip-now", action="store_true", help="立即手动熔断（切私有读写 + 回退内网 FastDL）")
+    parser.add_argument("--trip-now", action="store_true", help="立即手动熔断（切私有读写 + 回退 fallback_url，默认清空走游戏原生 UDP）")
     parser.add_argument("--restore", action="store_true", help="续费后手动恢复（切公有读私有写 + 切回 COS FastDL）")
     parser.add_argument("--status", action="store_true", help="打印最近一次状态文件")
     args = parser.parse_args(argv)
@@ -585,7 +599,8 @@ def main(argv: list[str] | None = None) -> int:
             }
         )
         save_state(args.state, st)
-        append_log(args.log, f"[MANUAL TRIP] 已手动将 {cfg['bucket']} 设为私有读写并切回 {cfg['fallback_url']}")
+        target_desc = format_download_target(cfg["fallback_url"])
+        append_log(args.log, f"[MANUAL TRIP] 已手动将 {cfg['bucket']} 设为私有读写并切回 {target_desc}")
         return 0
 
     if args.restore:
