@@ -8,7 +8,7 @@
 
 #include "SdivEmit"
 
-const string SDIV_SERVER_NAME = "In4 DarkRealm";
+const string SDIV_SERVER_NAME = "My DarkRealm";
 const string SDIV_CAPS        = "dmg,panel,widgets";
 const int    SDIV_PROTO_VER   = 2;
 const string SDIV_PREFIX      = "\x01SDIV|";

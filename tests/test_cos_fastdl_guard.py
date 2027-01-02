@@ -22,6 +22,21 @@ class CosFastDLGuardTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             cos_fastdl_guard.parse_appid_from_bucket("no-appid-bucket")
 
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg_path = Path(tmp) / "cos_fastdl_config.json"
+            cfg_path.write_text(
+                json.dumps({
+                    "bucket": "demo-fastdl-1250000000",
+                    "region": "ap-beijing",
+                    "secret_id": "AKID_DEMO",
+                    "secret_key": "SECRET_DEMO",
+                    "guard": {},
+                }),
+                encoding="utf-8",
+            )
+            loaded = cos_fastdl_guard.load_guard_config(str(cfg_path))
+            self.assertEqual(loaded["reserve_mb"], 300.0)
+
         hdrs = cos_fastdl_guard.build_tc3_headers(
             secret_id="AKID_DEMO_ID",
             secret_key="DEMO_SECRET_KEY",

@@ -143,7 +143,8 @@ class StatusWebTest(unittest.TestCase):
             "snapshot_stale": False,
         })
 
-        with patch.object(web, "call_bot_api", return_value=fake_status):
+        with patch.object(web, "STATUS_MONITOR_ENABLED", True), \
+             patch.object(web, "call_bot_api", return_value=fake_status):
             srv = ThreadingHTTPServer(("127.0.0.1", 0), web.StatusWebHandler)
             port = srv.server_address[1]
             t = threading.Thread(target=srv.serve_forever, daemon=True)
@@ -196,6 +197,11 @@ class StatusWebTest(unittest.TestCase):
         self.assertIn("status_web_server.py", watchdog_src)
         self.assertIn("statusweb", watchdog_src)
         self.assertIn("+map deltareturn", watchdog_src)
+        self.assertNotIn("-nomaster", watchdog_src)
+
+        import geoip_watcher
+        self.assertTrue(geoip_watcher.MASK_IP)
+        self.assertEqual(geoip_watcher.format_ip("175.160.12.34"), "175.160.*.*")
 
     def test_steam_avatar_conversion_and_cache(self):
         self.assertEqual(web.steamid_to_steam64("STEAM_0:1:12345"), 76561197960290419)
@@ -331,7 +337,8 @@ class StatusWebTest(unittest.TestCase):
             "weapon_mastery": [{"name": "手枪", "level": 100}],
             "records": {"best_chain": 30, "best_multi": 5, "best_hit": 1200, "best_dps": 3400, "fastest_mythic_ms": 9500},
         })
-        with patch.object(web, "ADMINS_FILE", str(admins_file)), \
+        with patch.object(web, "STATUS_MONITOR_ENABLED", True), \
+             patch.object(web, "ADMINS_FILE", str(admins_file)), \
              patch.object(web, "call_bot_api", return_value=fake_player):
             with web._admins_lock:
                 web._admins_cache["mtime"] = -1.0
@@ -368,7 +375,8 @@ class StatusWebTest(unittest.TestCase):
                 {"rank": 2, "name": "Buddy", "steamid": "STEAM_0:1:54321", "prestige": 1, "level": 20, "total_xp": 12345, "total_kills": 100},
             ],
         })
-        with patch.object(web, "ADMINS_FILE", str(admins_file)), \
+        with patch.object(web, "STATUS_MONITOR_ENABLED", True), \
+             patch.object(web, "ADMINS_FILE", str(admins_file)), \
              patch.object(web, "call_bot_api", return_value=fake_top):
             with web._admins_lock:
                 web._admins_cache["mtime"] = -1.0
@@ -402,16 +410,25 @@ class StatusWebTest(unittest.TestCase):
             "addvotemap poke646_lobby\n"
             "addvotemap po_c0m1\n"
             "addvotemap pv_intro\n"
+            "addvotemap ragemap2018a\n"
+            "addvotemap ragemap2023a\n"
+            "addvotemap otokotati_no_kouzan\n"
+            "addvotemap pizza_ya_san1\n"
+            "addvotemap uboa_rampage\n"
+            "addvotemap the_daikon_warfare1\n"
             "addvotemap osprey\n"
             "addvotemap osprey\n"  # duplicate ignored
         )
         maps = web.parse_mapvote_cfg(cfg)
-        self.assertEqual(len(maps), 13)
+        self.assertEqual(len(maps), 19)
         self.assertEqual({m["name"]: m["cat"] for m in maps}, {
             "hl_c01_a1": "hl", "of1a1": "op", "ba_tram1": "ba",
             "afraidofmonsters_lobby": "aomdc", "aom_intro": "aomdc", "aomdc_1intro": "aomdc",
             "dy_accident1": "decay", "echoes-0": "echoes", "fi_lobby": "fi",
             "poke646_lobby": "poke646", "po_c0m1": "poke646", "pv_intro": "poke646",
+            "ragemap2018a": "ragemap", "ragemap2023a": "ragemap",
+            "otokotati_no_kouzan": "takedeppo", "pizza_ya_san1": "takedeppo",
+            "uboa_rampage": "takedeppo", "the_daikon_warfare1": "takedeppo",
             "osprey": "other",
         })
 
@@ -428,12 +445,14 @@ class StatusWebTest(unittest.TestCase):
         with patch.object(web, "MAPVOTE_FILE", str(map_file)), \
              patch.object(web, "LOGS_DIR", str(log_dir)):
             payload = web.get_maps_payload(force=True)
-            self.assertEqual(payload["total"], 13)
+            self.assertEqual(payload["total"], 19)
             self.assertEqual(payload["categories"]["aomdc"], 3)
             self.assertEqual(payload["categories"]["decay"], 1)
             self.assertEqual(payload["categories"]["echoes"], 1)
             self.assertEqual(payload["categories"]["fi"], 1)
             self.assertEqual(payload["categories"]["poke646"], 3)
+            self.assertEqual(payload["categories"]["ragemap"], 2)
+            self.assertEqual(payload["categories"]["takedeppo"], 4)
             self.assertEqual(payload["popular"][0], {"map": "osprey", "count": 2})
             self.assertEqual(payload["recent"][0]["map"], "osprey")
             self.assertEqual(payload["recent"][0]["time"], "2026-12-27 12:00:00")
@@ -603,7 +622,8 @@ class StatusWebTest(unittest.TestCase):
             json.dumps({"changelog": [{"date": "2026-12-28", "tag": "map", "tag_label": "地图", "title": "测试更新", "items": ["新增 2 张社区地图"]}]}, ensure_ascii=False),
             encoding="utf-8",
         )
-        with patch.object(web, "ANNOUNCEMENTS_FILE", str(ann_file)):
+        with patch.object(web, "STATUS_MONITOR_ENABLED", True), \
+             patch.object(web, "ANNOUNCEMENTS_FILE", str(ann_file)):
             srv = ThreadingHTTPServer(("127.0.0.1", 0), web.StatusWebHandler)
             port = srv.server_address[1]
             t = threading.Thread(target=srv.serve_forever, daemon=True)
@@ -646,6 +666,7 @@ class StatusWebTest(unittest.TestCase):
                 self.assertEqual(len(w["skills"]), 11)
                 self.assertEqual(len(w["rtd_effects"]), 20)
                 cmds = " ".join(c["cmd"] for c in w["commands"])
+                self.assertIn("!cs", cmds)
                 self.assertNotIn("!ult admin", cmds)
                 self.assertNotIn("!farm difficulty", cmds)
 
@@ -655,7 +676,7 @@ class StatusWebTest(unittest.TestCase):
                 self.assertEqual(a["changelog"][0]["date"], "2026-12-28")
                 self.assertTrue(len(a["changelog"]) >= 5)
 
-        self.assertEqual(web.DEFAULT_ANNOUNCEMENTS["changelog"][0]["date"], "2027-01-01")
+        self.assertEqual(web.DEFAULT_ANNOUNCEMENTS["changelog"][0]["date"], "2027-01-02")
         self.assertEqual(web.PUBLIC_MASKED_HOST, "127.0.0.1")
         self.assertEqual(web.PUBLIC_MASKED_PORT, 8082)
         self.assertNotIn("0.0.0.0", web.BIND_HOSTS)
@@ -923,3 +944,66 @@ class StatusWebTest(unittest.TestCase):
                     urllib.request.urlopen(req, timeout=2)
                 self.assertEqual(ctx.exception.code, 403)
                 ctx.exception.close()
+
+    def test_status_monitor_disabled_keeps_admin_only(self):
+        self.assertIs(web.STATUS_MONITOR_ENABLED, False)
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), web.StatusWebHandler)
+        port = srv.server_address[1]
+        t = threading.Thread(target=srv.serve_forever, daemon=True)
+        t.start()
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+
+        class NoRedirect(urllib.request.HTTPRedirectHandler):
+            def redirect_request(self, req, fp, code, msg, headers, newurl):
+                return None
+
+        opener = urllib.request.build_opener(NoRedirect)
+        with self.assertRaises(urllib.error.HTTPError) as ctx:
+            opener.open(f"http://127.0.0.1:{port}/", timeout=2)
+        self.assertEqual(ctx.exception.code, 302)
+        self.assertEqual(ctx.exception.headers.get("Location"), "/admin")
+        ctx.exception.close()
+
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/admin", timeout=2) as r:
+            self.assertEqual(r.status, 200)
+
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=2) as r:
+            h = json.loads(r.read().decode("utf-8"))
+            self.assertTrue(h["ok"])
+            self.assertIs(h["monitor_enabled"], False)
+
+        for blocked_get in (
+            "/api/overview", "/api/maps", "/api/avatar?steamid=STEAM_0:1:12345",
+            "/api/wiki", "/api/announcements", "/api/activity",
+            "/api/daily_boards", "/api/xp_top", "/api/player?q=test",
+        ):
+            with self.assertRaises(urllib.error.HTTPError) as ctx:
+                urllib.request.urlopen(f"http://127.0.0.1:{port}{blocked_get}", timeout=2)
+            self.assertEqual(ctx.exception.code, 403)
+            ctx.exception.close()
+
+        for blocked_post in ("/api/rtd", "/api/chat", "/api/supply", "/api/nominate"):
+            req = urllib.request.Request(
+                f"http://127.0.0.1:{port}{blocked_post}",
+                data=b"{}",
+                method="POST",
+                headers={"Content-Type": "application/json"},
+            )
+            with self.assertRaises(urllib.error.HTTPError) as ctx:
+                urllib.request.urlopen(req, timeout=2)
+            self.assertEqual(ctx.exception.code, 403)
+            ctx.exception.close()
+
+        fake_status = (200, {
+            "online": True, "hostname": "黑山怪潮秘境", "address": "127.0.0.1:27015",
+            "game": "Sven Co-op 5.26", "map": "deltareturn", "max_players": 8, "player_count": 0,
+            "players": [], "updated_at": int(time.time()), "snapshot_stale": False,
+        })
+        with patch.object(web.admin_console, "verify_admin_session", return_value=(200, {"steamid": "STEAM_0:1:12345", "role": "owner"})), \
+             patch.object(web.admin_console, "get_auth_status", return_value={"authenticated": True, "stage": "authenticated", "steamid": "STEAM_0:1:12345"}), \
+             patch.object(web, "call_bot_api", return_value=fake_status):
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/overview", timeout=2) as r:
+                self.assertEqual(r.status, 200)
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/maps", timeout=2) as r:
+                self.assertEqual(r.status, 200)

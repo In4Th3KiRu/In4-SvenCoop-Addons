@@ -493,10 +493,17 @@ class AdminConsoleTest(unittest.TestCase):
             self.assertIn('id="rtdResetAllBtn"', html)
             self.assertIn("&lt;&lt;&lt;", html)
 
-        with urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=2) as r:
-            main_html = r.read().decode("utf-8")
-            self.assertIn('href="/admin"', main_html)
-            self.assertNotIn("adminModal", main_html)
+        with self.assertRaises(urllib.error.HTTPError) as ctx:
+            opener.open(f"http://127.0.0.1:{port}/", timeout=2)
+        self.assertEqual(ctx.exception.code, 302)
+        self.assertEqual(ctx.exception.headers.get("Location"), "/admin")
+        ctx.exception.close()
+
+        with patch.object(web, "STATUS_MONITOR_ENABLED", True):
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=2) as r:
+                main_html = r.read().decode("utf-8")
+                self.assertIn('href="/admin"', main_html)
+                self.assertNotIn("adminModal", main_html)
 
         pub_srv = ThreadingHTTPServer(("127.0.0.1", 0), web.PublicReadonlyStatusWebHandler)
         pport = pub_srv.server_address[1]

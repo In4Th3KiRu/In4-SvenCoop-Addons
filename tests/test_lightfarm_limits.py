@@ -29,6 +29,8 @@ class LightFarmLimitContracts(unittest.TestCase):
             "const int SPLIT_CHILDREN = 2;",
             "const int BLOOD_MAX_ELITES = 15;",
             "const float CORPSE_SECONDS = 1.5f;",
+            "int mode = 3;",
+            "int previousMode=3,",
             "return players <= 2 ? 12 : (players <= 5 ? 18 : 24);",
             "return players <= 2 ? 8 : (players <= 5 ? 14 : 18);",
             "return mode == 3 ? 5 : (mode == 2 ? 3 : 2);",

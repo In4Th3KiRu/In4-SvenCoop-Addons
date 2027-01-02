@@ -459,7 +459,7 @@ def build_status():
     alive = is_svends_alive()
     live_path = os.path.join(STORE_DIR, "bot_live.txt")
     cur_map = "deltareturn"
-    max_pl = 8
+    max_pl = 14
     players = []
     updated_at = int(time.time())
     snapshot_stale = False

@@ -26,12 +26,13 @@
 | **Rajdhani** | SIL OFL 1.1 | `ProjectSvenDivision` 客户端界面无衬线战术字体。 | https://github.com/itfoundry/rajdhani |
 | **FixMyChat** | 开源社区 | `plugins/FixMyChat.as` 基于 FoxPlays 原版适配 Sven Co-op 5.26（使用 `GetCommand()` 规避 `GetArguments()` 吞 UTF-8 字节、UTF-8 截断与称号防重复），解决纯中文/CJK 聊天被原版引擎吞掉的问题。 | https://github.com/FoxPlays24/FoxPlays-SC-Plugins/tree/main/FixMyChat |
 | **RockTheVote** | 开源社区 | `plugins/RockTheVote/RockTheVote.as` 基于 wootguy 原版新增 **`RockTheRoulette`** 随机地图轮盘投票选项（仅同步改动文件，其余依赖请从原仓库获取）。 | https://github.com/wootguy/RockTheVote |
+| **ChatSounds** | 开源社区 | `plugins/ChatSounds.as` 参考经典 Sven Co-op `ChatSounds` 设计自研双池音频隔离版（独立 `info_target` + `CHAN_STATIC` 防枪声打断、`!cs` 个人静音/音量/检索、中文别名与 `plugins/cfg/ChatSounds.txt` 双池配置；不含 `.wav` 音频资源包）。 | https://github.com/wootguy/ChatSounds |
 
 > **说明**：`ProjectSvenDivision`、`MetaHookSv` 及其客户端依赖均**不包含**在本仓库内，也不由服务端 FastDL 下发；玩家可自行从上述官方 GitHub 仓库下载安装。**未安装客户端插件的玩家连接本服时依然能正常游玩**：4 个经典 `HudMessage` 文字通道及战斗结算卡已自动切换为纯英文/ASCII（杜绝原版 GoldSrc 位图字体显示问号），而聊天框与 `CTextMenu` 保持中文不变；已启用 `!sdiv on` 的 `ProjectSvenDivision` 客户端仍接收完整中文 Widget。
 
 ---
 
-## 二、插件清单（`plugins/`，共 24 个 `.as` 文件）
+## 二、插件清单（`plugins/`，共 25 个 `.as` 文件）
 
 ### 核心玩法联动组
 | 文件 | 核心功能与指令 |
@@ -56,6 +57,7 @@
 |---|---|
 | `RollTheDice.as` | `!rtd`：免费幸运骰子（45s 冷却、20 种效果、支持附近队友可闻音效；可选轮询 `store/bot_rtd_req.txt` 支持外部 API 触发）。 |
 | `KillSoundFX.as` | `!sfx`：个人命中（`CHAN_ITEM`）/ 爆头 / 击杀 / 连杀音效（不占 HUD 文字通道 1~4）。 |
+| `ChatSounds.as` | `!cs`：双池聊天关键词音效（配套 `plugins/cfg/ChatSounds.txt`，支持全局与小队聊天触发、可选音调、中文别名与 `!cs vol 10-100`；独立 `info_target` + `CHAN_STATIC` 与枪声/击杀音效隔离，热门池走 FastDL、缓存池仅 `PrecacheSound` 复用本地旧包，须注册在 `PlayerXP` 之前）。 |
 | `PersonalNightVision.as` | `!nv` / 双击 `F`：个人夜视仪（写入 `$i_lf_nv` 与 `LightFarm` 联动）。 |
 | `MonsterHealthBar.as` | `!hpbar`：怪物头顶 6 等分常显血条（需配套 `sprites/div_hpbar2.spr`）。 |
 | `BotStatsBridge.as` | 定时导出 `bot_live.txt` 与玩家战绩 `bst1_*.txt`，供只读查询 API 读取。 |

@@ -7,7 +7,7 @@
 // 仅补出白名单敌怪，不复制地图实体键值，不使用地图的刷怪器或触发器。
 // 以 ubuntu 上传本文件并登记插件，按原手册重启，再用 as_listplugins 检查。
 // 直接替换旧版，不要同时启用其他倍怪插件。!farm off 停刷并清理本插件剩余怪物。
-// 在线存活人数 1~2 / 3~5 / 6~8。默认标准档 8/14/18，狂潮档 12/18/24。
+// 在线存活人数 1~2 / 3~5 / 6~8。默认狂潮档 12/18/24，标准档 8/14/18。
 // 低负载档最多 5 只。下调上限只暂停补怪，已有怪会自然死亡或按时回收。
 // 有限波次配额制：每只原图普通敌怪仅计一次配额（低2/标3/狂5，单点封顶6/12/18），打空停刷并进入区域冷却。
 // 击杀补怪不延长原点寿命；「分裂」每次2只且子怪免疫再次分裂，杜绝指数拉人头。
@@ -183,7 +183,7 @@ array<Extra@> extras;
 array<EHandle> recent(32);
 array<int> kills(33, 0);
 uint cursor = 0, seen = 0;
-int mode = 2; // 0 off, 1 low, 2 normal, 3 frenzy
+int mode = 3; // 0 off, 1 low, 2 normal, 3 frenzy
 int produced = 0, slowFrames = 0;
 float nextTry = 0, pauseUntil = 0, nextClean = 0, nextHit = 0;
 bool ready = false;
@@ -427,7 +427,7 @@ array<Effect@> effects(33);
 const array<string> features={"精英刷出","击杀奖励","受击开点","击杀开点","血月","复仇者","世界BOSS","怪物进化","宝藏怪","连杀悬赏","元素灾变","混沌怪潮","神话品质","怪物融合","娱乐词条"};
 array<bool> opt(15,true);
 uint64 disabled=0;
-int previousMode=2, chaos=0, world=0, bosses=0, element=0, bloodLeft=0;
+int previousMode=3, chaos=0, world=0, bosses=0, element=0, bloodLeft=0;
 float bloodAt=0, bloodEnd=0, changeAt=0, pulseAt=0, fusionAt=0;
 array<int> hunts(33,0);
 int attempts=0, updates=0, damageCalls=0, perProbe=0, perUpdate=0, perHit=0, perSpawn=0, prevSpawn=0;

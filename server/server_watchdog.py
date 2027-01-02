@@ -65,8 +65,8 @@ def start_sven(reason):
     stop_sven()
     cmd = (
         "cd /path/to/svends && "
-        "screen -dmS sven ./svends_run -norestart -console -nomaster "
-        "-port 27015 +maxplayers 8 +map deltareturn"
+        "screen -dmS sven ./svends_run -norestart -console "
+        "-port 27015 +maxplayers 14 +map deltareturn"
     )
     res = run_sh(cmd)
     if res.returncode != 0:
@@ -163,5 +163,5 @@ if __name__ == "__main__":
                 start_sven("进程崩溃/异常退出")
             continue
 
-        # 仅在进程真正崩溃/退出时重启（不做激进的 UDP 超时误杀，避免 -nomaster / 换图时误重启）
+        # 仅在进程真正崩溃/退出时重启（不做激进的 UDP 超时误杀，避免换图/卡顿期间误重启）
 

@@ -7,7 +7,7 @@ import time
 import urllib.request
 
 # 设为 True 可将 IP 后两段打码（如 175.160.*.*）
-MASK_IP = False
+MASK_IP = True
 
 LOG_DIR = os.path.expanduser("~/svends/svencoop/logs")
 QUEUE_FILE = os.path.expanduser("~/svends/svencoop/scripts/plugins/store/geoip_queue.txt")

@@ -1487,7 +1487,7 @@ def clear_map_nominations():
 
 def _default_mod_state():
     return {
-        "lf_mode": 2,
+        "lf_mode": 3,
         "lf_blood_until": 0.0,
         "lf_blood_elites": 0,
         "lf_last_blood": "",
@@ -2974,6 +2974,8 @@ def get_mapvote_manager_payload(classify_map_fn, parse_mapvote_fn, map_counts=No
             "echoes": cats.get("echoes", 0),
             "fi": cats.get("fi", 0),
             "poke646": cats.get("poke646", 0),
+            "ragemap": cats.get("ragemap", 0),
+            "takedeppo": cats.get("takedeppo", 0),
             "other": cats.get("other", 0),
         },
         "maps": maps,
@@ -4541,6 +4543,8 @@ ADMIN_HTML = r"""<!DOCTYPE html>
             <button class="cat-chip" data-map-cat="echoes" type="button">回声</button>
             <button class="cat-chip" data-map-cat="fi" type="button">场强</button>
             <button class="cat-chip" data-map-cat="poke646" type="button">Poke646</button>
+            <button class="cat-chip" data-map-cat="ragemap" type="button">Ragemap</button>
+            <button class="cat-chip" data-map-cat="takedeppo" type="button">Takedeppo</button>
             <button class="cat-chip" data-map-cat="other" type="button">社区/其他</button>
           </div>
           <div class="map-grid" id="mapGrid"><span style="color:var(--text-dim);font-size:13px">正在加载地图池...</span></div>
@@ -5163,7 +5167,7 @@ ADMIN_HTML = r"""<!DOCTYPE html>
       <!-- 玩法配置 / 暗黑怪潮 -->
       <div class="pane" id="pane-mod-lf">
         <div class="cmd-strip">
-          <div class="cmd-stat"><span>当前刷怪模式</span><strong id="lfCurModeVal">标准模式</strong></div>
+          <div class="cmd-stat"><span>当前刷怪模式</span><strong id="lfCurModeVal">狂暴模式</strong></div>
           <div class="cmd-stat"><span>血月事件状态</span><strong id="lfBloodVal" style="color:var(--text-muted)">未激活</strong></div>
           <div class="cmd-stat"><span>动态难度与系数</span><strong id="lfDiffVal">100% · 已开启</strong></div>
           <div class="cmd-stat"><span>最近操作反馈</span><strong id="lfLastActVal" style="font-size:12.5px;color:var(--text-muted)">暂无操作记录</strong></div>
@@ -5174,7 +5178,7 @@ ADMIN_HTML = r"""<!DOCTYPE html>
             <span>LightFarm 暗黑怪潮控制</span>
             <span class="row">
               <span class="pill" id="lfSyncPill">待游戏端回传快照</span>
-              <span class="pill" id="lfModePill">当前：标准模式</span>
+              <span class="pill" id="lfModePill">当前：狂暴模式</span>
               <span class="pill ok" id="lfOptOnCntPill">总开关已开 14 / 15</span>
             </span>
           </h2>
@@ -6367,7 +6371,7 @@ ADMIN_HTML = r"""<!DOCTYPE html>
     3: { name: "狂暴模式", color: "#f87171" },
   };
   let lfState = {
-    lf_mode: 2, lf_blood_until: 0, lf_blood_elites: 0, lf_last_blood: "",
+    lf_mode: 3, lf_blood_until: 0, lf_blood_elites: 0, lf_last_blood: "",
     lf_last_sweep: "", lf_last_clear: "", lf_last_action: "",
     lf_live_synced: false, lf_live_map: "", lf_live_rev: 0,
     lf_tuned: true, lf_pct: 100, lf_opts: { "14": false }, lf_tunes: {},
@@ -6494,8 +6498,8 @@ ADMIN_HTML = r"""<!DOCTYPE html>
   function applyLfState(ms) {
     if (!ms || typeof ms !== "object") return;
     lfState = Object.assign({}, lfState, ms);
-    const m = [0, 1, 2, 3].includes(Number(lfState.lf_mode)) ? Number(lfState.lf_mode) : 2;
-    const meta = LF_MODE_META[m] || LF_MODE_META[2];
+    const m = [0, 1, 2, 3].includes(Number(lfState.lf_mode)) ? Number(lfState.lf_mode) : 3;
+    const meta = LF_MODE_META[m] || LF_MODE_META[3];
     if ($("lfCurModeVal")) {
       $("lfCurModeVal").textContent = meta.name;
       $("lfCurModeVal").style.color = meta.color;
@@ -6966,8 +6970,8 @@ ADMIN_HTML = r"""<!DOCTYPE html>
   function updateOverviewPulse(ms) {
     if (!ms || typeof ms !== "object") return;
     const modeNames = { 0: "暂停刷怪", 1: "低负载", 2: "标准模式", 3: "狂暴模式" };
-    const m = Number(ms.lf_mode !== undefined ? ms.lf_mode : 2);
-    if ($("ovLfMode")) $("ovLfMode").textContent = modeNames[m] || "标准模式";
+    const m = Number(ms.lf_mode !== undefined ? ms.lf_mode : 3);
+    if ($("ovLfMode")) $("ovLfMode").textContent = modeNames[m] || "狂暴模式";
     if ($("ovLfPill")) {
       $("ovLfPill").textContent = ms.lf_live_synced ? "实时" : "离线默认";
       $("ovLfPill").className = ms.lf_live_synced ? "pill ok" : "pill";
@@ -7020,7 +7024,7 @@ ADMIN_HTML = r"""<!DOCTYPE html>
   const MAP_CAT_LABELS = {
     all: "全部", hl: "HL1 主线", op: "针锋相对", ba: "蓝色行动",
     aomdc: "AoMDC", decay: "衰变", echoes: "回声", fi: "场强",
-    poke646: "Poke646", other: "社区/其他"
+    poke646: "Poke646", ragemap: "Ragemap", takedeppo: "Takedeppo", other: "社区/其他"
   };
 
   function updateSelectedMapUi() {
@@ -7191,7 +7195,7 @@ ADMIN_HTML = r"""<!DOCTYPE html>
     currentOnlineCount = Number(g.player_count || 0);
     $("kMap").textContent = currentServerMap || "-";
     $("kMode").textContent = g.game || "Sven Co-op";
-    $("kPlayers").textContent = `${currentOnlineCount} / ${g.max_players || 8}`;
+    $("kPlayers").textContent = `${currentOnlineCount} / ${g.max_players || 14}`;
     if (mapsPayload && prevMap !== currentServerMap) renderMapGrid();
     const supLeft = Math.max(0, Math.ceil(Number(d.supply_cooldown_left || 0)));
     $("kSupply").textContent = supLeft > 0 ? `补给冷却 ${Math.floor(supLeft/60)}:${String(supLeft%60).padStart(2,"0")}` : "暖心补给就绪";
@@ -7203,8 +7207,8 @@ ADMIN_HTML = r"""<!DOCTYPE html>
       $("rtdDailyStatsBox").innerHTML = `<div style="margin-bottom:10px"><div style="font-size:12px;color:var(--text-muted);margin-bottom:6px">今日欧皇榜</div><div class="row" style="gap:6px">${lk}</div></div><div><div style="font-size:12px;color:var(--text-muted);margin-bottom:6px">今日非酋榜</div><div class="row" style="gap:6px">${ul}</div></div>`;
     }
     if ($("cmdMapVal")) $("cmdMapVal").textContent = currentServerMap || "-";
-    if ($("cmdPlayersVal")) $("cmdPlayersVal").textContent = `${currentOnlineCount} / ${g.max_players || 8}`;
-    if ($("pmOnlineVal")) $("pmOnlineVal").textContent = `${currentOnlineCount} / ${g.max_players || 8}`;
+    if ($("cmdPlayersVal")) $("cmdPlayersVal").textContent = `${currentOnlineCount} / ${g.max_players || 14}`;
+    if ($("pmOnlineVal")) $("pmOnlineVal").textContent = `${currentOnlineCount} / ${g.max_players || 14}`;
     if ($("pmMapVal")) $("pmMapVal").textContent = currentServerMap || "-";
     if ($("cmdSupplyVal")) $("cmdSupplyVal").textContent = supLeft > 0 ? `${Math.floor(supLeft/60)}:${String(supLeft%60).padStart(2,"0")}` : "已就绪";
     if ($("dzStatusVal")) {
@@ -8772,7 +8776,7 @@ ADMIN_HTML = r"""<!DOCTYPE html>
     const bar = $("mvCatBar");
     if (!bar || !mvData) return;
     const cats = mvData.categories || {};
-    const order = ["all", "hl", "op", "ba", "aomdc", "decay", "echoes", "fi", "poke646", "other"];
+    const order = ["all", "hl", "op", "ba", "aomdc", "decay", "echoes", "fi", "poke646", "ragemap", "takedeppo", "other"];
     bar.innerHTML = order.map((c) => `<button class="btn sm ${mvActiveCat === c ? "active" : ""}" data-mv-cat="${c}" type="button">${MAP_CAT_LABELS[c] || c} (${cats[c] || 0})</button>`).join("");
   }
 
