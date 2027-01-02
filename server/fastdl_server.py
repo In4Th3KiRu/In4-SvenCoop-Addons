@@ -11,7 +11,7 @@ ROOTS = [
     "/path/to/svends/svencoop_addon",
     "/path/to/svends/svencoop",
 ]
-ALLOWED_PREFIXES = ("sound/", "sprites/", "models/", "maps/", "gfx/", "overviews/")
+ALLOWED_PREFIXES = ("sound/", "sprites/", "models/", "maps/", "gfx/", "overviews/", "events/")
 ALLOWED_EXTS = (".wav", ".mp3", ".ogg", ".bsp", ".wad", ".spr", ".mdl", ".tga", ".bmp", ".res", ".txt", ".bz2")
 BLOCKED_BASENAMES = ("server.cfg", "admins.txt", "default_plugins.txt", "listenserver.cfg")
 KEEPALIVE_TIMEOUT = 15

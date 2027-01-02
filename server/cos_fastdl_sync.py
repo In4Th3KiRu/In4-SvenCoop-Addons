@@ -29,7 +29,7 @@ DEFAULT_CONFIG_PATH = os.path.expanduser("~/svends/cos_fastdl_config.json")
 DEFAULT_ROOTS = ["/path/to/svends/svencoop_addon"]
 
 # Strict security allowlist aligned with server/fastdl_server.py
-ALLOWED_PREFIXES = ("sound/", "sprites/", "models/", "maps/", "gfx/", "overviews/")
+ALLOWED_PREFIXES = ("sound/", "sprites/", "models/", "maps/", "gfx/", "overviews/", "events/")
 ALLOWED_EXTS = (".wav", ".mp3", ".ogg", ".bsp", ".wad", ".spr", ".mdl", ".tga", ".bmp", ".res", ".txt")
 BLOCKED_BASENAMES = (
     "server.cfg",

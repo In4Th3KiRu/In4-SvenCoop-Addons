@@ -358,7 +358,7 @@ void FxBlast(CBasePlayer@ p,Profile@ d,const Vector& in center,float radius,int 
 // entity closes the previous sample before changing attacker, even for NPC damage.
 void FxObserve(Profile@ d,Strike@ s,CBaseEntity@ m,int bits)
 {
-    if(d is null || s.uid<0 || s.uid>=GUNS || m.pev.health<=0) return;
+    if(d is null || !((s.uid>=0 && s.uid<GUNS) || (s.uid<0 && s.skill>=0)) || m.pev.health<=0) return;
     CBaseMonster@ mob=cast<CBaseMonster@>(m);
     s.head=!s.extra && !d.internalHit && ((bits & DMG_BULLET)!=0 || s.uid==4) && mob !is null && mob.m_LastHitGroup==1;
     s.direct=!s.extra && !d.internalHit && (bits & DMG_BLAST)==0;
@@ -462,8 +462,8 @@ void FxSettle(Strike@ s,bool killed=false)
         FxShape(p,d,head?2:0,s.at,fxPalette[head?1:0],1,head?8:4);
         if(head) FxNote(d,"爆头",1,0.38f);
     }
-    if(LiveU(d,s.uid)) FxSkill(p,d,s.uid,s.at);
-    else if(!s.extra && Rank(d,s.uid)>0 && s.uid>=2 && s.uid<=12 && s.uid!=9)
+    if(s.uid>=0 && LiveU(d,s.uid)) FxSkill(p,d,s.uid,s.at);
+    else if(!s.extra && s.uid>=0 && Rank(d,s.uid)>0 && s.uid>=2 && s.uid<=12 && s.uid!=9)
         Trail(p,d,p.GetGunPosition(),s.at,s.uid);
 }
 void FxAfter(int index,CBasePlayer@ p)
@@ -626,13 +626,13 @@ void FxKill(CBasePlayer@ p,Profile@ d,CBaseMonster@ m,Strike@ s,int hp,int ap,in
     }
     if(!d.fx || fxQuiet || fxLag>=3) return;
     int priority=q*4+(s.head?2:0)+(s.full?1:0);
-    if((q>0 && FxOn(d,FX_ELITE)) || FxOn(d,FX_FINISH) || (s.head && FxOn(d,FX_HEAD)) || (LiveU(d,j) && FxOn(d,FX_RUN)))
+    if((q>0 && FxOn(d,FX_ELITE)) || FxOn(d,FX_FINISH) || (s.head && FxOn(d,FX_HEAD)) || (j>=0 && LiveU(d,j) && FxOn(d,FX_RUN)))
     {
         if(priority>x.queued)
         {
             x.queued=priority; x.queuedGun=j; x.quality=q; x.point=m.Center();
             x.queuedHead=s.head; x.queuedFull=s.full; x.queuedTime=now;
-            x.queuedSkill=LiveU(d,j)?3*j+d.tier:-1;
+            x.queuedSkill=(j>=0 && LiveU(d,j))?3*j+d.tier:-1;
         }
     }
     if(q>=3 && FxOn(d,FX_ELITE) && (priority>x.tickPriority || now>x.bannerEnd))

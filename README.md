@@ -38,11 +38,11 @@
 | 文件 | 核心功能与指令 |
 |---|---|
 | `CombatFeedback.as` | WeaponMastery 包含文件，不能单独注册。`!fx` 特效设置，`!record` 个人纪录。通过 [ProjectSvenDivision](https://github.com/melon5595/ProjectSvenDivision) 的可选增强显示协议发送中文合并伤害与结算，原版 `HudMessage` 自动输出纯 ASCII 结算卡。 |
-| `WeaponMastery.as` | `!wm` / `!aw` / `!ult`：18 组武器专精、28 把武器五阶觉醒、84 个大招（默认**双击 `R`** 释放，避免影响单击 `R` 换弹；`!ult` 含简洁效果说明），内置极速换弹（停用旧版独立 `FastReload`）。新存档 `wm3_*`（兼容回退 `wm1_*`）；原版 `HudMessage` 通道 3/4 自动输出纯 ASCII，`SvenDivision` 分支保留中文。 |
+| `WeaponMastery.as` | `!wm` / `!aw` / `!ult`：18 组武器专精、28 把武器五阶觉醒、84 个大招（默认**双击 `R`** 释放，避免影响单击 `R` 换弹；`!ult` 含简洁效果说明），内置极速换弹（停用旧版独立 `FastReload`）。兼容精选 CSO（16 把）与 INS2（3 把）第三方武器：**A+C 觉醒共鸣继承**（`CustomAwDamage`）与 `$i_wm_cmax` 满专精实战强化（近战攻速 300%/距离 500%，远程弹匣 200%/射速 200%/换弹 300%）。新存档 `wm3_*`（兼容回退 `wm1_*`）；原版 `HudMessage` 通道 3/4 自动输出纯 ASCII，`SvenDivision` 分支保留中文。 |
 | `FarmRecovery.as` | LightFarm、WeaponMastery、PlayerXP 和 RollTheDice 共用的战斗回复系数，放同目录，不单独注册。 |
 | `LightFarm.as` | 4.2 beta，管理员 `!farm difficulty` 设置个人动态伤害、集火保护、新手保护与战斗压力（精英破甲默认关闭）。`!farm`：暗黑词条刷怪（6 档品质含神话与世界 BOSS、50 词条、血月限 15 只/宝藏怪/悬赏/混沌怪潮），采用**有限波次配额制**（每只原图怪仅贡献一次配额，单点封顶并带 45s 区域冷却；「分裂」每次 2 只且子怪严格限 1 代），写入 `$i_lf_rank` 统一品质键。 |
 | `PlayerXP.as` | `!xp`：无限等级、每 300 级转生（+15% 永久经验）、血甲上限强化至 300、11 大转生技能、称号与光环；交互后菜单保持打开，仅按 `0` 关闭。新存档 `pxp5_*`（兼容回退 `pxp1_*`）；原版 `HudMessage` 通道 1 自动输出纯 ASCII，`SvenDivision` 分支保留中文。 |
-| `BuyMenu.as` | `!buy`：双槽持久化商店（初始 `$200,000`），内置免费 `!rtd` 幸运骰子入口，联动赏金猎人（精英悬赏最高世界 BOSS `+$30,000` + 商店 8 折）与觉醒护甲上限；右下角 `HudNumDisplay` 金币显示。 |
+| `BuyMenu.as` | `!buy`：双槽持久化 **48 项**商店（初始 `$200,000`），第 1 页第 3 项 `[Mod Weapons]` 二级入口聚合 `!cso`（16 把 CSO）与 `!ins2`（3 把 INS2），无 MetaHook 全链路自动纯 ASCII 英文菜单防乱码（`!buy cn` 切回中文）；内置免费 `!rtd` 幸运骰子入口，联动赏金猎人（精英悬赏最高世界 BOSS `+$30,000` + 商店 8 折）与觉醒护甲上限；右下角 `HudNumDisplay` 金币显示。 |
 | `ServerFunEvents.as` | `!event`：精英 / Boss 输出榜（按 SteamID 归属防顶号继承）与 MVP 赏金 + 5~7 分钟全图随机导演事件；经典模式 `HudMessage` 通道 2 自动输出纯 ASCII，`SvenDivision` 分支保留中文。 |
 
 ### 客户端桥接组（可选）
@@ -50,7 +50,7 @@
 |---|---|
 | `SdivBridge.as` | **ProjectSvenDivision Open Bridge v2（`v0.9.21+`）** 中心握手插件，原版 Sven Co-op 5.26 零 Metamod 依赖；`!sdiv on/off/reload/status` 按 SteamID 记住偏好，支持 `.sdiv_hello 0/1` 与 `.sdiv_opt`，激活时下发 5 个全境 2 原生 `WBLK` 面板（`in4_xp` / `in4_streak` / `in4_feed` / `in4_hit` / `in4_boss`）。 |
 | `SdivEmit.as` | 无状态 `#include` Open Bridge v2 发包库（无 Hook、无命令、零 `$s_*` 字符串键值），提供 `WDEF`/`WBLK`/`WOPT`/`WSET`/`WCLR`/`MOBHP`/`BUFF` 原语并兼容原有 `SendXp`/`SendStreak`/`SendKill`/`SendAction`/`SendHit`/`SendBoss`/`SendBossRank` 调用；未启用玩家零额外网络包。 |
-| `In4Bridge.as` | **v6 独立图形 UI 桥接插件**（搭配客户端 [in4-menu-ui](https://github.com/In4Th3KiRu/in4-menu-ui) `v2.6.0+` 使用，与 `ProjectSvenDivision` 完全隔离；**注意：仅玩家本地装 `in4-menu-ui` 无法使用，服务端也必须装好 `In4Bridge.as` 桥接与配套插件**）：使用独立 `\x01IN4|` 前缀与纯 `$i_*` IPC，提供 `!in4 on/off/sync/status`，支持 `!buy`、`!ult`、`!aw`、`!wm`/`!fx`/`!record`、`!xp`、常用工具与 371 图提名搜索，以及双重 `AdminOK` 鉴权的完整 4 页 `!farm`/`!event` 管理员控制台，完整保留原版 `CTextMenu` 双轨回退。 |
+| `In4Bridge.as` | **v6.2 独立图形 UI 桥接插件**（搭配客户端 [in4-menu-ui](https://github.com/In4Th3KiRu/in4-menu-ui) `v3.1.0` 使用，服主通用端沿用 `v3.0.0`，与 `ProjectSvenDivision` 完全隔离；**注意：仅玩家本地装 `in4-menu-ui` 无法使用，服务端也必须装好 `In4Bridge.as` 桥接与配套插件**）：使用独立 `\x01IN4|` 前缀与纯 `$i_*` IPC，提供 `!in4 on/off/sync/status`，支持 **48 项 `!buy`（含 CSO/INS2 分页）**、`!ult`、`!aw`、`!wm`/`!fx`/`!record`、`!xp`、常用工具与全地图搜索提名，以及双重 `AdminOK` 鉴权的完整 **6 页** `!farm`/`!event`/`!cd`/`padm` 管理员控制台，完整保留原版 `CTextMenu` 双轨回退。 |
 
 ### 玩法与体验增强组
 | 文件 | 核心功能与指令 |
@@ -74,7 +74,7 @@
 | `ChangelevelDelay.as` | 多人换图延迟保护（默认 50 秒缓冲倒计时、单人零延迟、覆盖 `trigger_changelevel` 与原生 `game_end`、到点播报、联动 `AfkDetector` 排除挂机并在活跃全员到齐时提前至 3 秒切换；管理员 `!cd`）。 |
 | `RockTheVote/RockTheVote.as` | 基于 wootguy/RockTheVote 修改，在 `rtv` 投票末尾新增 **`RockTheRoulette`** 选项，并联动 `AfkDetector` 自动排除挂机玩家。 |
 
-> **注**：`KillSoundFX.as`、`RollTheDice.as`、`MonsterHealthBar.as`、`BuyMenu.as` 所用到的自定义音频（`sound/`）和精灵（`sprites/`）因版权与体积原因未打包进 Git 仓库，请自行准备对应资源或按需修改路径。
+> **注**：`KillSoundFX.as`、`RollTheDice.as`、`MonsterHealthBar.as`、`BuyMenu.as` 所用到的自定义音频（`sound/`）和精灵（`sprites/`）因版权与体积原因未打包进 Git 仓库，请自行准备对应资源或按需修改路径。可选第三方武器包联动适配了 [Neyami/CSO-Weapons](https://github.com/Neyami/CSO-Weapons) 与 [KernCore91/-SC-Insurgency-Weapons-Project](https://github.com/KernCore91/-SC-Insurgency-Weapons-Project)（本仓库仅包含适配契约代码，不包含第三方武器脚本与模型/音效资源包）。
 
 ---
 

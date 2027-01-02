@@ -202,6 +202,8 @@ class Profile
     int oldPower=-1;
     int grenadeCount=0;
     float poisonGate=0;
+    float customPctGate=0;
+    int lastCmax=-1;
     float lastShotFx=0;
     float focusAt=0;
     float tickAt=0;
@@ -683,16 +685,82 @@ int GunId(const string& in n)
     for(int j=0;j<GUNS;++j) if(code==tags[j]) return j;
     return -1;
 }
+int CustomWeaponSkill(const string& in n)
+{
+    // Curated 16 CSO weapons + their projectile/effect entities mapped to existing 18 mastery groups
+    if(n=="weapon_dualsword" || n=="ef_dualsword" || n=="weapon_thanatos9" || n=="weapon_janus9" || n=="cso_aoetrigger") return 0;
+    if(n=="weapon_desperado" || n=="weapon_bloodhunter" || n=="bloodgrenade" || n=="bloodhunter_effect"
+        || n=="weapon_gunkata" || n=="ef_gunkata" || n=="ef_gunkatablast" || n=="ef_gunkatashadow" || n=="ef_gunkataweapon") return 1;
+    if(n=="weapon_crow3" || n=="weapon_ins2mp5sd") return 2;
+    if(n=="weapon_augex" || n=="augex_grenade" || n=="weapon_buffak" || n=="csoproj_buffak") return 3;
+    if(n=="weapon_skull11" || n=="skull11_yeetmag" || n=="weapon_volcano" || n=="weapon_ins2saiga12") return 4;
+    if(n=="weapon_aeolis" || n=="csoproj_flame" || n=="cso_dotent" || n=="weapon_m134hero") return 5;
+    if(n=="weapon_svdex" || n=="svd_rocket") return 6;
+    if(n=="weapon_ins2pzschreck" || n=="proj_ins2pzschreck") return 8;
+    if(n=="weapon_ethereal" || n=="weapon_plasmagun" || n=="plasmaball") return 9;
+    return -1;
+}
+bool IsCustomWeapon(const string& in n)
+{
+    return CustomWeaponSkill(n) >= 0;
+}
+int CustomClipCap(CBasePlayerWeapon@ w, int k, int lv)
+{
+    if (w is null) return 0;
+    int baseCap = w.iMaxClip();
+    if (baseCap <= 0 || k <= 0) return baseCap;
+    return lv >= MAX_LEVEL ? (baseCap * 2) : baseCap;
+}
 int WeaponID(const string& in name)
 {
     int j=GunId(name);
-    return j<0?-1:groupOf[j];
+    if(j>=0) return groupOf[j];
+    return CustomWeaponSkill(name);
 }
 int Rank(Profile@ d,int j)
 {
     if(d is null || j<0 || j>=GUNS || d.lv[groupOf[j]]<100) return 0;
     for(int n=5;n>=1;--n) if(d.ax[j]>=gates[n]) return n;
     return 0;
+}
+int GroupAwakenRank(Profile@ d,int skill)
+{
+    if(d is null || skill<0 || skill>=SKILLS || d.lv[skill]<100) return 0;
+    int best=0;
+    for(int j=0;j<GUNS;++j)
+    {
+        if(groupOf[j]!=skill) continue;
+        int r=Rank(d,j);
+        if(r>best) best=r;
+    }
+    return best;
+}
+int GroupAwakenOverflow(Profile@ d,int skill)
+{
+    if(d is null || skill<0 || skill>=SKILLS || d.lv[skill]<100) return 0;
+    int best=0;
+    for(int j=0;j<GUNS;++j)
+    {
+        if(groupOf[j]!=skill) continue;
+        if(Rank(d,j)==5 && d.ax[j]>10000)
+        {
+            int ov=(d.ax[j]-10000)/1000;
+            if(ov>best) best=ov;
+        }
+    }
+    return best;
+}
+void SyncCustomMaxMask(CBasePlayer@ p, Profile@ d)
+{
+    if (p is null || d is null) return;
+    int mask = 0;
+    for (int i = 0; i < SKILLS; ++i)
+        if (d.lv[i] >= MAX_LEVEL) mask |= (1 << i);
+    if (mask == d.lastCmax) return;
+    CustomKeyvalues@ kv = p.GetCustomKeyvalues();
+    if (kv is null) return;
+    kv.SetKeyvalue("$i_wm_cmax", mask);
+    d.lastCmax = mask;
 }
 int EquippedId(CBasePlayer@ p)
 {
@@ -844,7 +912,8 @@ HookReturnCode OnDamage(DamageInfo@ hit)
     Profile@ activeData = profiles[p.entindex()];
     // PlayerXP lightning/EMP and RTD thorns/bomb hit with the player as inflictor; never credit the held gun.
     const int uid=SkillProc(p)?-1:ShotId(hit.pInflictor,gun,activeData,tagged,fromPortal);
-    const int skill=uid<0?-1:groupOf[uid];
+    int skill=uid<0?-1:groupOf[uid];
+    if(skill<0 && !SkillProc(p)) skill=DamageSkill(hit,gun);
     Strike@ s = Strike();
     s.victim = EHandle(m);
     s.attacker = EHandle(p);
@@ -871,7 +940,7 @@ HookReturnCode OnDamage(DamageInfo@ hit)
     Profile@ data = PlayerData(p);
     if(s.extra)
     {
-        if(gun !is null && GunId(gun.GetClassname())==uid) s.gun=EHandle(gun);
+        if(gun !is null && uid>=0 && GunId(gun.GetClassname())==uid) s.gun=EHandle(gun);
         return HOOK_CONTINUE;
     }
     const int level = data is null ? 0 : data.lv[skill];
@@ -882,8 +951,11 @@ HookReturnCode OnDamage(DamageInfo@ hit)
         if (s.pool <= 0 && held !is null && skill > 0 && !tagged && !fromPortal)
             s.pool = held.m_iPrimaryAmmoType;
     }
-    s.weapon="weapon_"+tags[uid];
-    if(data !is null && data.pools[uid]>0) s.pool=data.pools[uid];
+    if(uid>=0)
+    {
+        s.weapon="weapon_"+tags[uid];
+        if(data !is null && data.pools[uid]>0) s.pool=data.pools[uid];
+    }
     if (fromPortal) s.weapon = "weapon_displacer";
     else if (skill == 8 && hit.pInflictor !is null && hit.pInflictor.GetClassname() == "rpg_rocket")
     {
@@ -897,7 +969,7 @@ HookReturnCode OnDamage(DamageInfo@ hit)
     const bool woundedPlayer = p.pev.max_health > 0 && p.pev.health <= p.pev.max_health * 0.50f;
     int percent = DamagePercent(skill, level, dist, woundedEnemy, woundedPlayer);
     const bool fixedCurve = skill == 2 || skill == 4 || skill == 10 || (skill == 3 && !tagged)
-        || (skill == 5 && s.weapon == "weapon_m249");
+        || (skill == 5 && (s.weapon == "weapon_m249" || uid < 0));
     if (fixedCurve) percent = BasePercent(skill, level);
     else if (tagged || skill == 5) percent += 100 + START_BONUS + level - BasePercent(skill, level);
     if (!fixedCurve && data !is null)
@@ -928,7 +1000,7 @@ HookReturnCode OnDamage(DamageInfo@ hit)
             CBasePlayerWeapon@ pistol = cast<CBasePlayerWeapon@>(gun);
             if (target !is null && target.m_LastHitGroup == 1 && pistol !is null && pistol.iMaxClip() > 0)
             {
-                pistol.m_iClip = Capacity(pistol,1,level);
+                pistol.m_iClip = (uid < 0) ? CustomClipCap(pistol, 1, level) : Capacity(pistol,1,level);
                 GunState@ st = slots[p.entindex()];
                 if (st !is null && st.item.GetEntity() is gun) st.headFill = true;
                 if (data.feed && g_Engine.time - data.lastHead >= 0.35f)
@@ -941,14 +1013,15 @@ HookReturnCode OnDamage(DamageInfo@ hit)
     }
     if(data !is null)
     {
-        AwDamage(p,data,s,hit,m,dist);
+        if(uid>=0) AwDamage(p,data,s,hit,m,dist);
+        else CustomAwDamage(p,data,s,hit,m,dist);
         if(data.boostU>g_Engine.time) hit.flDamage*=data.guardU>g_Engine.time?3:2.5f;
-        if(LiveU(data,uid)) ImpactU(p,data,hit,m);
+        if(uid>=0 && LiveU(data,uid)) ImpactU(p,data,hit,m);
     }
     // The revolver uses its own damage source; do not multiply overkill by Wick.
     if (!s.extra && s.weapon == "weapon_357" && hit.pInflictor is gun)
         hit.flDamage = High(1.0f, m.pev.health + 1.0f);
-    if (gun !is null && GunId(gun.GetClassname()) == uid) s.gun = EHandle(gun);
+    if (gun !is null && ((uid >= 0 && GunId(gun.GetClassname()) == uid) || (uid < 0 && CustomWeaponSkill(gun.GetClassname()) == skill))) s.gun = EHandle(gun);
     return HOOK_CONTINUE;
 }
 
@@ -994,7 +1067,7 @@ void Reward(CBasePlayer@ p, Profile@ data, Strike@ s)
     if (gun is null || gun !is p.m_hActiveItem.GetEntity()) return;
     CBasePlayerWeapon@ w = cast<CBasePlayerWeapon@>(gun);
     if (w is null || w.m_iClip < 0 || w.m_fInReload) return;
-    const int size = s.uid==7 && Rank(data,7)>=1?300:Capacity(w,skill,data.lv[skill]);
+    const int size = (s.uid==7 && Rank(data,7)>=1)?300:((s.uid<0)?CustomClipCap(w,skill,data.lv[skill]):Capacity(w,skill,data.lv[skill]));
     if (power == 8 && size > 0) { if (w.m_iClip < size) { s.rounds += size - w.m_iClip; w.m_iClip = size; } return; }
     if (size <= 0 || Loaded(w) >= size) return;
     int add = s.uid==10 && Rank(data,10)>=1?(size+9)/10:ClipReturn(skill,t,size);
@@ -1078,7 +1151,7 @@ HookReturnCode OnKill(CBaseMonster@ m, CBaseEntity@ attacker, int gib)
     const int oldHP = int(p.pev.health);
     const int oldAP = int(p.pev.armorvalue);
     // Includes ammo-only weapons and delayed hits. Unknown map entities never borrow the active pool.
-    if (s.pool > 0 && s.uid>=0)
+    if (s.pool > 0 && (s.uid>=0 || k>=0))
         {
             AmmoLimit@ pool=AmmoEntry(data,s.pool);
             s.rounds+=Supply(p,s.pool,pool is null?1:(pool.limit*3+99)/100);
@@ -1352,7 +1425,7 @@ void DrawPanel(CBasePlayer@ p, Profile@ data, int k)
             if (reserve !is null)
             {
                 line+="\n";
-                int cap=data.uid==7 && Rank(data,7)>=1?300:Capacity(equipped,k,data.lv[k]);
+                int cap=(data.uid==7 && Rank(data,7)>=1)?300:((data.uid<0 && IsCustomWeapon(equipped.GetClassname()))?CustomClipCap(equipped,k,data.lv[k]):Capacity(equipped,k,data.lv[k]));
                 if(cap>0) line+="弹匣 "+Loaded(equipped)+"/"+cap+" ";
                 line+="备弹 "+Backpack(p,reserve)+"/"+reserve.limit;
             }
@@ -1377,6 +1450,19 @@ void DrawPanel(CBasePlayer@ p, Profile@ data, int k)
             int rank=Rank(data,j);
             string aw=rank==5?crowns[j]+" +"+((data.ax[j]-10000)/1000):(""+data.ax[j]+"/"+gates[rank+1]);
             line=tags[j]+" "+rank+"觉 "+aw+"\n"+line;
+            int phase=int(g_Engine.time*240)%1080;
+            if(rank==1){h.r1=65;h.g1=245;h.b1=120;}
+            if(rank==2){h.r1=80;h.g1=170;h.b1=255;}
+            if(rank==3 && data.fx && !FxOn(data,FX_STILL)){h.r1=210;h.g1=uint8(Rainbow(phase)/2);h.b1=255;}
+            if(rank==4 && data.fx && !FxOn(data,FX_STILL)){h.r1=255;h.g1=225;h.b1=uint8(Rainbow(phase));}
+            if(rank==5 && data.fx && !FxOn(data,FX_STILL)){h.r1=uint8(Rainbow(phase));h.g1=uint8(Rainbow((phase+720)%1080));h.b1=uint8(Rainbow((phase+360)%1080));}
+        }
+        else if(data.showAw && j<0 && k>=0 && data.lv[k]==100 && equipped !is null && IsCustomWeapon(equipped.GetClassname()))
+        {
+            int rank=GroupAwakenRank(data,k);
+            int ov=GroupAwakenOverflow(data,k);
+            string aw=(rank==5 && ov>0)?(" +"+ov):"";
+            line="觉醒共鸣 "+rank+"觉"+aw+"\n"+line;
             int phase=int(g_Engine.time*240)%1080;
             if(rank==1){h.r1=65;h.g1=245;h.b1=120;}
             if(rank==2){h.r1=80;h.g1=170;h.b1=255;}
@@ -1422,7 +1508,7 @@ void DrawPanel(CBasePlayer@ p, Profile@ data, int k)
         if (reserve !is null)
         {
             line += "\n";
-            int cap = (data.uid == 7 && Rank(data, 7) >= 1) ? 300 : Capacity(equipped, k, data.lv[k]);
+            int cap = (data.uid == 7 && Rank(data, 7) >= 1) ? 300 : ((data.uid < 0 && IsCustomWeapon(equipped.GetClassname())) ? CustomClipCap(equipped, k, data.lv[k]) : Capacity(equipped, k, data.lv[k]));
             if (cap > 0) line += "Mag " + Loaded(equipped) + "/" + cap + " ";
             line += "Ammo " + Backpack(p, reserve) + "/" + reserve.limit;
         }
@@ -1449,6 +1535,19 @@ void DrawPanel(CBasePlayer@ p, Profile@ data, int k)
         int rank = Rank(data, j);
         string aw = rank == 5 ? ("MAX +" + ((data.ax[j] - 10000) / 1000)) : ("" + data.ax[j] + "/" + gates[rank + 1]);
         line = tags[j] + " AW" + rank + " " + aw + "\n" + line;
+        int phase = int(g_Engine.time * 240) % 1080;
+        if (rank == 1) { h.r1 = 65; h.g1 = 245; h.b1 = 120; }
+        if (rank == 2) { h.r1 = 80; h.g1 = 170; h.b1 = 255; }
+        if (rank == 3 && data.fx && !FxOn(data, FX_STILL)) { h.r1 = 210; h.g1 = uint8(Rainbow(phase) / 2); h.b1 = 255; }
+        if (rank == 4 && data.fx && !FxOn(data, FX_STILL)) { h.r1 = 255; h.g1 = 225; h.b1 = uint8(Rainbow(phase)); }
+        if (rank == 5 && data.fx && !FxOn(data, FX_STILL)) { h.r1 = uint8(Rainbow(phase)); h.g1 = uint8(Rainbow((phase + 720) % 1080)); h.b1 = uint8(Rainbow((phase + 360) % 1080)); }
+    }
+    else if (data.showAw && j < 0 && k >= 0 && data.lv[k] == 100 && equipped !is null && IsCustomWeapon(equipped.GetClassname()))
+    {
+        int rank = GroupAwakenRank(data, k);
+        int ov = GroupAwakenOverflow(data, k);
+        string aw = (rank == 5 && ov > 0) ? (" +" + ov) : "";
+        line = "Resonance AW" + rank + aw + "\n" + line;
         int phase = int(g_Engine.time * 240) % 1080;
         if (rank == 1) { h.r1 = 65; h.g1 = 245; h.b1 = 120; }
         if (rank == 2) { h.r1 = 80; h.g1 = 170; h.b1 = 255; }
@@ -2278,6 +2377,14 @@ float Shorten(float deadline, float baseTime, bool rpg)
     if (delay <= 0 || delay > 15.0f) return deadline;
     if (rpg) return delay > RPG_RELOAD_TIME ? baseTime + RPG_RELOAD_TIME : deadline;
     return baseTime + delay / RELOAD_SPEED_MULT;
+}
+float ShortenBy(float deadline, float baseTime, float mult, float minDelay = 0.02f)
+{
+    const float delay = deadline - baseTime;
+    if (delay <= 0.0f || delay > 15.0f || mult <= 1.0f) return deadline;
+    float next = delay / mult;
+    if (next < minDelay) next = minDelay;
+    return baseTime + next;
 }
 
 
@@ -3744,6 +3851,7 @@ HookReturnCode BeforeMove(CBasePlayer@ p, uint& out flags)
     {
         d.reloadHeld = held;
         if (!held && !wasHeld) d.consumeReload = false;
+        SyncCustomMaxMask(p, d);
     }
     CBasePlayerWeapon@ w = cast<CBasePlayerWeapon@>(p.m_hActiveItem.GetEntity());
     if (w is null || p.m_hTank.IsValid() || (p.pev.flags & (FL_FROZEN | FL_ONTRAIN)) != 0)
@@ -3753,6 +3861,60 @@ HookReturnCode BeforeMove(CBasePlayer@ p, uint& out flags)
         return HOOK_CONTINUE;
     }
     GunState@ state = Current(p, w);
+    if(IsCustomWeapon(state.name))
+    {
+        if(d !is null) { RestoreSpeed(p,d); d.uid=-1; }
+        const int ck = state.skill;
+        const int clv = (d is null || ck < 0) ? 0 : d.lv[ck];
+        const float cnow = g_Engine.time;
+        if (state.level != clv)
+        {
+            state.level = clv;
+            state.capacity = CustomClipCap(w, ck, clv);
+            if (d !is null && ck > 0)
+            {
+                EnsureAmmo(p, d, w, ck);
+                if (w.m_iPrimaryAmmoType > 0) d.lastPool = w.m_iPrimaryAmmoType;
+            }
+        }
+        if (ck > 0)
+        {
+            EndReload(p, w, state);
+            if (state.firstEquip)
+            {
+                state.firstEquip = false;
+                const int wid = w.entindex();
+                CBaseEntity@ itemEnt = w;
+                if (clv >= MAX_LEVEL && state.capacity > w.iMaxClip() && w.iMaxClip() > 0 && w.m_iClip == w.iMaxClip()
+                    && wid > 0 && wid < int(initializedClip.length()) && initializedClip[wid].GetEntity() !is itemEnt)
+                {
+                    initializedClip[wid] = EHandle(w);
+                    Fill(p, w, state.capacity, state.capacity);
+                }
+            }
+            if (clv >= MAX_LEVEL && state.capacity > w.iMaxClip() && w.iMaxClip() > 0 && w.m_iClip >= w.iMaxClip() && !w.m_fInReload)
+            {
+                if ((p.pev.button & MASK_FIRE) != 0) state.fillAt = 0;
+                if (w.m_iClip < state.capacity && (p.pev.button & IN_RELOAD) != 0
+                    && (p.pev.button & MASK_FIRE) == 0 && Reserve(p, w.m_iPrimaryAmmoType) > 0 && state.fillAt == 0)
+                    state.fillAt = cnow + 0.30f;
+                p.pev.button &= ~IN_RELOAD;
+                if (state.fillAt > 0 && cnow >= state.fillAt)
+                {
+                    Fill(p, w, state.capacity, state.capacity);
+                    g_SoundSystem.EmitSoundDyn(p.edict(), CHAN_ITEM, "weapons/reload3.wav", 0.55f, ATTN_NORM, 0, 125);
+                    state.fillAt = 0;
+                }
+            }
+            state.keys = p.pev.button;
+            state.oldPrimary = w.m_flNextPrimaryAttack;
+            state.oldSecondary = w.m_flNextSecondaryAttack;
+            state.oldClip = w.m_iClip;
+            state.pending = (clv >= MAX_LEVEL);
+        }
+        state.nativeReload = w.m_fInReload;
+        return HOOK_CONTINUE;
+    }
     const int k = state.skill;
     const int lv = (d is null || k < 0) ? 0 : d.lv[k];
     if (d !is null) d.displacer = state.name == "weapon_displacer";
@@ -3950,6 +4112,55 @@ HookReturnCode AfterMove(CBasePlayer@ p)
     if (active is null || state.item.GetEntity() !is active) return HOOK_CONTINUE;
     CBasePlayerWeapon@ w = cast<CBasePlayerWeapon@>(active);
     if (w is null) return HOOK_CONTINUE;
+    if(IsCustomWeapon(state.name))
+    {
+        Profile@ d = profiles[id];
+        const int ck = state.skill;
+        const int clv = (d is null || ck < 0) ? 0 : d.lv[ck];
+        const float t = g_WeaponFuncs.WeaponTimeBase();
+        EndReload(p, w, state);
+        if (clv >= MAX_LEVEL && state.name == "weapon_crow3" && state.oldClip < w.iMaxClip()
+            && w.m_iClip >= w.iMaxClip() && state.capacity > w.iMaxClip())
+            Fill(p, w, state.capacity, state.capacity);
+        bool isIns2 = state.name.Length() >= 11 && state.name.SubString(0, 11) == "weapon_ins2";
+        if (w.m_fInReload && !state.nativeReload)
+        {
+            if (!isIns2 && state.name != "weapon_crow3")
+            {
+                p.m_flNextAttack = Shorten(p.m_flNextAttack, t, false);
+                w.m_flNextPrimaryAttack = Shorten(w.m_flNextPrimaryAttack, t, false);
+                w.m_flNextSecondaryAttack = Shorten(w.m_flNextSecondaryAttack, t, false);
+                w.m_flTimeWeaponIdle = Shorten(w.m_flTimeWeaponIdle, t, false);
+            }
+            else if (isIns2 && clv >= MAX_LEVEL)
+            {
+                p.m_flNextAttack = ShortenBy(p.m_flNextAttack, t, 3.0f, 0.05f);
+                w.m_flNextPrimaryAttack = ShortenBy(w.m_flNextPrimaryAttack, t, 3.0f, 0.05f);
+                w.m_flNextSecondaryAttack = ShortenBy(w.m_flNextSecondaryAttack, t, 3.0f, 0.05f);
+                w.m_flTimeWeaponIdle = ShortenBy(w.m_flTimeWeaponIdle, t, 3.0f, 0.05f);
+            }
+        }
+        if (state.pending && clv >= MAX_LEVEL && ck > 0 && !w.m_fInReload && !state.nativeReload && state.name != "weapon_m134hero")
+        {
+            state.pending = false;
+            bool spent = (w.m_iClip >= 0 && w.m_iClip < state.oldClip);
+            bool aeolisFlame = (state.name == "weapon_aeolis" && (state.keys & IN_ATTACK2) != 0);
+            bool hasAmmo = (w.iMaxClip() <= 0 || state.oldClip > 0 || aeolisFlame);
+            bool priSet = w.m_flNextPrimaryAttack > state.oldPrimary + 0.0001f && (w.m_flNextPrimaryAttack - t) <= 3.0f;
+            bool secSet = w.m_flNextSecondaryAttack > state.oldSecondary + 0.0001f && (w.m_flNextSecondaryAttack - t) <= 3.0f;
+            if (hasAmmo && (spent || ((state.keys & MASK_FIRE) != 0 && (priSet || secSet))))
+            {
+                if (priSet) w.m_flNextPrimaryAttack = ShortenBy(w.m_flNextPrimaryAttack, t, 2.0f, 0.02f);
+                if (secSet) w.m_flNextSecondaryAttack = ShortenBy(w.m_flNextSecondaryAttack, t, 2.0f, 0.02f);
+            }
+        }
+        else if (state.pending)
+        {
+            state.pending = false;
+        }
+        state.nativeReload = w.m_fInReload;
+        return HOOK_CONTINUE;
+    }
     Profile@ info=profiles[id];
     if (state.skill == 1 || Running(info,state.skill)==5 || (state.skill==5 && Rank(info,10)>=2)) p.pev.punchangle = g_vecZero;
     FinishNative(p, w, state, profiles[id], false);
@@ -4962,6 +5173,85 @@ void ShieldDamage(DamageInfo@ hit,CBasePlayer@ p)
         else if((p.pev.button & IN_ATTACK)!=0) hit.flDamage*=Rank(d,11)==5?0.3f:(Rank(d,11)>=3?0.6f:0.7f);
     }
     if(d.uid==21) hit.flDamage*=Running(d,11)==17?(Rank(d,21)==5?0.25f:0.4f):(Rank(d,21)>=4?0.8f:1.0f);
+}
+void CustomAwDamage(CBasePlayer@ p, Profile@ d, Strike@ s, DamageInfo@ hit, CBaseEntity@ e, float dist)
+{
+    if (p is null || d is null || s is null || e is null || s.uid >= 0 || s.skill < 0 || s.extra) return;
+    float now = g_Engine.time;
+    int rank = GroupAwakenRank(d, s.skill);
+    const array<float> resScale = {1.0f, 1.4f, 1.9f, 2.5f, 3.2f, 4.0f};
+    float scale = resScale[rank];
+    if (d.collection >= 5) scale *= 1.1f;
+    if (rank == 5) scale += float(GroupAwakenOverflow(d, s.skill)) * 0.01f;
+
+    string w = s.weapon;
+    if (w.IsEmpty() && hit.pInflictor !is null) w = hit.pInflictor.GetClassname();
+    CBaseMonster@ mob = cast<CBaseMonster@>(e);
+    bool head = mob !is null && mob.m_LastHitGroup == 1;
+    bool isElite = s.rarity > 0;
+
+    // Plan C: per-weapon differentiation & tuning (CSO parity vs INS2 tactical precision/anti-armor)
+    if (w == "weapon_dualsword" || w == "ef_dualsword" || w == "weapon_buffak" || w == "csoproj_buffak" || w == "weapon_m134hero")
+        scale *= 0.85f;
+    else if (w == "weapon_augex" || w == "augex_grenade")
+        scale *= 0.90f;
+    else if (w == "weapon_crow3")
+        scale *= 1.25f;
+    else if (w == "weapon_aeolis" || w == "csoproj_flame" || w == "cso_dotent" || w == "weapon_ethereal")
+        scale *= 1.15f;
+    else if (w == "weapon_svdex" || w == "svd_rocket")
+    {
+        scale *= 1.15f;
+        if (head) scale *= 1.25f;
+    }
+    else if (w == "weapon_ins2mp5sd")
+    {
+        scale *= 1.15f;
+        if (head) scale *= 1.75f;
+        if (isElite) scale *= 1.20f;
+    }
+    else if (w == "weapon_ins2saiga12")
+    {
+        if (dist <= 192.0f) scale *= 1.20f;
+        if (head) scale *= 1.60f;
+        if (isElite) scale *= 1.20f;
+    }
+    else if (w == "weapon_ins2pzschreck" || w == "proj_ins2pzschreck")
+    {
+        scale *= 1.35f;
+        if (isElite) scale *= 1.50f;
+    }
+
+    hit.flDamage *= scale;
+
+    // Plan A + C: Elite / Mythic / BOSS %HP floor (never multiplied by scale; uses safe PercentBase)
+    if (!isElite) return;
+    float base = PercentBase(e);
+    if (base <= 0.0f) return;
+    if (d.customPctGate > now + 2.0f) d.customPctGate = 0.0f;
+    if (now < d.customPctGate) return;
+
+    if (w == "weapon_ins2pzschreck" || w == "proj_ins2pzschreck")
+    {
+        if (rank >= 2)
+        {
+            d.customPctGate = now + 0.35f;
+            hit.flDamage += base * (rank == 5 ? 0.08f : (rank >= 4 ? 0.055f : 0.03f));
+        }
+    }
+    else if (w == "weapon_svdex" || w == "svd_rocket")
+    {
+        if (rank >= 4)
+        {
+            d.customPctGate = now + 0.25f;
+            hit.flDamage += base * (head ? (rank == 5 ? 0.06f : 0.04f) : (rank == 5 ? 0.03f : 0.02f));
+        }
+    }
+    else if (rank >= 4)
+    {
+        d.customPctGate = now + 0.20f;
+        hit.flDamage += base * (rank == 5 ? 0.015f : 0.008f);
+    }
 }
 void AwDamage(CBasePlayer@ p,Profile@ d,Strike@ s,DamageInfo@ hit,CBaseEntity@ e,float dist)
 {

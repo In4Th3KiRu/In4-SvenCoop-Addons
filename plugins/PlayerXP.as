@@ -1489,17 +1489,25 @@ HookReturnCode OnPlayerDeath(CBasePlayer@ p, CBaseEntity@ attacker, int gib)
 
 int WeaponSkillID(const string& in name)
 {
-    if (name == "weapon_crowbar" || name == "weapon_pipewrench") return 0;
-    if (name == "weapon_9mmhandgun" || name == "weapon_glock" || name == "weapon_357" || name == "weapon_eagle") return 1;
+    if (name == "weapon_crowbar" || name == "weapon_pipewrench"
+        || name == "weapon_dualsword" || name == "ef_dualsword"
+        || name == "weapon_thanatos9" || name == "weapon_janus9" || name == "cso_aoetrigger") return 0;
+    if (name == "weapon_9mmhandgun" || name == "weapon_glock" || name == "weapon_357" || name == "weapon_eagle"
+        || name == "weapon_desperado" || name == "weapon_bloodhunter" || name == "bloodgrenade" || name == "bloodhunter_effect"
+        || name == "weapon_gunkata" || name == "ef_gunkata" || name == "ef_gunkatablast" || name == "ef_gunkatashadow" || name == "ef_gunkataweapon") return 1;
     if (name == "weapon_9mmAR" || name == "weapon_9mmar" || name == "weapon_mp5"
-        || name == "weapon_uzi" || name == "weapon_uziakimbo") return 2;
-    if (name == "weapon_m16") return 3;
-    if (name == "weapon_shotgun") return 4;
-    if (name == "weapon_m249" || name == "weapon_minigun") return 5;
-    if (name == "weapon_sniperrifle") return 6;
+        || name == "weapon_uzi" || name == "weapon_uziakimbo" || name == "weapon_crow3" || name == "weapon_ins2mp5sd") return 2;
+    if (name == "weapon_m16" || name == "weapon_augex" || name == "augex_grenade"
+        || name == "weapon_buffak" || name == "csoproj_buffak") return 3;
+    if (name == "weapon_shotgun" || name == "weapon_skull11" || name == "skull11_yeetmag" || name == "weapon_volcano"
+        || name == "weapon_ins2saiga12") return 4;
+    if (name == "weapon_m249" || name == "weapon_minigun" || name == "weapon_aeolis"
+        || name == "csoproj_flame" || name == "cso_dotent" || name == "weapon_m134hero") return 5;
+    if (name == "weapon_sniperrifle" || name == "weapon_svdex" || name == "svd_rocket") return 6;
     if (name == "weapon_crossbow") return 7;
-    if (name == "weapon_rpg" || name == "weapon_displacer") return 8;
-    if (name == "weapon_gauss" || name == "weapon_egon" || name == "weapon_shockrifle" || name == "weapon_hornetgun") return 9;
+    if (name == "weapon_rpg" || name == "weapon_displacer" || name == "weapon_ins2pzschreck" || name == "proj_ins2pzschreck") return 8;
+    if (name == "weapon_gauss" || name == "weapon_egon" || name == "weapon_shockrifle" || name == "weapon_hornetgun"
+        || name == "weapon_ethereal" || name == "weapon_plasmagun" || name == "plasmaball") return 9;
     if (name == "weapon_snark" || name=="weapon_snarks") return 10;
     if(name=="weapon_saw") return 5;
     if(name=="weapon_grapple") return 11;
@@ -1540,6 +1548,25 @@ string WeaponShortName(const string& in cls)
     if (cls == "weapon_snark") return "蛇鲨";
     if (cls == "weapon_displacer") return "传送炮";
     if (cls == "weapon_grapple") return "钩爪";
+    if (cls == "weapon_dualsword" || cls == "ef_dualsword") return "幻影双剑";
+    if (cls == "weapon_thanatos9") return "冥王镰刀";
+    if (cls == "weapon_janus9" || cls == "cso_aoetrigger") return "雅努斯战镰";
+    if (cls == "weapon_desperado") return "蟒蛇双枪";
+    if (cls == "weapon_bloodhunter" || cls == "bloodgrenade" || cls == "bloodhunter_effect") return "猩红猎手";
+    if (cls == "weapon_gunkata" || cls == "ef_gunkata" || cls == "ef_gunkatablast" || cls == "ef_gunkatashadow" || cls == "ef_gunkataweapon") return "枪斗术双枪";
+    if (cls == "weapon_skull11" || cls == "skull11_yeetmag") return "骸骨连喷";
+    if (cls == "weapon_volcano") return "火山喷";
+    if (cls == "weapon_crow3") return "乌鸦冲锋枪";
+    if (cls == "weapon_ethereal") return "星际重炮";
+    if (cls == "weapon_plasmagun" || cls == "plasmaball") return "等离子步枪";
+    if (cls == "weapon_augex" || cls == "augex_grenade") return "烈焰AUG";
+    if (cls == "weapon_buffak" || cls == "csoproj_buffak") return "圣帝AK";
+    if (cls == "weapon_svdex" || cls == "svd_rocket") return "英雄SVD";
+    if (cls == "weapon_aeolis" || cls == "csoproj_flame" || cls == "cso_dotent") return "火神机枪";
+    if (cls == "weapon_m134hero") return "英雄加特林";
+    if (cls == "weapon_ins2mp5sd") return "MP5SD消音";
+    if (cls == "weapon_ins2saiga12") return "赛加12连喷";
+    if (cls == "weapon_ins2pzschreck" || cls == "proj_ins2pzschreck") return "铁拳火箭筒";
     return "";
 }
 

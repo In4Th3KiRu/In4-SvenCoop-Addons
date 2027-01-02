@@ -15,19 +15,29 @@ def read_lf(path: Path) -> str:
 
 
 def parse_buymenu_items(buy_src: str):
-    pat = re.compile(
-        r'g_items\.insertLast\(ShopItem\("([^"]+)",\s*"([^"]+)",\s*"([^"]+)",\s*(\d+),\s*(\d+)'
-    )
     items = []
-    for idx, m in enumerate(pat.finditer(buy_src), start=1):
-        items.append({
-            "idx": idx,
-            "id": m.group(1),
-            "name": m.group(2),
-            "entity": m.group(3),
-            "price": int(m.group(4)),
-            "cat": int(m.group(5)),
-        })
+    idx = 0
+    for arr_name in ("g_items", "g_csoItems", "g_ins2Items"):
+        pat = re.compile(
+            arr_name + r'\.insertLast\(ShopItem\("([^"]+)",\s*"([^"]+)",\s*"([^"]+)",\s*(\d+),\s*(\d+)'
+        )
+        for m in pat.finditer(buy_src):
+            idx += 1
+            raw_cat = int(m.group(5))
+            if arr_name == "g_csoItems":
+                cat = 3
+            elif arr_name == "g_ins2Items":
+                cat = 4
+            else:
+                cat = raw_cat
+            items.append({
+                "idx": idx,
+                "id": m.group(1),
+                "name": m.group(2),
+                "entity": m.group(3),
+                "price": int(m.group(4)),
+                "cat": cat,
+            })
     return items
 
 
@@ -73,7 +83,7 @@ class In4BridgeContracts(unittest.TestCase):
 
     def test_buymenu_preserves_packs_and_fallback(self):
         items = parse_buymenu_items(self.buymenu)
-        self.assertEqual(len(items), 28)
+        self.assertEqual(len(items), 48)
         by_id = {it["id"]: it for it in items}
         self.assertEqual(by_id["all"]["price"], 3000)
         self.assertEqual(by_id["full"]["price"], 10000)

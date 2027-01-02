@@ -1441,7 +1441,7 @@
       <!-- 3. MetaHookSv + ProjectSvenDivision -->
       <section id="hud">
         <h2><span class="pill pill-blue">可选美化</span> 安装 MetaHookSv &amp; ProjectSvenDivision HUD</h2>
-        <p>本服已接入 <strong>ProjectSvenDivision Open Bridge v2（<code>v0.9.21+</code>）</strong> 服务端桥接，并已针对<strong>纯原版无 MetaHook 客户端</strong>做好自动分流——<strong>不装也能正常进服</strong>（4 个经典 <code>HudMessage</code> 文字通道与战斗结算卡会自动输出纯英文/ASCII，彻底告别问号；聊天框与 <code>!buy</code> / <code>!xp</code> / <code>!wm</code> 菜单仍保持全中文）。客户端升至 <code>v0.9.21+</code> 后可解锁 5 个中文《全境封锁 2》原生动画 Widget（极细经验线、弹跳连杀、滚动击杀/奖励流、白残影命中条、16 格 Boss 血条与输出榜）、3D 伤害飘字与磨砂武器专精卡，并可在 <code>Home → 服务端桥接</code> 自由拖拽、缩放与开关，同时支持按住 <code>Alt</code> 鼠标点选菜单。想要独立鼠标交互可视化菜单（商店/觉醒/专精/经验/371 图搜索提名）也可搭配开源插件 <a href="https://github.com/In4Th3KiRu/in4-menu-ui" target="_blank" rel="noopener">in4-menu-ui</a>（<code>v2.6.0+</code>，按 <code>O</code> 打开，与 <code>ProjectSvenDivision</code> 完全隔离可共存）。</p>
+        <p>本服已接入 <strong>ProjectSvenDivision Open Bridge v2（<code>v0.9.21+</code>）</strong> 服务端桥接，并已针对<strong>纯原版无 MetaHook 客户端</strong>做好自动分流——<strong>不装也能正常进服</strong>（4 个经典 <code>HudMessage</code> 文字通道、战斗结算卡与 <code>!buy</code> 商店菜单全链路均会自动输出纯英文/ASCII，彻底告别问号与乱码；想看中文可输 <code>!buy cn</code>）。客户端升至 <code>v0.9.21+</code> 后可解锁 5 个中文《全境封锁 2》原生动画 Widget（极细经验线、弹跳连杀、滚动击杀/奖励流、白残影命中条、16 格 Boss 血条与输出榜）、3D 伤害飘字与磨砂武器专精卡，并可在 <code>Home → 服务端桥接</code> 自由拖拽、缩放与开关，同时支持按住 <code>Alt</code> 鼠标点选菜单。想要独立鼠标交互可视化菜单（<strong>48 项商店含 CSO/INS2 分页</strong>/觉醒/专精/经验/全地图搜索提名，全服通用双模式）也可搭配开源插件 <a href="https://github.com/In4Th3KiRu/in4-menu-ui" target="_blank" rel="noopener">in4-menu-ui</a>（<code>v3.1.0</code>，按 <code>O</code> 打开，与 <code>ProjectSvenDivision</code> 完全隔离可共存）。</p>
 
         <div class="tip info">
           <strong>说明：</strong>这两个组件（以及可选的 <code>in4-menu-ui</code>）均为<strong>纯 Windows 客户端插件</strong>，无法由服务器自动下发，需要想体验中文全境 2 HUD 或鼠标图形面板的玩家在自己电脑上安装一次。<strong>未安装的队友完全不受影响</strong>（自动使用纯英文/ASCII 经典 HUD，无问号乱码）。<br />
@@ -1536,7 +1536,9 @@ sdiv_wpn_selector 0 # 解决武器轮盘抢走 !buy / !ult 数字键的问题（
             </thead>
             <tbody>
               <tr><td><code>~</code> 控制台</td><td><code>connect 100.65.4.49:27015</code></td><td>保持 Tailscale 在线时直连服务器</td></tr>
-              <tr><td><code>Y</code> 聊天栏</td><td><code>!buy</code> / <code>!buy 关键词</code></td><td>打开持久化商店（新玩家初始 <code>$200,000</code>，含 <code>!buy all</code> 核心神装包、<code>!buy full</code> 全图鉴满配及免费 <code>!rtd</code> 幸运骰子入口）</td></tr>
+              <tr><td><code>Y</code> 聊天栏</td><td><code>!buy</code> / <code>!buy 关键词</code></td><td>打开持久化商店（新玩家初始 <code>$200,000</code>，含 <code>!buy all</code> 核心神装包、<code>!buy full</code> 全图鉴满配、第 3 项 <code>CSO(16) / INS2(3) 第三方军械库</code> 及免费 <code>!rtd</code> 幸运骰子入口）</td></tr>
+              <tr><td><code>Y</code> 聊天栏</td><td><code>!cso</code> / <code>!buy csoall</code></td><td>打开精选 16 把 CSO 武器军械库（满专精近战攻速 300%/距离 500%、远程弹匣 200%/射速 200%/换弹 300%，享觉醒共鸣继承与精英折命保底，兼容第三方战役地图）</td></tr>
+              <tr><td><code>Y</code> 聊天栏</td><td><code>!ins2</code></td><td>打开精选 3 把 INS2 战术军械库（满专精弹匣 200%/射速 200%/换弹 300%，享觉醒共鸣，主打爆头精准与铁拳反装甲破精英，兼容 <code>in4-menu-ui</code> 商店）</td></tr>
               <tr><td><code>Y</code> 聊天栏</td><td><code>!rebuy</code> / <code>!money</code></td><td>一键重买上次装备 / 查询持久余额（换图、重连永久保留）</td></tr>
               <tr><td><code>Y</code> 聊天栏</td><td><code>!xp</code> / <code>!xp stat</code> / <code>!xp shop</code></td><td>无限等级与转生菜单、血甲上限强化（最高 300 血 / 300 甲）、11 大永久转生技能商店</td></tr>
               <tr><td><code>Y</code> 聊天栏</td><td><code>!xp aura</code> / <code>!xp gear</code></td><td>转生称号与人物光环设置 / 武器觉醒外观（支持 <code>auto</code> / <code>rgb</code> / <code>off</code> / <code>test</code>）</td></tr>

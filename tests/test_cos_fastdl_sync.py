@@ -21,6 +21,7 @@ class CosFastDLSyncTest(unittest.TestCase):
             "maps/aomdc_1intro.bsp",
             "maps/aomdc_1intro.res",
             "maps/briefing.txt",
+            "events/cso/muzzle_crow31.txt",
             "sound/rtdfx1/bf2.wav",
             "models/aomdc/boss.mdl",
             "sprites/div_hpbar2.spr",
@@ -44,6 +45,7 @@ class CosFastDLSyncTest(unittest.TestCase):
             "/maps/demo.bsp",
             "maps/demo.cfg",
             "maps/demo.as",
+            "events/demo.as",
             "sound/readme.md",
             "maps/foo\\bar.bsp",
         ):

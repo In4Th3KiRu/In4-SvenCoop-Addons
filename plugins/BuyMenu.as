@@ -57,6 +57,8 @@ class Wallet
 }
 
 array<ShopItem@> g_items;
+array<ShopItem@> g_csoItems;
+array<ShopItem@> g_ins2Items;
 array<Wallet@>   g_wallets(33);
 array<EHandle>   g_recentKilled(32);
 uint             g_recentCursor = 0;
@@ -65,10 +67,18 @@ CTextMenu@ g_menuRoot   = null;
 CTextMenu@ g_menuGuns   = null;
 CTextMenu@ g_menuHeavy  = null;
 CTextMenu@ g_menuGear   = null;
+CTextMenu@ g_menuCso1   = null;
+CTextMenu@ g_menuCso2   = null;
+CTextMenu@ g_menuIns2   = null;
+CTextMenu@ g_menuMod    = null;
 CTextMenu@ g_menuRootEn  = null;
 CTextMenu@ g_menuGunsEn  = null;
 CTextMenu@ g_menuHeavyEn = null;
 CTextMenu@ g_menuGearEn  = null;
+CTextMenu@ g_menuCso1En  = null;
+CTextMenu@ g_menuCso2En  = null;
+CTextMenu@ g_menuIns2En  = null;
+CTextMenu@ g_menuModEn   = null;
 CScheduledFunction@ g_saveTimer  = null;
 CScheduledFunction@ g_bonusTimer = null;
 CScheduledFunction@ g_in4Timer   = null;
@@ -154,10 +164,18 @@ void Cleanup()
     UnregisterMenu(g_menuGuns);  @g_menuGuns  = null;
     UnregisterMenu(g_menuHeavy); @g_menuHeavy = null;
     UnregisterMenu(g_menuGear);  @g_menuGear  = null;
+    UnregisterMenu(g_menuCso1);  @g_menuCso1  = null;
+    UnregisterMenu(g_menuCso2);  @g_menuCso2  = null;
+    UnregisterMenu(g_menuIns2);  @g_menuIns2  = null;
+    UnregisterMenu(g_menuMod);   @g_menuMod   = null;
     UnregisterMenu(g_menuRootEn);  @g_menuRootEn  = null;
     UnregisterMenu(g_menuGunsEn);  @g_menuGunsEn  = null;
     UnregisterMenu(g_menuHeavyEn); @g_menuHeavyEn = null;
     UnregisterMenu(g_menuGearEn);  @g_menuGearEn  = null;
+    UnregisterMenu(g_menuCso1En);  @g_menuCso1En  = null;
+    UnregisterMenu(g_menuCso2En);  @g_menuCso2En  = null;
+    UnregisterMenu(g_menuIns2En);  @g_menuIns2En  = null;
+    UnregisterMenu(g_menuModEn);   @g_menuModEn   = null;
 }
 
 void UnregisterMenu(CTextMenu@ m)
@@ -300,6 +318,32 @@ void InitShopItems()
     g_items.insertLast(ShopItem("grapple",  "藤壶钩爪 (Grapple)",     "weapon_grapple",      450, 2));
     g_items.insertLast(ShopItem("grenade",  "手雷 + 榴弹 + 炸弹绊雷", "__GRENADE__",         550, 2));
     g_items.insertLast(ShopItem("crowbar",  "撬棍 + 管钳近战套装",    "__MELEE__",           250, 2));
+
+    // === 独立 CSO 军械库 (不改动 g_items，保证 In4Bridge/shop_v1.json 1:1 契约兼容) ===
+    g_csoItems.resize(0);
+    g_csoItems.insertLast(ShopItem("dualsword",   "幻影双剑 (DualSword)", "weapon_dualsword",   3600, 10));
+    g_csoItems.insertLast(ShopItem("thanatos9",   "冥王镰刀 (Thanatos9)", "weapon_thanatos9",   3000, 10));
+    g_csoItems.insertLast(ShopItem("janus9",      "雅努斯战镰 (Janus9)",  "weapon_janus9",      2800, 10));
+    g_csoItems.insertLast(ShopItem("desperado",   "蟒蛇双枪 (Desperado)", "weapon_desperado",   2600, 10, "357",      36));
+    g_csoItems.insertLast(ShopItem("bloodhunter", "猩红猎手 (BloodHunt)", "weapon_bloodhunter", 3200, 10, "357",      36));
+    g_csoItems.insertLast(ShopItem("gunkata",     "枪斗术双枪 (GunKata)", "weapon_gunkata",     3400, 10, "9mm",     150));
+    g_csoItems.insertLast(ShopItem("skull11",     "骸骨连喷 (Skull11)",   "weapon_skull11",     2800, 10, "buckshot", 64));
+    g_csoItems.insertLast(ShopItem("volcano",     "火山喷 (Volcano)",     "weapon_volcano",     3000, 10, "buckshot", 64));
+    g_csoItems.insertLast(ShopItem("crow3",       "乌鸦冲锋枪 (Crow3)",   "weapon_crow3",       2200, 11, "9mm",     150));
+    g_csoItems.insertLast(ShopItem("ethereal",    "星际重炮 (Ethereal)",  "weapon_ethereal",    2900, 11, "uranium", 100));
+    g_csoItems.insertLast(ShopItem("plasmagun",   "等离子步枪 (Plasma)",  "weapon_plasmagun",   3100, 11, "uranium", 100));
+    g_csoItems.insertLast(ShopItem("augex",       "烈焰AUG (BurningAUG)", "weapon_augex",       2800, 11, "556",     200));
+    g_csoItems.insertLast(ShopItem("buffak",      "圣帝AK (PaladinAK)",   "weapon_buffak",      3500, 11, "556",     200));
+    g_csoItems.insertLast(ShopItem("svdex",       "英雄SVD (SVDEX)",      "weapon_svdex",       3200, 11, "m40a1",    40));
+    g_csoItems.insertLast(ShopItem("aeolis",      "火神机枪 (Aeolis)",    "weapon_aeolis",      3400, 11, "556",     200));
+    g_csoItems.insertLast(ShopItem("m134hero",    "英雄加特林 (M134H)",   "weapon_m134hero",    3800, 11, "556",     300));
+    g_csoItems.insertLast(ShopItem("csoall",      "[CSO全套] 16把神器",   "__CSO_ALL__",       15000, 11));
+
+    // === 独立 INS2 战术军械库 (统一索引 46..48，匹配 shop_v1.json 48 项) ===
+    g_ins2Items.resize(0);
+    g_ins2Items.insertLast(ShopItem("ins2mp5sd",     "MP5SD 消音冲锋枪",          "weapon_ins2mp5sd",     2300, 12, "9mm",      150));
+    g_ins2Items.insertLast(ShopItem("ins2saiga12",   "赛加 Saiga-12 连喷",        "weapon_ins2saiga12",   2900, 12, "buckshot",  64));
+    g_ins2Items.insertLast(ShopItem("ins2pzschreck", "铁拳火箭筒 (Panzerschreck)","weapon_ins2pzschreck", 3500, 12, "rockets",   10));
 }
 
 string ItemNameEn(const string& in id)
@@ -332,6 +376,26 @@ string ItemNameEn(const string& in id)
     if (id == "grapple")   return "Barnacle Grapple";
     if (id == "grenade")   return "Grenades & Satchels";
     if (id == "crowbar")   return "Crowbar + Wrench";
+    if (id == "dualsword")   return "Dual Sword Phantom";
+    if (id == "thanatos9")   return "THANATOS-9 Scythe";
+    if (id == "janus9")      return "JANUS-9 Axe";
+    if (id == "desperado")   return "Python Desperado";
+    if (id == "bloodhunter") return "Crimson Hunter DE";
+    if (id == "gunkata")     return "GunKata Dual Beretta";
+    if (id == "skull11")     return "SKULL-11 Shotgun";
+    if (id == "volcano")     return "Volcano Shotgun";
+    if (id == "crow3")       return "CROW-3 SMG";
+    if (id == "ethereal")    return "Ethereal Rifle";
+    if (id == "plasmagun")   return "Plasma Gun";
+    if (id == "augex")       return "Burning AUG";
+    if (id == "buffak")      return "AK-47 Paladin";
+    if (id == "svdex")       return "SVD Custom (SVDEX)";
+    if (id == "aeolis")      return "Aeolis MG/Flamer";
+    if (id == "m134hero")    return "M134 Vulcan Hero";
+    if (id == "csoall")        return "[CSO Pack] All 16";
+    if (id == "ins2mp5sd")     return "MP5SD Suppressed SMG";
+    if (id == "ins2saiga12")   return "Saiga-12 Auto Shotgun";
+    if (id == "ins2pzschreck") return "Panzerschreck AT";
     return id;
 }
 
@@ -342,6 +406,7 @@ void BuildMenus()
     g_menuRoot.SetTitle("\\y=== 黑山军火商店 (!buy) ===\\w\n\\d选择分类或输入 !buy 武器名:\\w\n");
     g_menuRoot.AddItem("\\w主战枪械 \\d(手枪/冲锋/喷/M16/狙/弩)\\w", null);
     g_menuRoot.AddItem("\\w重火力特殊 \\d(机枪/RPG/能量/蛇鲨)\\w", null);
+    g_menuRoot.AddItem("\\r[第三方军械库] CSO(16) & INS2(3)\\w", null);
     g_menuRoot.AddItem("\\w补给与装备 \\d(弹/血/甲/雷/长跳)\\w", null);
     g_menuRoot.AddItem("\\r[高火力神装] 核心套装 \\y($3000)\\w", null);
     g_menuRoot.AddItem("\\r[全图鉴满配] 全部武器 \\y($10000)\\w", null);
@@ -385,6 +450,7 @@ void BuildMenus()
     g_menuRootEn.SetTitle("=== Black Mesa Shop (!buy) ===\nQuick: !buy full / all | !buy cn\n");
     g_menuRootEn.AddItem("Primary Guns", null);
     g_menuRootEn.AddItem("Heavy & Special Weapons", null);
+    g_menuRootEn.AddItem("[Mod Weapons] CSO (16) & INS2 (3)", null);
     g_menuRootEn.AddItem("Gear, Ammo & Packs", null);
     g_menuRootEn.AddItem("[Core Pack] Top Guns ($3000)", null);
     g_menuRootEn.AddItem("[Full Pack] All Weapons ($10000)", null);
@@ -419,6 +485,67 @@ void BuildMenus()
             g_menuGearEn.AddItem(ItemNameEn(g_items[i].id) + "  $" + g_items[i].price, null);
     }
     g_menuGearEn.Register();
+
+    @g_menuCso1 = CTextMenu(@CsoMenuCallback);
+    g_menuCso1.SetTitle("\\y=== CSO军械库 1/2 (!cso) ===\\w\n");
+    for (uint i = 0; i < g_csoItems.length(); ++i)
+        if (g_csoItems[i].category == 10)
+            g_menuCso1.AddItem("\\w" + g_csoItems[i].name + " \\y$" + g_csoItems[i].price + "\\w", null);
+    g_menuCso1.AddItem("\\y下一页 (步枪/狙/机枪/全套)\\w", null);
+    g_menuCso1.Register();
+
+    @g_menuCso2 = CTextMenu(@CsoMenuCallback);
+    g_menuCso2.SetTitle("\\y=== CSO军械库 2/2 (!cso/!ins2) ===\\w\n");
+    for (uint i = 0; i < g_csoItems.length(); ++i)
+        if (g_csoItems[i].category == 11)
+        {
+            string pf = (g_csoItems[i].id == "csoall") ? "\\r" : "\\w";
+            g_menuCso2.AddItem(pf + g_csoItems[i].name + " \\y$" + g_csoItems[i].price + "\\w", null);
+        }
+    g_menuCso2.Register();
+
+    @g_menuCso1En = CTextMenu(@CsoMenuCallback);
+    g_menuCso1En.SetTitle("=== CSO Armory 1/2 (!cso) ===\n");
+    for (uint i = 0; i < g_csoItems.length(); ++i)
+        if (g_csoItems[i].category == 10)
+            g_menuCso1En.AddItem(ItemNameEn(g_csoItems[i].id) + "  $" + g_csoItems[i].price, null);
+    g_menuCso1En.AddItem("Next Page (Rifle/MG/Pack)", null);
+    g_menuCso1En.Register();
+
+    @g_menuCso2En = CTextMenu(@CsoMenuCallback);
+    g_menuCso2En.SetTitle("=== CSO Armory 2/2 (!cso) ===\n");
+    for (uint i = 0; i < g_csoItems.length(); ++i)
+        if (g_csoItems[i].category == 11)
+            g_menuCso2En.AddItem(ItemNameEn(g_csoItems[i].id) + "  $" + g_csoItems[i].price, null);
+    g_menuCso2En.Register();
+
+    @g_menuIns2 = CTextMenu(@Ins2MenuCallback);
+    g_menuIns2.SetTitle("\\y=== INS2战术军械库 (!ins2) ===\\w\n");
+    for (uint i = 0; i < g_ins2Items.length(); ++i)
+        g_menuIns2.AddItem("\\w" + g_ins2Items[i].name + " \\y$" + g_ins2Items[i].price + "\\w", null);
+    g_menuIns2.AddItem("\\y前往 CSO 军械库 (!cso)\\w", null);
+    g_menuIns2.Register();
+
+    @g_menuIns2En = CTextMenu(@Ins2MenuCallback);
+    g_menuIns2En.SetTitle("=== INS2 Armory (!ins2) ===\n");
+    for (uint i = 0; i < g_ins2Items.length(); ++i)
+        g_menuIns2En.AddItem(ItemNameEn(g_ins2Items[i].id) + "  $" + g_ins2Items[i].price, null);
+    g_menuIns2En.AddItem("Open CSO Armory (!cso)", null);
+    g_menuIns2En.Register();
+
+    @g_menuMod = CTextMenu(@ModMenuCallback);
+    g_menuMod.SetTitle("\\y=== 第三方军械库 (CSO / INS2) ===\\w\n");
+    g_menuMod.AddItem("\\rCSO 军械库 \\d(16把神器 + 全套, !cso)\\w", null);
+    g_menuMod.AddItem("\\yINS2 战术军械库 \\d(3把战术枪, !ins2)\\w", null);
+    g_menuMod.AddItem("\\d返回主商店 (!buy)\\w", null);
+    g_menuMod.Register();
+
+    @g_menuModEn = CTextMenu(@ModMenuCallback);
+    g_menuModEn.SetTitle("=== Mod Weapons (CSO & INS2) ===\n");
+    g_menuModEn.AddItem("CSO Armory (16 Weapons + Pack, !cso)", null);
+    g_menuModEn.AddItem("INS2 Tactical Armory (3 Weapons, !ins2)", null);
+    g_menuModEn.AddItem("Back to Main Shop (!buy)", null);
+    g_menuModEn.Register();
 }
 
 // ==================== 工具与双槽持久化存档 ====================
@@ -708,14 +835,30 @@ bool UseEnglishMenu(CBasePlayer@ p)
     return !HasMetaHookClient(p);
 }
 
+ShopItem@ GetUnifiedShopItem(int idx)
+{
+    if (idx >= 1 && idx <= int(g_items.length()))
+        return g_items[idx - 1];
+    int csoBase = int(g_items.length());
+    if (idx > csoBase && idx <= csoBase + int(g_csoItems.length()))
+        return g_csoItems[idx - csoBase - 1];
+    int insBase = csoBase + int(g_csoItems.length());
+    if (idx > insBase && idx <= insBase + int(g_ins2Items.length()))
+        return g_ins2Items[idx - insBase - 1];
+    return null;
+}
+
 int ItemIndexById(const string& in id)
 {
     if (id.IsEmpty()) return 0;
     for (uint i = 0; i < g_items.length(); ++i)
-    {
-        if (g_items[i].id == id)
-            return int(i + 1);
-    }
+        if (g_items[i].id == id) return int(i + 1);
+    int csoBase = int(g_items.length());
+    for (uint i = 0; i < g_csoItems.length(); ++i)
+        if (g_csoItems[i].id == id) return csoBase + int(i + 1);
+    int insBase = csoBase + int(g_csoItems.length());
+    for (uint i = 0; i < g_ins2Items.length(); ++i)
+        if (g_ins2Items[i].id == id) return insBase + int(i + 1);
     return 0;
 }
 
@@ -813,13 +956,13 @@ void PollIn4BuyRequests()
             kv.SetKeyvalue("$i_sfe_rtd_req", 1);
             PushIn4BuyAck(p, w, 6, 99); // RTD_TRIGGERED
         }
-        else if (req >= 1 && req <= int(g_items.length()))
-        {
-            ExecuteBuyInternal(p, g_items[req - 1].id, req, true);
-        }
         else
         {
-            PushIn4BuyAck(p, w, 4, req); // INVALID_ITEM
+            ShopItem@ reqItem = GetUnifiedShopItem(req);
+            if (reqItem !is null)
+                ExecuteBuyInternal(p, reqItem.id, req, true);
+            else
+                PushIn4BuyAck(p, w, 4, req); // INVALID_ITEM
         }
     }
 }
@@ -927,6 +1070,14 @@ ShopItem@ FindItem(const string& in key)
     {
         if (g_items[i].id == q) return g_items[i];
     }
+    for (uint i = 0; i < g_csoItems.length(); ++i)
+    {
+        if (g_csoItems[i].id == q) return g_csoItems[i];
+    }
+    for (uint i = 0; i < g_ins2Items.length(); ++i)
+    {
+        if (g_ins2Items[i].id == q) return g_ins2Items[i];
+    }
     for (uint i = 0; i < g_items.length(); ++i)
     {
         string lowName = g_items[i].name;
@@ -935,6 +1086,24 @@ ShopItem@ FindItem(const string& in key)
         lowEn.ToLowercase();
         if (g_items[i].id.Find(q) != String::INVALID_INDEX || lowName.Find(q) != String::INVALID_INDEX || lowEn.Find(q) != String::INVALID_INDEX)
             return g_items[i];
+    }
+    for (uint i = 0; i < g_csoItems.length(); ++i)
+    {
+        string lowName = g_csoItems[i].name;
+        lowName.ToLowercase();
+        string lowEn = ItemNameEn(g_csoItems[i].id);
+        lowEn.ToLowercase();
+        if (g_csoItems[i].id.Find(q) != String::INVALID_INDEX || lowName.Find(q) != String::INVALID_INDEX || lowEn.Find(q) != String::INVALID_INDEX)
+            return g_csoItems[i];
+    }
+    for (uint i = 0; i < g_ins2Items.length(); ++i)
+    {
+        string lowName = g_ins2Items[i].name;
+        lowName.ToLowercase();
+        string lowEn = ItemNameEn(g_ins2Items[i].id);
+        lowEn.ToLowercase();
+        if (g_ins2Items[i].id.Find(q) != String::INVALID_INDEX || lowName.Find(q) != String::INVALID_INDEX || lowEn.Find(q) != String::INVALID_INDEX)
+            return g_ins2Items[i];
     }
     return null;
 }
@@ -1010,6 +1179,13 @@ void GiveShopItem(CBasePlayer@ p, Wallet@ w, ShopItem@ it)
         RefillAllAmmo(p);
         p.pev.health = (p.pev.max_health > 0.0f) ? p.pev.max_health : 100.0f;
         if (p.pev.armorvalue < targetAp) p.pev.armorvalue = targetAp;
+    }
+    else if (it.entity == "__CSO_ALL__")
+    {
+        for (uint i = 0; i < g_csoItems.length(); ++i)
+            if (g_csoItems[i].entity != "__CSO_ALL__")
+                p.GiveNamedItem(g_csoItems[i].entity);
+        RefillAllAmmo(p);
     }
     else if (it.entity == "__FULL__")
     {
@@ -1128,10 +1304,18 @@ void OpenMenuDelayed(EHandle hPlr, int menuId)
     else if (menuId == 1 && g_menuGuns !is null)    g_menuGuns.Open(25, 0, p);
     else if (menuId == 2 && g_menuHeavy !is null)   g_menuHeavy.Open(25, 0, p);
     else if (menuId == 3 && g_menuGear !is null)    g_menuGear.Open(25, 0, p);
+    else if (menuId == 4 && g_menuCso1 !is null)    g_menuCso1.Open(25, 0, p);
+    else if (menuId == 5 && g_menuCso2 !is null)    g_menuCso2.Open(25, 0, p);
+    else if (menuId == 6 && g_menuIns2 !is null)    g_menuIns2.Open(25, 0, p);
+    else if (menuId == 7 && g_menuMod !is null)     g_menuMod.Open(25, 0, p);
     else if (menuId == 10 && g_menuRootEn !is null) g_menuRootEn.Open(25, 0, p);
     else if (menuId == 11 && g_menuGunsEn !is null) g_menuGunsEn.Open(25, 0, p);
     else if (menuId == 12 && g_menuHeavyEn !is null) g_menuHeavyEn.Open(25, 0, p);
     else if (menuId == 13 && g_menuGearEn !is null) g_menuGearEn.Open(25, 0, p);
+    else if (menuId == 14 && g_menuCso1En !is null) g_menuCso1En.Open(25, 0, p);
+    else if (menuId == 15 && g_menuCso2En !is null) g_menuCso2En.Open(25, 0, p);
+    else if (menuId == 16 && g_menuIns2En !is null) g_menuIns2En.Open(25, 0, p);
+    else if (menuId == 17 && g_menuModEn !is null)  g_menuModEn.Open(25, 0, p);
 }
 
 void DelayedBuy(EHandle hPlr, string itemId)
@@ -1156,12 +1340,20 @@ void RootMenuCallback(CTextMenu@ pMenu, CBasePlayer@ pPlayer, int iSlot, const C
     EHandle hp(pPlayer);
     bool isEn = (pMenu is g_menuRootEn);
     int baseId = isEn ? 10 : 0;
-    if (iSlot == 1)      g_Scheduler.SetTimeout("OpenMenuDelayed", 0.05f, hp, baseId + 1);
-    else if (iSlot == 2) g_Scheduler.SetTimeout("OpenMenuDelayed", 0.05f, hp, baseId + 2);
-    else if (iSlot == 3) g_Scheduler.SetTimeout("OpenMenuDelayed", 0.05f, hp, baseId + 3);
-    else if (iSlot == 4) g_Scheduler.SetTimeout("DelayedBuy",      0.05f, hp, "all");
-    else if (iSlot == 5) g_Scheduler.SetTimeout("DelayedBuy",      0.05f, hp, "full");
-    else if (iSlot == 6)
+    string label = pItem.m_szName;
+    if (label.Find("主战枪械") != String::INVALID_INDEX || label.Find("Primary Guns") != String::INVALID_INDEX)
+        g_Scheduler.SetTimeout("OpenMenuDelayed", 0.05f, hp, baseId + 1);
+    else if (label.Find("重火力特殊") != String::INVALID_INDEX || label.Find("Heavy & Special") != String::INVALID_INDEX)
+        g_Scheduler.SetTimeout("OpenMenuDelayed", 0.05f, hp, baseId + 2);
+    else if (label.Find("第三方军械库") != String::INVALID_INDEX || label.Find("[Mod Weapons]") != String::INVALID_INDEX)
+        g_Scheduler.SetTimeout("OpenMenuDelayed", 0.05f, hp, baseId + 7);
+    else if (label.Find("补给与装备") != String::INVALID_INDEX || label.Find("Gear, Ammo") != String::INVALID_INDEX)
+        g_Scheduler.SetTimeout("OpenMenuDelayed", 0.05f, hp, baseId + 3);
+    else if (label.Find("核心套装") != String::INVALID_INDEX || label.Find("[Core Pack]") != String::INVALID_INDEX)
+        g_Scheduler.SetTimeout("DelayedBuy", 0.05f, hp, "all");
+    else if (label.Find("全图鉴满配") != String::INVALID_INDEX || label.Find("[Full Pack]") != String::INVALID_INDEX)
+        g_Scheduler.SetTimeout("DelayedBuy", 0.05f, hp, "full");
+    else if (label.Find("!rebuy") != String::INVALID_INDEX)
     {
         Wallet@ w = GetWallet(pPlayer);
         if (w !is null && !w.lastBuyId.IsEmpty())
@@ -1171,7 +1363,7 @@ void RootMenuCallback(CTextMenu@ pMenu, CBasePlayer@ pPlayer, int iSlot, const C
         else
             Tell(pPlayer, "你还没有购买记录，请先购买任意物品。");
     }
-    else if (iSlot == 7)
+    else if (label.Find("!money") != String::INVALID_INDEX)
     {
         Wallet@ w = GetWallet(pPlayer);
         if (w !is null)
@@ -1189,9 +1381,60 @@ void RootMenuCallback(CTextMenu@ pMenu, CBasePlayer@ pPlayer, int iSlot, const C
             }
         }
     }
-    else if (iSlot == 8)
+    else if (label.Find("!rtd") != String::INVALID_INDEX)
     {
         g_Scheduler.SetTimeout("DelayedRtd", 0.05f, hp);
+    }
+}
+
+void ModMenuCallback(CTextMenu@ pMenu, CBasePlayer@ pPlayer, int iSlot, const CTextMenuItem@ pItem)
+{
+    if (pPlayer is null || pItem is null) return;
+    EHandle hp(pPlayer);
+    bool isEn = (pMenu is g_menuModEn);
+    int baseId = isEn ? 10 : 0;
+    if (iSlot == 1)      g_Scheduler.SetTimeout("OpenMenuDelayed", 0.05f, hp, baseId + 4);
+    else if (iSlot == 2) g_Scheduler.SetTimeout("OpenMenuDelayed", 0.05f, hp, baseId + 6);
+    else if (iSlot == 3) g_Scheduler.SetTimeout("OpenMenuDelayed", 0.05f, hp, baseId + 0);
+}
+
+void CsoMenuCallback(CTextMenu@ pMenu, CBasePlayer@ pPlayer, int iSlot, const CTextMenuItem@ pItem)
+{
+    if (pPlayer is null || pItem is null) return;
+    string label = pItem.m_szName;
+    if (label.Find("下一页") != String::INVALID_INDEX || label.Find("Next Page") != String::INVALID_INDEX)
+    {
+        bool isEn = (pMenu is g_menuCso1En || pMenu is g_menuCso2En);
+        g_Scheduler.SetTimeout("OpenMenuDelayed", 0.05f, EHandle(pPlayer), isEn ? 15 : 5);
+        return;
+    }
+    for (uint i = 0; i < g_csoItems.length(); ++i)
+    {
+        if (label.Find(g_csoItems[i].name) != String::INVALID_INDEX || label.Find(ItemNameEn(g_csoItems[i].id)) != String::INVALID_INDEX)
+        {
+            g_Scheduler.SetTimeout("DelayedBuy", 0.05f, EHandle(pPlayer), g_csoItems[i].id);
+            return;
+        }
+    }
+}
+
+void Ins2MenuCallback(CTextMenu@ pMenu, CBasePlayer@ pPlayer, int iSlot, const CTextMenuItem@ pItem)
+{
+    if (pPlayer is null || pItem is null) return;
+    string label = pItem.m_szName;
+    if (label.Find("CSO") != String::INVALID_INDEX)
+    {
+        bool isEn = (pMenu is g_menuIns2En);
+        g_Scheduler.SetTimeout("OpenMenuDelayed", 0.05f, EHandle(pPlayer), isEn ? 14 : 4);
+        return;
+    }
+    for (uint i = 0; i < g_ins2Items.length(); ++i)
+    {
+        if (label.Find(g_ins2Items[i].name) != String::INVALID_INDEX || label.Find(ItemNameEn(g_ins2Items[i].id)) != String::INVALID_INDEX)
+        {
+            g_Scheduler.SetTimeout("DelayedBuy", 0.05f, EHandle(pPlayer), g_ins2Items[i].id);
+            return;
+        }
     }
 }
 
@@ -1219,13 +1462,65 @@ HookReturnCode OnChat(SayParameters@ args)
     string head = cmd[0];
     head.ToLowercase();
 
-    if (head != "!buy" && head != "/buy" && head != "!rebuy" && head != "/rebuy"
-        && head != "!money" && head != "/money")
+    if (head != "!buy" && head != "/buy" && head != "!cso" && head != "/cso" && head != ".cso"
+        && head != "!ins2" && head != "/ins2" && head != ".ins2"
+        && head != "!rebuy" && head != "/rebuy" && head != "!money" && head != "/money")
         return HOOK_CONTINUE;
 
     args.ShouldHide = true;
     CBasePlayer@ p = args.GetPlayer();
     if (p is null || !p.IsConnected()) return HOOK_HANDLED;
+
+    if (head == "!ins2" || head == "/ins2" || head == ".ins2")
+    {
+        if (cmd.ArgC() == 1)
+            g_Scheduler.SetTimeout("OpenMenuDelayed", 0.05f, EHandle(p), UseEnglishMenu(p) ? 16 : 6);
+        else
+        {
+            string arg1 = cmd[1];
+            arg1.ToLowercase();
+            if (arg1 == "cn" || arg1 == "zh")
+            {
+                Wallet@ w = GetWallet(p);
+                if (w !is null) w.menuLang = 1;
+                g_Scheduler.SetTimeout("OpenMenuDelayed", 0.05f, EHandle(p), 6);
+            }
+            else if (arg1 == "en")
+            {
+                Wallet@ w = GetWallet(p);
+                if (w !is null) w.menuLang = 2;
+                g_Scheduler.SetTimeout("OpenMenuDelayed", 0.05f, EHandle(p), 16);
+            }
+            else g_Scheduler.SetTimeout("DelayedBuy", 0.05f, EHandle(p), cmd[1]);
+        }
+        return HOOK_HANDLED;
+    }
+
+    if (head == "!cso" || head == "/cso" || head == ".cso")
+    {
+        if (cmd.ArgC() == 1)
+            g_Scheduler.SetTimeout("OpenMenuDelayed", 0.05f, EHandle(p), UseEnglishMenu(p) ? 14 : 4);
+        else
+        {
+            string arg1 = cmd[1];
+            arg1.ToLowercase();
+            if (arg1 == "2") g_Scheduler.SetTimeout("OpenMenuDelayed", 0.05f, EHandle(p), UseEnglishMenu(p) ? 15 : 5);
+            else if (arg1 == "cn" || arg1 == "zh")
+            {
+                Wallet@ w = GetWallet(p);
+                if (w !is null) w.menuLang = 1;
+                g_Scheduler.SetTimeout("OpenMenuDelayed", 0.05f, EHandle(p), 4);
+            }
+            else if (arg1 == "en")
+            {
+                Wallet@ w = GetWallet(p);
+                if (w !is null) w.menuLang = 2;
+                g_Scheduler.SetTimeout("OpenMenuDelayed", 0.05f, EHandle(p), 14);
+            }
+            else g_Scheduler.SetTimeout("DelayedBuy", 0.05f, EHandle(p), cmd[1]);
+        }
+        return HOOK_HANDLED;
+    }
 
     if (head == "!buy" || head == "/buy")
     {
